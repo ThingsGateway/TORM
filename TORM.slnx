@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/benchmark/">
+    <Project Path="benchmark/TORM.Benchmark/TORM.Benchmark.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/TORM/TORM.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/TORM.Test/TORM.Test.csproj" />
+  </Folder>
+  <Folder Name="/props/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="NuGet.Config" />
+    <File Path="PackNuget.props" />
+    <File Path="README.md" />
+    <File Path="Test.runsettings" />
+  </Folder>
+</Solution>

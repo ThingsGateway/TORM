@@ -1,0 +1,267 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+namespace TORM;
+
+/// <summary>
+/// ORM客户端，提供数据库操作的统一入口
+/// </summary>
+public sealed partial class OrmClient : IAsyncDisposable, IDisposable
+{
+    private ICodeFirst? _codeFirst;
+    private IDbMaintenance? _dbMaintenance;
+
+    /// <summary>
+    /// 所有连接配置（多库场景）
+    /// </summary>
+    private readonly List<ConnectionConfig> _allConfigs;
+
+    /// <summary>
+    /// 多库场景下按ConfigId索引的子客户端（不包含自身）
+    /// </summary>
+    private readonly Dictionary<string, OrmClient>? _configClients;
+
+    /// <summary>
+    /// 是否为子客户端（由多库构造器内部创建）
+    /// </summary>
+    private readonly bool _isChildClient;
+
+    /// <summary>
+    /// 连接配置
+    /// </summary>
+    public ConnectionConfig ConnectionConfig { get; }
+
+    /// <summary>
+    /// 数据库提供程序
+    /// </summary>
+    public IDbProvider DbProvider { get; }
+
+    /// <summary>
+    /// ADO操作
+    /// </summary>
+    public IAdo Ado { get; }
+
+    /// <summary>
+    /// AOP拦截器
+    /// </summary>
+    public AopProvider Aop => Ado.Aop;
+
+    /// <summary>
+    /// CodeFirst，null表示当前数据库不支持
+    /// </summary>
+    public ICodeFirst? CodeFirst => _codeFirst ??= (DbMaintenance != null ? DbProvider.CreateCodeFirst(Ado, DbMaintenance) : null);
+
+    /// <summary>
+    /// 数据库维护，null表示当前数据库不支持
+    /// </summary>
+    public IDbMaintenance? DbMaintenance => _dbMaintenance ??= DbProvider.CreateDbMaintenance(Ado);
+
+    /// <summary>
+    /// 数据库类型绑定，null表示当前数据库未实现
+    /// </summary>
+    public IDbBind? DbBind => DbProvider.DbBind;
+
+    /// <summary>
+    /// 分表服务，null表示不启用分表
+    /// </summary>
+    public ISplitTableService? SplitTableService { get; set; }
+
+    /// <summary>
+    /// 记录数分表服务，null表示不启用记录数分表
+    /// </summary>
+    public IRowCountSplitTableService? RowCountSplitTableService { get; set; }
+
+    /// <summary>
+    /// 单库构造函数
+    /// </summary>
+    public OrmClient(ConnectionConfig config)
+    {
+        ConnectionConfig = config;
+        DbProvider = DbProviderFactory.Create(config.DatabaseType);
+        DbProvider.DbBind.EnumAsString = config.EnumAsString;
+        Ado = DbProvider.CreateAdo(config);
+        _allConfigs = [config];
+        _isChildClient = false;
+        SplitTableService = config.SplitTableService;
+        RowCountSplitTableService = config.RowCountSplitTableService;
+
+        if (config.ConfigId == null)
+            config.ConfigId = "default";
+    }
+
+    /// <summary>
+    /// 多库构造函数，传入多个连接配置，自动按 ConfigId 路由
+    /// </summary>
+    public OrmClient(List<ConnectionConfig> configs)
+    {
+        if (configs == null || configs.Count == 0)
+            throw new ArgumentException("至少需要一个连接配置", nameof(configs));
+
+        // 第一个配置作为主配置
+        var primaryConfig = configs[0];
+        ConnectionConfig = primaryConfig;
+        DbProvider = DbProviderFactory.Create(primaryConfig.DatabaseType);
+        DbProvider.DbBind.EnumAsString = primaryConfig.EnumAsString;
+        Ado = DbProvider.CreateAdo(primaryConfig);
+        _allConfigs = configs;
+        _isChildClient = false;
+        SplitTableService = primaryConfig.SplitTableService;
+        RowCountSplitTableService = primaryConfig.RowCountSplitTableService;
+
+        if (primaryConfig.ConfigId == null)
+            primaryConfig.ConfigId = "default";
+
+        // 构建子客户端映射
+        if (configs.Count > 1)
+        {
+            _configClients = new Dictionary<string, OrmClient>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 1; i < configs.Count; i++)
+            {
+                var cfg = configs[i];
+                if (string.IsNullOrEmpty(cfg.ConfigId))
+                    throw new ArgumentException($"多库场景下第 {i + 1} 个配置必须指定 ConfigId");
+                _configClients[cfg.ConfigId] = new OrmClient(cfg, isChild: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 内部构造函数，用于创建子客户端和CopyNew
+    /// </summary>
+    private OrmClient(ConnectionConfig config, bool isChild)
+    {
+        ConnectionConfig = config;
+        DbProvider = DbProviderFactory.Create(config.DatabaseType);
+        DbProvider.DbBind.EnumAsString = config.EnumAsString;
+        Ado = DbProvider.CreateAdo(config);
+        _allConfigs = [config];
+        _isChildClient = isChild;
+        SplitTableService = config.SplitTableService;
+        RowCountSplitTableService = config.RowCountSplitTableService;
+
+        if (config.ConfigId == null)
+            config.ConfigId = "default";
+    }
+
+    /// <summary>
+    /// 根据 ConfigId 获取对应的 OrmClient 实例
+    /// </summary>
+    /// <param name="configId">连接配置标识</param>
+    /// <returns>对应的 OrmClient</returns>
+    public OrmClient GetConnection(string configId)
+    {
+        if (string.Equals(ConnectionConfig.ConfigId, configId, StringComparison.OrdinalIgnoreCase))
+            return this;
+
+        if (_configClients != null && _configClients.TryGetValue(configId, out var client))
+            return client;
+
+        throw new InvalidOperationException($"未找到 ConfigId 为 '{configId}' 的连接配置");
+    }
+
+    /// <summary>
+    /// 根据实体类型的 ConfigId 特性自动路由到对应的 OrmClient
+    /// </summary>
+    public OrmClient GetClientForEntity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
+    {
+        var entityInfo = EntityInfo.GetEntityInfo<T>();
+        if (!string.IsNullOrEmpty(entityInfo.ConfigId))
+        {
+            return GetConnection(entityInfo.ConfigId);
+        }
+        return this;
+    }
+
+    /// <summary>
+    /// 创建一个新的独立 OrmClient 实例（相同配置），用于多线程场景避免线程安全问题
+    /// </summary>
+    public OrmClient CopyNew()
+    {
+#pragma warning disable CA2000 // 丢失范围之前释放对象
+        var newClient = new OrmClient(ConnectionConfig);
+#pragma warning restore CA2000 // 丢失范围之前释放对象
+        newClient.SplitTableService = SplitTableService;
+        newClient.RowCountSplitTableService = RowCountSplitTableService;
+
+        if (_configClients != null)
+        {
+            var allConfigs = new List<ConnectionConfig>(_allConfigs.Count);
+            allConfigs.AddRange(_allConfigs);
+            var result = new OrmClient(allConfigs);
+            result.SplitTableService = SplitTableService;
+            result.RowCountSplitTableService = RowCountSplitTableService;
+            CopyAopTo(result);
+            return result;
+        }
+
+        CopyAopTo(newClient);
+        return newClient;
+    }
+
+    /// <summary>
+    /// 复制AOP配置到目标客户端
+    /// </summary>
+    private void CopyAopTo(OrmClient target)
+    {
+        Aop.CopyTo(target.Aop);
+
+        if (_configClients == null || target._configClients == null)
+            return;
+
+        foreach (var (configId, sourceClient) in _configClients)
+        {
+            if (target._configClients.TryGetValue(configId, out var targetClient))
+            {
+                sourceClient.CopyAopTo(targetClient);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        if (DbProvider != null)
+        {
+            await DbProvider.DisposeAsync().ConfigureAwait(false);
+        }
+        if (Ado != null)
+        {
+            await Ado.DisposeAsync().ConfigureAwait(false);
+        }
+        if (_configClients != null)
+        {
+            foreach (var client in _configClients.Values)
+            {
+                await client.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (DbProvider != null)
+        {
+            DbProvider.Dispose();
+        }
+        if (Ado != null)
+        {
+            Ado.Dispose();
+        }
+
+        if (_configClients != null)
+        {
+            foreach (var client in _configClients.Values)
+            {
+                client.Dispose();
+            }
+        }
+    }
+}

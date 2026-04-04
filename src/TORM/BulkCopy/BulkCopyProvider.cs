@@ -1,0 +1,170 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+using System.Linq.Expressions;
+
+namespace TORM;
+
+/// <summary>
+/// 大数据批量操作基类，数据库特定实现需继承此类
+/// </summary>
+public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IBulkCopy<T> where T : class
+{
+    /// <summary>
+    /// ADO操作对象
+    /// </summary>
+    protected readonly IAdo _ado;
+    /// <summary>
+    /// 数据库提供程序
+    /// </summary>
+    protected readonly IDbProvider _dbProvider;
+    /// <summary>
+    /// 实体信息
+    /// </summary>
+    protected readonly EntityInfo _entityInfo;
+    /// <summary>
+    /// 条件列名称集合
+    /// </summary>
+    protected HashSet<string>? _whereColumnNames;
+    /// <summary>
+    /// 表名覆盖
+    /// </summary>
+    protected string? _tableNameOverride;
+
+    /// <summary>
+    /// 构造函数
+    /// </summary>
+    /// <param name="ado">ADO操作对象</param>
+    /// <param name="dbProvider">数据库提供程序</param>
+    protected BulkCopyProvider(IAdo ado, IDbProvider dbProvider)
+    {
+        _ado = ado;
+        _dbProvider = dbProvider;
+        _entityInfo = EntityInfo.GetEntityInfo<T>();
+    }
+
+    /// <summary>
+    /// 批量大小，默认100000
+    /// </summary>
+    public virtual int BatchSize { get; set; } = 100000;
+
+    /// <inheritdoc/>
+    public IBulkCopy<T> As(string tableName)
+    {
+        _tableNameOverride = tableName;
+        return this;
+    }
+
+    /// <summary>
+    /// 获取实际操作的表名（支持分表覆盖）
+    /// </summary>
+    protected string GetTableName() => _tableNameOverride ?? _entityInfo.TableName;
+
+    /// <summary>
+    /// 获取带有实际表名的EntityInfo（支持分表覆盖）
+    /// </summary>
+    protected EntityInfo GetEffectiveEntityInfo() => _tableNameOverride != null ? _entityInfo.WithTableName(_tableNameOverride) : _entityInfo;
+
+    /// <inheritdoc/>
+    public IBulkCopy<T> WhereColumns(params string[] columns)
+    {
+        _whereColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IBulkCopy<T> WhereColumns(Expression<Func<T, object>> expression)
+    {
+        _whereColumnNames = ExpressionHelper.ExtractPropertyNames(expression);
+        return this;
+    }
+
+    /// <summary>
+    /// 获取用于判断记录是否存在的条件列，默认为主键列
+    /// </summary>
+    protected IReadOnlyList<EntityColumnInfo> GetWhereColumns()
+    {
+        if (_whereColumnNames != null)
+        {
+            var cols = _entityInfo.Columns.Where(c => _whereColumnNames.Contains(c.PropertyName)).ToList();
+            if (cols.Count == 0)
+                throw new InvalidOperationException($"实体 {typeof(T).Name} 中未找到指定的条件列");
+            return cols;
+        }
+        var pks = _entityInfo.PrimaryKeys;
+        if (pks.Count == 0)
+            throw new InvalidOperationException($"实体 {typeof(T).Name} 未定义主键，请通过 WhereColumns 指定条件列");
+        return pks;
+    }
+
+    /// <summary>
+    /// 获取除条件列和自增列以外的可更新列
+    /// </summary>
+    protected EntityColumnInfo[] GetUpdateColumns(IReadOnlyList<EntityColumnInfo> keyColumns)
+    {
+        var keyColumnSet = new HashSet<string>(keyColumns.Select(c => c.ColumnName));
+        return _entityInfo.Columns.Where(c => !c.IsIdentity && !keyColumnSet.Contains(c.ColumnName)).ToArray();
+    }
+
+    /// <summary>
+    /// 是否指定了自定义条件列
+    /// </summary>
+    protected bool HasCustomWhereColumns => _whereColumnNames != null;
+
+    /// <inheritdoc/>
+    public abstract Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc/>
+    public abstract Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc/>
+    public virtual async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    {
+        var saveable = new SaveableProvider<T>(_ado, _dbProvider, entities);
+        if (_tableNameOverride != null)
+            saveable.As(_tableNameOverride);
+        if (_whereColumnNames != null)
+            saveable.WhereColumns(_whereColumnNames);
+        var (toInsert, toUpdate) = await saveable.SplitAsync(cancellationToken).ConfigureAwait(false);
+
+        bool ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            int totalAffected = 0;
+            if (toInsert.Count > 0)
+                totalAffected += await BulkInsertAsync(toInsert, cancellationToken).ConfigureAwait(false);
+            if (toUpdate.Count > 0)
+                totalAffected += await BulkUpdateAsync(toUpdate, cancellationToken).ConfigureAwait(false);
+
+            if (ownTransaction)
+                await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return totalAffected;
+        }
+        catch
+        {
+            if (ownTransaction)
+                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 设置分页大小
+    /// </summary>
+    /// <param name="size">分页大小</param>
+    /// <returns>批量操作接口</returns>
+    public IBulkCopy<T> Page(int size)
+    {
+        BatchSize = size;
+        return this;
+    }
+}

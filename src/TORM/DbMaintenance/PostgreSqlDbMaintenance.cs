@@ -1,0 +1,205 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+using Npgsql;
+using System.Text;
+
+namespace TORM;
+
+/// <summary>
+/// PostgreSQL数据库维护实现
+/// </summary>
+public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
+{
+    /// <summary>
+    /// 构造函数
+    /// </summary>
+    /// <param name="ado">ADO操作对象</param>
+    /// <param name="dbProvider">数据库提供程序</param>
+    public PostgreSqlDbMaintenance(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider)
+    {
+    }
+
+    /// <inheritdoc/>
+    public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)
+    {
+        var connBuilder = new NpgsqlConnectionStringBuilder(Ado.ConnectionConfig.ConnectionString);
+        var dbName = connBuilder.Database;
+        if (string.IsNullOrEmpty(dbName)) return;
+
+        connBuilder.Database = "postgres";
+        using var conn = DbProvider.CreateConnection(connBuilder.ConnectionString);
+        await conn.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        // 检查数据库是否存在
+        using var checkCmd = conn.CreateCommand();
+        checkCmd.CommandText = $"SELECT 1 FROM pg_database WHERE datname='{dbName}'";
+        var exists = await checkCmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        if (exists == null)
+        {
+            using var createCmd = conn.CreateCommand();
+            createCmd.CommandText = $"CREATE DATABASE \"{dbName}\"";
+            await createCmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override async Task<bool> TableExistsAsync(string tableName, CancellationToken cancellationToken = default)
+    {
+        var sql = "SELECT COUNT(1) FROM information_schema.tables WHERE table_schema='public' AND table_name=@tableName";
+        var param = Ado.CreateParameter("@tableName", tableName);
+        var result = await Ado.ExecuteScalarAsync(sql, [param], cancellationToken).ConfigureAwait(false);
+        return Convert.ToInt64(result) > 0;
+    }
+
+    /// <inheritdoc/>
+    public override async Task<List<string>> GetTableNamesAsync(CancellationToken cancellationToken = default)
+    {
+        var sql = "SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name";
+        var tables = new List<string>();
+        using var reader = await Ado.ExecuteReaderAsync(sql, null, cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            tables.Add(reader.GetString(0));
+        }
+        return tables;
+    }
+
+    /// <inheritdoc/>
+    public override async Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default)
+    {
+        var sql = @"SELECT c.column_name, c.data_type, c.is_nullable, c.column_default,
+                           CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END AS is_primary_key
+                    FROM information_schema.columns c
+                    LEFT JOIN (
+                        SELECT kcu.column_name
+                        FROM information_schema.table_constraints tc
+                        JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+                        WHERE tc.table_name = @tableName AND tc.table_schema = 'public' AND tc.constraint_type = 'PRIMARY KEY'
+                    ) pk ON c.column_name = pk.column_name
+                    WHERE c.table_name = @tableName AND c.table_schema = 'public'
+                    ORDER BY c.ordinal_position";
+        var param = Ado.CreateParameter("@tableName", tableName);
+        var columns = new List<DbColumnInfo>();
+        using var reader = await Ado.ExecuteReaderAsync(sql, [param], cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var columnDefault = reader["column_default"]?.ToString() ?? string.Empty;
+            columns.Add(new DbColumnInfo
+            {
+                ColumnName = reader["column_name"]?.ToString() ?? string.Empty,
+                DbTypeName = reader["data_type"]?.ToString() ?? string.Empty,
+                IsNullable = string.Equals(reader["is_nullable"]?.ToString(), "YES", StringComparison.OrdinalIgnoreCase),
+                IsPrimaryKey = Convert.ToBoolean(reader["is_primary_key"]),
+                IsIdentity = columnDefault.Contains("nextval", StringComparison.OrdinalIgnoreCase),
+            });
+        }
+        return columns;
+    }
+
+    /// <inheritdoc/>
+    public override async Task CreateTableAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken = default)
+    {
+        var sb = new StringBuilder(Math.Max(columns.Count, 1) * 64);
+        sb.Append($"CREATE TABLE IF NOT EXISTS {DbProvider.QuoteName(tableName)} (");
+        var pkColumns = new List<string>();
+        for (int i = 0; i < columns.Count; i++)
+        {
+            var col = columns[i];
+            if (i > 0) sb.Append(", ");
+            var dbType = col.IsIdentity ? (col.DbTypeName.Contains("bigint", StringComparison.OrdinalIgnoreCase) ? "BIGSERIAL" : "SERIAL") : col.DbTypeName;
+            sb.Append($"{DbProvider.QuoteName(col.ColumnName)} {dbType}");
+            if (!col.IsNullable && !col.IsIdentity) sb.Append(" NOT NULL");
+            if (col.IsPrimaryKey) pkColumns.Add(col.ColumnName);
+        }
+        if (pkColumns.Count > 0)
+        {
+            sb.Append($", PRIMARY KEY ({string.Join(", ", pkColumns.Select(c => DbProvider.QuoteName(c)))})");
+        }
+        sb.Append(')');
+        await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public override async Task AddColumnAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken = default)
+    {
+        var sb = new StringBuilder(256);
+        sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD COLUMN {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
+        if (!column.IsNullable) sb.Append(" NOT NULL DEFAULT ''");
+        await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public override async Task<bool> DropTableAsync(string tableName, CancellationToken cancellationToken = default)
+    {
+        var sql = $"DROP TABLE IF EXISTS {DbProvider.QuoteName(tableName)} CASCADE";
+        await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
+    {
+        if (columns == null || columns.Count == 0)
+            throw new ArgumentException("索引必须至少包含一列", nameof(columns));
+
+        var sb = new StringBuilder(256);
+        sb.Append("CREATE ");
+        if (isUnique) sb.Append("UNIQUE ");
+        sb.Append($"INDEX IF NOT EXISTS {DbProvider.QuoteName(indexName)} ON {DbProvider.QuoteName(tableName)} (");
+        for (int i = 0; i < columns.Count; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append(DbProvider.QuoteName(columns[i]));
+            if (orderByTypes != null && i < orderByTypes.Count && orderByTypes[i] == OrderByType.Desc)
+                sb.Append(" DESC");
+        }
+        sb.Append(')');
+        await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public override async Task<bool> IndexExistsAsync(string indexName, CancellationToken cancellationToken = default)
+    {
+        var sql = "SELECT COUNT(1) FROM pg_indexes WHERE indexname=@indexName";
+        var param = Ado.CreateParameter("@indexName", indexName);
+        var result = await Ado.ExecuteScalarAsync(sql, [param], cancellationToken).ConfigureAwait(false);
+        return Convert.ToInt64(result) > 0;
+    }
+
+    /// <inheritdoc/>
+    public override async Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default)
+    {
+        var sql = @"SELECT i.relname AS index_name, indisunique, array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS columns
+                    FROM pg_index ix
+                    JOIN pg_class t ON t.oid = ix.indrelid
+                    JOIN pg_class i ON i.oid = ix.indexrelid
+                    JOIN pg_namespace n ON n.oid = t.relnamespace
+                    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+                    WHERE n.nspname = 'public' AND t.relname = @tableName AND NOT ix.indisprimary
+                    GROUP BY i.relname, indisunique";
+        var param = Ado.CreateParameter("@tableName", tableName);
+        var indexes = new List<DbIndexInfo>();
+        using var reader = await Ado.ExecuteReaderAsync(sql, [param], cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var indexName = reader["index_name"]?.ToString() ?? string.Empty;
+            var columnsArray = reader["columns"] as string[] ?? [];
+            indexes.Add(new DbIndexInfo
+            {
+                IndexName = indexName,
+                TableName = tableName,
+                IsUnique = Convert.ToBoolean(reader["indisunique"]),
+                Columns = columnsArray.ToList(),
+            });
+        }
+        return indexes;
+    }
+}

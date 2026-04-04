@@ -1,0 +1,85 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+using System.Text;
+
+namespace TORM;
+
+/// <summary>
+/// SQL构建器接口，每个数据库提供自己的实现
+/// </summary>
+public interface ISqlBuilder
+{
+    /// <summary>
+    /// 构建INSERT语句
+    /// </summary>
+    string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns);
+
+    /// <summary>
+    /// 构建DELETE语句
+    /// </summary>
+    string BuildDelete(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix);
+
+    /// <summary>
+    /// 构建UPDATE语句
+    /// </summary>
+    string BuildUpdate(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix);
+
+    /// <summary>
+    /// 构建UPDATE SET子句（不含WHERE），用于自定义WHERE条件的场景
+    /// </summary>
+    string BuildUpdateSet(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, string? paramPrefix);
+
+    /// <summary>
+    /// 构建SELECT语句
+    /// </summary>
+    string BuildSelect(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo>? selectColumns = null);
+
+    /// <summary>
+    /// 追加分页SQL
+    /// </summary>
+    void AppendPageSql(StringBuilder sb, int? take, int? skip, string? orderByClause);
+
+    /// <summary>
+    /// 获取插入后返回自增Id的SQL片段，null表示不支持
+    /// </summary>
+    string? GetInsertReturnIdSql(string tableName, string idColumnName);
+
+    /// <summary>
+    /// 返回自增Id的SQL是否内联到INSERT语句中（如PostgreSql的RETURNING）
+    /// </summary>
+    bool IsInsertReturnIdInline { get; set; }
+
+    /// <summary>
+    /// 构建批量INSERT语句（多行VALUES），返回SQL模板和每行的参数前缀
+    /// </summary>
+    string BuildBulkInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, int batchCount);
+
+    /// <summary>
+    /// 构建批量删除 SQL(AND)
+    /// </summary>
+    string BuildbBulkDelete(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> primaryKeys, int entityCount);
+
+    /// <summary>
+    /// 构建UPSERT语句（插入或更新），返回SQL模板
+    /// </summary>
+    /// <param name="entityInfo">实体信息</param>
+    /// <param name="insertColumns">插入列</param>
+    /// <param name="updateColumns">更新列（冲突时更新这些列，null表示更新所有非主键列）</param>
+    /// <param name="conflictColumns">冲突检测列（null表示使用主键）</param>
+    /// <param name="batchCount">批量数量</param>
+    /// <returns>UPSERT SQL语句</returns>
+    string BuildUpsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, IReadOnlyList<EntityColumnInfo>? updateColumns, IReadOnlyList<EntityColumnInfo>? conflictColumns, int batchCount);
+
+    /// <summary>
+    /// 是否支持原生UPSERT语法
+    /// </summary>
+    bool SupportsUpsert { get; }
+}

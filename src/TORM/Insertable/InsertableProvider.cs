@@ -1,0 +1,397 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+using System.Data.Common;
+using TouchSocket.Core;
+
+namespace TORM;
+
+/// <summary>
+/// 插入操作实现
+/// </summary>
+public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IInsertable<T> where T : class
+{
+    /// <summary>
+    /// ADO接口
+    /// </summary>
+    protected readonly IAdo _ado;
+
+    /// <summary>
+    /// 数据库提供程序
+    /// </summary>
+    protected readonly IDbProvider _dbProvider;
+
+    /// <summary>
+    /// 实体信息
+    /// </summary>
+    protected readonly EntityInfo _entityInfo;
+
+    /// <summary>
+    /// 实体集合
+    /// </summary>
+    protected readonly IEnumerable<T> _entities;
+    private HashSet<string>? _insertColumns;
+    private HashSet<string>? _ignoreColumns;
+    private string? _tableNameOverride;
+    private int? _batchSize;
+
+    /// <summary>
+    /// DataExecutingEventArgs对象池
+    /// </summary>
+    protected static ObjectPool<DataExecutingEventArgs> DataExecutingEventArgsPool = new();
+
+    /// <summary>
+    /// 构造函数
+    /// </summary>
+    /// <param name="ado">ADO接口</param>
+    /// <param name="dbProvider">数据库提供程序</param>
+    /// <param name="entities">实体集合</param>
+    public InsertableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities)
+    {
+        _ado = ado;
+        _dbProvider = dbProvider;
+        _entityInfo = EntityInfo.GetEntityInfo<T>();
+        _entities = entities;
+    }
+
+    /// <inheritdoc/>
+    public IInsertable<T> InsertColumns(params string[] columns)
+    {
+        _insertColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IInsertable<T> IgnoreColumns(params string[] columns)
+    {
+        _ignoreColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IInsertable<T> As(string tableName)
+    {
+        _tableNameOverride = tableName;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IInsertable<T> BatchSize(int batchSize)
+    {
+        _batchSize = batchSize > 0 ? batchSize : null;
+        return this;
+    }
+
+    /// <summary>
+    /// 获取实际操作的表名（支持分表覆盖）
+    /// </summary>
+    protected string GetTableName() => _tableNameOverride ?? _entityInfo.TableName;
+
+    /// <summary>
+    /// 获取带有实际表名的EntityInfo（支持分表覆盖）
+    /// </summary>
+    protected EntityInfo GetEffectiveEntityInfo() => _tableNameOverride != null ? _entityInfo.WithTableName(_tableNameOverride) : _entityInfo;
+
+    /// <summary>
+    /// 获取插入列
+    /// </summary>
+    /// <returns>插入列数组</returns>
+    protected virtual EntityColumnInfo[] GetInsertColumns()
+    {
+        var columns = _entityInfo.Columns.AsEnumerable();
+
+        // 排除自增列
+        columns = columns.Where(c => !c.IsIdentity);
+
+        // 排除仅忽略插入的列
+        columns = columns.Where(c => !c.IsOnlyIgnoreInsert);
+
+        if (_insertColumns != null)
+        {
+            columns = columns.Where(c => _insertColumns.Contains(c.PropertyName));
+        }
+        if (_ignoreColumns != null)
+        {
+            columns = columns.Where(c => !_ignoreColumns.Contains(c.PropertyName));
+        }
+
+        return columns.ToArray();
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
+    {
+        List<(string sql, Dictionary<string, object?> parameters)> list = ToSqlList();
+        if (list.Count == 0)
+            return 0;
+
+        int result = 0;
+        bool ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+            using var command = connection.CreateCommand();
+            command.Transaction = _ado.Transaction;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                (string sql, Dictionary<string, object?> parameters) = list[i];
+                var (sql1, parameters1) = ToSqlString(sql, parameters);
+                command.CommandText = sql1;
+                command.Parameters.Clear();
+                command.Parameters.AddRange(parameters1);
+                result += await _ado.ExecuteNonQueryAsync(command, parameters1, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (ownTransaction)
+                await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return result;
+        }
+        catch
+        {
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+    /// <summary>
+    /// 执行插入并返回自增标识列的值
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>自增标识列的值</returns>
+    public virtual async Task<long> ExecuteReturnIdentityAsync(CancellationToken cancellationToken = default)
+    {
+        var isInline = _dbProvider.SqlBuilder.IsInsertReturnIdInline;
+        List<(string sql, Dictionary<string, object?> parameters)> list = ToSqlList();
+        for (int i = 0; i < list.Count; i++)
+        {
+            (string sql, Dictionary<string, object?> parameters) = list[i];
+            var (sql1, parameters1) = ToSqlString(sql, parameters);
+
+            if (i == list.Count - 1)
+            {
+                if (isInline)
+                {
+                    var result = await _ado.ExecuteScalarAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
+                    return Convert.ToInt64(result);
+                }
+                else
+                {
+                    await _ado.ExecuteNonQueryAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
+                    var returnIdSql = _dbProvider.SqlBuilder.GetInsertReturnIdSql(_entityInfo.TableName, _entityInfo.Columns.FirstOrDefault(c => c.IsIdentity)?.ColumnName ?? "id");
+                    if (!string.IsNullOrEmpty(returnIdSql))
+                    {
+                        var result = await _ado.ExecuteScalarAsync(returnIdSql, null, cancellationToken).ConfigureAwait(false);
+                        return Convert.ToInt64(result);
+                    }
+                    return 0;
+                }
+            }
+            else
+            {
+                if (isInline)
+                {
+                    await _ado.ExecuteScalarAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await _ado.ExecuteNonQueryAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        return 0;
+
+    }
+
+    /// <inheritdoc/>
+    public List<(string Sql, Dictionary<string, object?> Parameters)> ToSqlList()
+    {
+        var insertColumns = GetInsertColumns();
+        var effectiveEntityInfo = GetEffectiveEntityInfo();
+        var entityList = _entities is ICollection<T> values ? values : _entities?.ToArray();
+        var totalCount = entityList?.Count ?? 0;
+
+        if (totalCount == 0)
+            return new();
+
+        bool batchEnable = false;
+        if (_batchSize.HasValue && _batchSize < totalCount)
+        {
+            batchEnable = true;
+        }
+        var batchCount = Math.Min(_batchSize > 0 ? _batchSize.Value : totalCount, totalCount);
+
+        var sql = batchCount == 1
+            ? _dbProvider.SqlBuilder.BuildInsert(effectiveEntityInfo, insertColumns)
+            : _dbProvider.SqlBuilder.BuildBulkInsert(effectiveEntityInfo, insertColumns, batchCount);
+        if (batchEnable)
+        {
+            var result = new List<(string Sql, Dictionary<string, object?> Parameters)>(16);
+            foreach (var batchData in entityList!.Chunk(batchCount))
+            {
+                if (batchData.Length != batchCount)
+                {
+                    sql = batchData.Length == 1
+   ? _dbProvider.SqlBuilder.BuildInsert(effectiveEntityInfo, insertColumns)
+   : _dbProvider.SqlBuilder.BuildBulkInsert(effectiveEntityInfo, insertColumns, batchData.Length);
+                }
+                var parameters = new Dictionary<string, object?>(batchCount * insertColumns.Length);
+                SetParameters(insertColumns, batchData.Length, parameters, batchData);
+                result.Add((sql, parameters));
+            }
+            return result;
+        }
+        else
+        {
+            var parameters = new Dictionary<string, object?>(batchCount * insertColumns.Length);
+            SetParameters(insertColumns, batchCount, parameters, entityList!);
+            return new() { (sql, parameters) };
+        }
+
+
+        void SetParameters(EntityColumnInfo[] insertColumns, int batchCount, Dictionary<string, object?> parameters, ICollection<T> batchData)
+        {
+            int row = 0;
+            foreach (var entity in batchData)
+            {
+
+                for (int col = 0; col < insertColumns.Length; col++)
+                {
+                    var column = insertColumns[col];
+                    var paramName = batchCount == 1
+                        ? $"{_dbProvider.ParameterPrefix}{column.ColumnName}"
+                        : $"{_dbProvider.ParameterPrefix}{column.ColumnName}_{row}";
+
+                    var value = GetConvertedValue(entity, column);
+                    parameters.Add(paramName, value);
+                }
+
+                row++;
+            }
+        }
+    }
+
+
+
+    /// <summary>
+    /// 获取转换后的值
+    /// </summary>
+    /// <param name="entity">实体对象</param>
+    /// <param name="column">列信息</param>
+    /// <returns>转换后的值</returns>
+    protected virtual object GetConvertedValue(T entity, EntityColumnInfo column)
+    {
+        var value = GetAopValue(entity, column, DataExecutingType.Insert);
+        return column.IsJson
+            ? _dbProvider.DbBind.SerializeJsonValue(value)
+            : _dbProvider.DbBind.ConvertParameterValue(value, column.PropertyType);
+    }
+
+    /// <summary>
+    /// 获取AOP处理后的值
+    /// </summary>
+    /// <param name="entity">实体对象</param>
+    /// <param name="column">列信息</param>
+    /// <param name="dataExecutingType">数据执行类型</param>
+    /// <returns>AOP处理后的值</returns>
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
+    protected virtual object? GetAopValue(T entity, EntityColumnInfo column, DataExecutingType dataExecutingType)
+    {
+        var value = column.PropertyInfo.GetValueFast(entity);
+        if (_ado.Aop.OnDataExecuting != null)
+        {
+            var eventArgs = DataExecutingEventArgsPool.TryGet() ?? new DataExecutingEventArgs();
+            eventArgs.Reset(entity, column, GetTableName(), dataExecutingType, value);
+            _ado.Aop.OnDataExecuting?.Invoke(eventArgs);
+            value = eventArgs.Value;
+            DataExecutingEventArgsPool.TryPut(eventArgs);
+        }
+
+        var type = column.PropertyType;
+        if (CanAssignValue(type, value))
+        {
+            column.PropertyInfo.SetValueFast(entity, value);
+        }
+        else
+        {
+            if (value != null && value.GetType() != type)
+            {
+                column.PropertyInfo.SetValueFast(entity, value.ChangeTypeEx(type));
+            }
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// 判断值是否可以赋值给目标类型
+    /// </summary>
+    /// <param name="targetType">目标类型</param>
+    /// <param name="value">值</param>
+    /// <returns>是否可以赋值</returns>
+    protected static bool CanAssignValue(Type targetType, object? value)
+    {
+        if (value == null)
+            return !targetType.IsValueType || Nullable.GetUnderlyingType(targetType) != null;
+
+        var actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        return actualType.IsInstanceOfType(value);
+    }
+
+    /// <summary>
+    /// 预构建参数名数组，避免循环内字符串插值
+    /// </summary>
+    protected string[] PreBuildParamNames(IReadOnlyList<EntityColumnInfo> columns, string prefix = "")
+    {
+        var names = new string[columns.Count];
+        var paramPrefix = _dbProvider.ParameterPrefix;
+        for (int i = 0; i < columns.Count; i++)
+            names[i] = string.Concat(paramPrefix, prefix, columns[i].ColumnName);
+        return names;
+    }
+
+    /// <summary>
+    /// 是否使用参数化查询
+    /// </summary>
+    public bool UseParameterized { get; set; }
+    /// <summary>
+    /// 设置是否使用参数化查询
+    /// </summary>
+    /// <param name="useParameterized">是否使用参数化查询</param>
+    public void SetUseParameterized(bool useParameterized = true)
+    {
+        UseParameterized = useParameterized;
+    }
+
+    /// <summary>
+    /// 将SQL和参数转换为可执行的SQL字符串和参数
+    /// </summary>
+    /// <param name="Sql">SQL语句</param>
+    /// <param name="Parameters">参数字典</param>
+    /// <returns>SQL字符串和参数数组</returns>
+    public (string Sql, DbParameter[] Parameters) ToSqlString(string Sql, Dictionary<string, object?> Parameters)
+    {
+
+        if (UseParameterized)
+        {
+            var dbParameters = Parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
+            return (Sql, dbParameters);
+        }
+        else
+        {
+
+            var sql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, Sql, Parameters);
+            return (sql, Array.Empty<DbParameter>());
+        }
+    }
+}

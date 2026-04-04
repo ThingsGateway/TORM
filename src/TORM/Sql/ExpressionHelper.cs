@@ -1,0 +1,131 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+using System.Linq.Expressions;
+
+namespace TORM;
+
+internal record struct ProjectionMapping(string SourceProperty, string TargetProperty);
+
+/// <summary>
+/// 表达式辅助工具，用于从Lambda表达式中提取属性名
+/// </summary>
+internal static class ExpressionHelper
+{
+
+    public static HashSet<string> ExtractPropertyNames<T, T1>(Expression<Func<T, T1>> expression)
+    {
+        var body = expression.Body;
+
+        // 值类型会被装箱为Convert(MemberAccess)
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert } unary)
+            body = unary.Operand;
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        switch (body)
+        {
+            // x => new { x.Name, x.Age }
+            case NewExpression newExpr:
+                foreach (var arg in newExpr.Arguments)
+                {
+                    if (GetMemberName(arg) is string name)
+                        names.Add(name);
+                }
+                break;
+
+            // x => new SomeType { Name = x.Name, Age = x.Age }
+            case MemberInitExpression memberInit:
+                foreach (var binding in memberInit.Bindings)
+                {
+                    names.Add(binding.Member.Name);
+                }
+                break;
+
+            // x => x.Name
+            case MemberExpression member:
+                names.Add(member.Member.Name);
+                break;
+
+            default:
+                throw new NotSupportedException($"不支持的列选择表达式: {body.NodeType}");
+        }
+
+        return names;
+    }
+
+    public static List<ProjectionMapping> ExtractProjectionMappings<T, TTarget>(Expression<Func<T, TTarget>> expression)
+    {
+        var body = expression.Body;
+
+        if (body is UnaryExpression { NodeType: ExpressionType.Convert } unary)
+            body = unary.Operand;
+
+        var mappings = new List<ProjectionMapping>();
+
+        switch (body)
+        {
+            case NewExpression newExpr:
+                {
+                    var members = newExpr.Members;
+                    for (int i = 0; i < newExpr.Arguments.Count; i++)
+                    {
+                        var sourceName = GetMemberName(newExpr.Arguments[i]);
+                        var targetName = members?[i]?.Name ?? sourceName;
+                        if (sourceName != null && targetName != null)
+                            mappings.Add(new ProjectionMapping(sourceName, targetName));
+                    }
+                }
+                break;
+
+            case MemberInitExpression memberInit:
+                foreach (var binding in memberInit.Bindings)
+                {
+                    if (binding is MemberAssignment assignment)
+                    {
+                        var sourceName = GetMemberName(assignment.Expression);
+                        if (sourceName != null)
+                            mappings.Add(new ProjectionMapping(sourceName, binding.Member.Name));
+                    }
+                }
+                break;
+
+            case MemberExpression member:
+                mappings.Add(new ProjectionMapping(member.Member.Name, member.Member.Name));
+                break;
+
+            default:
+                throw new NotSupportedException($"不支持的投影表达式: {body.NodeType}");
+        }
+
+        return mappings;
+    }
+
+    /// <summary>
+    /// 从表达式中提取属性名集合，支持以下形式：
+    /// <code>x => x.Name</code>
+    /// <code>x => new { x.Name, x.Age }</code>
+    /// <code>x => new SomeType { Name = x.Name }</code>
+    /// </summary>
+    public static HashSet<string> ExtractPropertyNames<T>(Expression<Func<T, object>> expression)
+    {
+        return ExtractPropertyNames<T, object>(expression);
+    }
+
+    private static string? GetMemberName(Expression expr)
+    {
+        return expr switch
+        {
+            MemberExpression member => member.Member.Name,
+            UnaryExpression { NodeType: ExpressionType.Convert } unary => GetMemberName(unary.Operand),
+            _ => null
+        };
+    }
+}

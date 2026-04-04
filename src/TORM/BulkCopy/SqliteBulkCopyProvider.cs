@@ -1,0 +1,55 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+namespace TORM;
+
+/// <summary>
+/// SQLite 大数据批量操作，直接使用 Insertable/Updateable/Saveable 实现
+/// </summary>
+public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : BulkCopyProvider<T> where T : class
+{
+    /// <summary>
+    /// 构造函数
+    /// </summary>
+    /// <param name="ado">ADO操作对象</param>
+    /// <param name="dbProvider">数据库提供程序</param>
+    public SqliteBulkCopyProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+
+    /// <inheritdoc/>
+    public override Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    {
+        var insertable = _dbProvider.CreateInsertable<T>(_ado, entities);
+        if (_tableNameOverride != null)
+            insertable.As(_tableNameOverride);
+        return insertable.ExecuteAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    {
+        var updateable = _dbProvider.CreateUpdateable<T>(_ado, entities);
+        if (_tableNameOverride != null)
+            updateable.As(_tableNameOverride);
+        if (_whereColumnNames != null)
+            updateable.WhereColumns(_whereColumnNames.ToArray());
+        return updateable.ExecuteAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    {
+        var saveable = _dbProvider.CreateSaveable<T>(_ado, entities);
+        if (_tableNameOverride != null)
+            saveable.As(_tableNameOverride);
+        if (_whereColumnNames != null)
+            saveable.WhereColumns(_whereColumnNames);
+        return saveable.ExecuteAsync(cancellationToken);
+    }
+}

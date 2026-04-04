@@ -1,0 +1,606 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+using System.Collections;
+using System.Linq.Expressions;
+using System.Reflection;
+
+namespace TORM;
+
+/// <summary>
+/// 表达式树到SQL的转换器，支持基本的Lambda条件表达式
+/// </summary>
+internal sealed class ExpressionToSqlVisitor
+{
+    private readonly EntityInfo _entityInfo;
+    private readonly IDbProvider _dbProvider;
+    private readonly List<(string Name, object? Value)> _parameters = [];
+    private int _paramIndex;
+
+    public ExpressionToSqlVisitor(EntityInfo entityInfo, IDbProvider dbProvider)
+    {
+        _entityInfo = entityInfo;
+        _dbProvider = dbProvider;
+    }
+
+    /// <summary>
+    /// 解析Lambda表达式，返回SQL片段和参数列表
+    /// </summary>
+    public (string Sql, List<(string Name, object? Value)> Parameters) Resolve(LambdaExpression expression, ref int paramIndex)
+    {
+        _parameters.Clear();
+        _paramIndex = paramIndex;
+        var sql = Visit(expression.Body);
+
+        paramIndex = _paramIndex;
+        return (sql, [.. _parameters]);
+    }
+
+    private string Visit(Expression node)
+    {
+        return node switch
+        {
+            BinaryExpression binary => VisitBinary(binary),
+            UnaryExpression { NodeType: ExpressionType.Not } unary => VisitNot(unary),
+            UnaryExpression { NodeType: ExpressionType.Convert } unary => Visit(unary.Operand),
+            MethodCallExpression method => VisitMethodCall(method),
+            MemberExpression member => VisitMember(member),
+            ConstantExpression constant => constant.Value is true ? "1=1" : "1=0",
+            ConditionalExpression conditional => VisitConditional(conditional),
+            _ => throw new NotSupportedException($"不支持的表达式类型: {node.NodeType} ({node.GetType().Name})")
+        };
+    }
+
+    private string VisitMember(MemberExpression member)
+    {
+        if (IsNullableHasValue(member))
+        {
+            if (member.Expression is MemberExpression innerMember && IsParameterMember(innerMember))
+            {
+                var colSql = GetColumnQuotedName(innerMember);
+                return $"{colSql} IS NOT NULL";
+            }
+        }
+
+        if (IsNullableValue(member))
+        {
+            if (member.Expression is MemberExpression innerMember && IsParameterMember(innerMember))
+            {
+                return GetColumnQuotedName(innerMember);
+            }
+        }
+
+        if (IsStringLength(member))
+        {
+            if (member.Expression is MemberExpression innerMember && IsParameterMember(innerMember))
+            {
+                var colSql = GetColumnQuotedName(innerMember);
+                return $"LENGTH({colSql})";
+            }
+        }
+
+        if (IsParameterMember(member))
+        {
+            if (member.Type == typeof(bool))
+            {
+                return $"{GetColumnQuotedName(member)} = {AddParameter(true, member.Type)}";
+            }
+        }
+
+        if (IsDateTimeProperty(member, out var propertyName))
+        {
+            return VisitDateTimeProperty(member, propertyName);
+        }
+
+        return AddParameter(Evaluate(member), member.Type);
+    }
+
+    private static bool IsNullableHasValue(MemberExpression member)
+    {
+        return member.Member.Name == "HasValue" && member.Expression != null &&
+               Nullable.GetUnderlyingType(member.Expression.Type) != null;
+    }
+
+    private static bool IsNullableValue(MemberExpression member)
+    {
+        return member.Member.Name == "Value" && member.Expression != null &&
+               Nullable.GetUnderlyingType(member.Expression.Type) != null;
+    }
+
+    private static bool IsDateTimeProperty(MemberExpression member, out string propertyName)
+    {
+        propertyName = member.Member.Name;
+        if (member.Expression == null)
+            return false;
+
+        var memberType = member.Expression.Type;
+        if (memberType == typeof(DateTime) || memberType == typeof(DateTime?) ||
+            Nullable.GetUnderlyingType(memberType) == typeof(DateTime))
+        {
+            return propertyName is "Date" or "Year" or "Month" or "Day" or "Hour" or "Minute" or "Second";
+        }
+        return false;
+    }
+
+    private string VisitDateTimeProperty(MemberExpression member, string propertyName)
+    {
+        var innerExpr = member.Expression!;
+        string colSql;
+
+        if (innerExpr is MemberExpression memExpr && IsParameterMember(memExpr))
+        {
+            colSql = GetColumnQuotedName(memExpr);
+        }
+        else if (IsParameterMember(innerExpr))
+        {
+            var innerMember = GetMemberExpression(innerExpr);
+            colSql = GetColumnQuotedName(innerMember);
+        }
+        else
+        {
+            colSql = AddParameter(Evaluate(innerExpr), innerExpr.Type);
+        }
+
+        return propertyName switch
+        {
+            "Date" => $"DATE({colSql})",
+            "Year" => $"YEAR({colSql})",
+            "Month" => $"MONTH({colSql})",
+            "Day" => $"DAY({colSql})",
+            "Hour" => $"HOUR({colSql})",
+            "Minute" => $"MINUTE({colSql})",
+            "Second" => $"SECOND({colSql})",
+            _ => throw new NotSupportedException($"不支持的DateTime属性: {propertyName}")
+        };
+    }
+
+    private static bool IsStringLength(MemberExpression member)
+    {
+        return member.Member.Name == "Length" && member.Expression != null &&
+               member.Expression.Type == typeof(string);
+    }
+
+    private string VisitConditional(ConditionalExpression node)
+    {
+        var testResult = Evaluate(node.Test);
+        if (testResult is true)
+        {
+            return Visit(node.IfTrue);
+        }
+        return Visit(node.IfFalse);
+    }
+
+    private string VisitNot(UnaryExpression node)
+    {
+        // NOT(bool成员) => col = @false
+        if (node.Operand is MemberExpression member && IsParameterMember(member) && member.Type == typeof(bool))
+        {
+            return $"{GetColumnQuotedName(member)} = {AddParameter(false, member.Type)}";
+        }
+        return $"NOT ({Visit(node.Operand)})";
+    }
+
+    private string VisitBinary(BinaryExpression node)
+    {
+        if (node.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse)
+        {
+            var left = Visit(node.Left);
+            var right = Visit(node.Right);
+            var op = node.NodeType == ExpressionType.AndAlso ? "AND" : "OR";
+            return $"({left}) {op} ({right})";
+        }
+
+        var sqlOp = GetSqlOperator(node.NodeType);
+
+        if (sqlOp != null)
+        {
+            if (IsParameterMemberExcludingDateTimeProperty(node.Left))
+            {
+                var member = GetMemberExpression(node.Left);
+                var col = FindColumn(member);
+                var colSql = _dbProvider.QuoteName(col.ColumnName);
+                var value = Evaluate(node.Right);
+
+                if (value == null)
+                    return node.NodeType == ExpressionType.Equal ? $"{colSql} IS NULL" : $"{colSql} IS NOT NULL";
+
+                return $"{colSql} {sqlOp} {AddParameter(value, col.PropertyType)}";
+            }
+
+            if (IsParameterMemberExcludingDateTimeProperty(node.Right))
+            {
+                var member = GetMemberExpression(node.Right);
+                var col = FindColumn(member);
+                var colSql = _dbProvider.QuoteName(col.ColumnName);
+                var value = Evaluate(node.Left);
+
+                if (value == null)
+                    return node.NodeType == ExpressionType.Equal ? $"{colSql} IS NULL" : $"{colSql} IS NOT NULL";
+
+                return $"{colSql} {sqlOp} {AddParameter(value, col.PropertyType)}";
+            }
+
+            if (node.Left is MethodCallExpression || node.Right is MethodCallExpression)
+            {
+                var leftSql = node.Left is MethodCallExpression mc ? VisitMethodCall(mc) : VisitArithmetic(node.Left);
+                var rightSql = node.Right is MethodCallExpression mcRight ? VisitMethodCall(mcRight) : VisitArithmetic(node.Right);
+                return $"{leftSql} {sqlOp} {rightSql}";
+            }
+
+            if (IsArithmeticOperator(node.NodeType))
+            {
+                var leftSql = VisitArithmetic(node.Left);
+                var rightSql = VisitArithmetic(node.Right);
+                return $"({leftSql} {sqlOp} {rightSql})";
+            }
+
+            if (IsComparisonOperator(node.NodeType))
+            {
+                var leftSql = VisitArithmetic(node.Left);
+                var rightSql = VisitArithmetic(node.Right);
+                return $"{leftSql} {sqlOp} {rightSql}";
+            }
+        }
+
+        var result = Evaluate(node);
+        return result is true ? "1=1" : "1=0";
+    }
+
+    private static bool IsComparisonOperator(ExpressionType type)
+    {
+        return type is ExpressionType.Equal or ExpressionType.NotEqual
+            or ExpressionType.GreaterThan or ExpressionType.GreaterThanOrEqual
+            or ExpressionType.LessThan or ExpressionType.LessThanOrEqual;
+    }
+
+    private string VisitArithmetic(Expression expr)
+    {
+        if (expr is MemberExpression memberExpr)
+        {
+            if (IsDateTimeProperty(memberExpr, out _))
+            {
+                return VisitMember(memberExpr);
+            }
+
+            if (IsStringLength(memberExpr) && memberExpr.Expression is MemberExpression innerMem && IsParameterMember(innerMem))
+            {
+                var colSql = GetColumnQuotedName(innerMem);
+                return $"LENGTH({colSql})";
+            }
+
+            if (IsNullableHasValue(memberExpr) && memberExpr.Expression is MemberExpression nullableMem && IsParameterMember(nullableMem))
+            {
+                var colSql = GetColumnQuotedName(nullableMem);
+                return $"{colSql} IS NOT NULL";
+            }
+
+            if (IsNullableValue(memberExpr) && memberExpr.Expression is MemberExpression valueMem && IsParameterMember(valueMem))
+            {
+                return GetColumnQuotedName(valueMem);
+            }
+        }
+
+        if (IsParameterMemberExcludingDateTimeProperty(expr))
+        {
+            var member = GetMemberExpression(expr);
+            var col = FindColumn(member);
+            return _dbProvider.QuoteName(col.ColumnName);
+        }
+
+        if (expr is BinaryExpression binary)
+        {
+            return VisitBinary(binary);
+        }
+
+        var value = Evaluate(expr);
+        return AddParameter(value, expr.Type);
+    }
+
+    private static bool IsArithmeticOperator(ExpressionType type)
+    {
+        return type is ExpressionType.Add or ExpressionType.Subtract
+            or ExpressionType.Multiply or ExpressionType.Divide or ExpressionType.Modulo;
+    }
+
+    private string VisitMethodCall(MethodCallExpression node)
+    {
+        // string实例方法：Contains/StartsWith/EndsWith（支持1参数和2参数StringComparison重载）
+        if (node.Object != null && IsParameterMember(node.Object) && node.Method.DeclaringType == typeof(string))
+        {
+            var member = GetMemberExpression(node.Object);
+            var col = FindColumn(member);
+            var colSql = _dbProvider.QuoteName(col.ColumnName);
+            var value = node.Arguments.Count > 0 ? Evaluate(node.Arguments[0])?.ToString() ?? string.Empty : string.Empty;
+
+            return node.Method.Name switch
+            {
+                "Contains" => $"{colSql} LIKE {AddParameter($"%{value}%", typeof(string))}",
+                "StartsWith" => $"{colSql} LIKE {AddParameter($"{value}%", typeof(string))}",
+                "EndsWith" => $"{colSql} LIKE {AddParameter($"%{value}", typeof(string))}",
+                "Trim" => $"TRIM({colSql})",
+                "ToLower" => $"LOWER({colSql})",
+                "ToUpper" => $"UPPER({colSql})",
+                "Substring" => VisitSubstring(colSql, node),
+                "Replace" => VisitReplace(colSql, node),
+                "Equals" => $"{colSql} = {AddParameter(value, typeof(string))}",
+                _ => throw new NotSupportedException($"不支持的字符串方法: {node.Method.Name}")
+            };
+        }
+
+        // List<T>.Contains(column) => col IN (...)
+        if (node.Method.Name == "Contains" && node.Object != null && !IsParameterMember(node.Object)
+            && node.Arguments.Count == 1 && IsParameterMember(node.Arguments[0]))
+        {
+            return VisitListContains(node.Object, node.Arguments[0]);
+        }
+
+        // Enumerable.Contains(list, column) 静态扩展方法
+        if (node.Method.Name == "Contains" && node.Object == null
+            && node.Arguments.Count == 2 && !IsParameterMember(node.Arguments[0]) && IsParameterMember(node.Arguments[1]))
+        {
+            return VisitListContains(node.Arguments[0], node.Arguments[1]);
+        }
+
+        // string.IsNullOrEmpty(column) => (col IS NULL OR col = '')
+        if (node.Method.Name == "IsNullOrEmpty" && node.Method.DeclaringType == typeof(string)
+            && node.Arguments.Count == 1 && IsParameterMember(node.Arguments[0]))
+        {
+            var member = GetMemberExpression(node.Arguments[0]);
+            var colSql = _dbProvider.QuoteName(FindColumn(member).ColumnName);
+            return $"({colSql} IS NULL OR {colSql} = '')";
+        }
+
+        // 作为值计算
+        return AddParameter(Evaluate(node), node.Type);
+    }
+
+    private static string VisitSubstring(string colSql, MethodCallExpression node)
+    {
+        var startIndex = Convert.ToInt32(Evaluate(node.Arguments[0]));
+        var length = node.Arguments.Count > 1 ? Convert.ToInt32(Evaluate(node.Arguments[1])) : -1;
+        var sqlLength = length >= 0 ? $", {length}" : "";
+        var sqlStartIndex = startIndex + 1;
+        return $"SUBSTR({colSql}, {sqlStartIndex}{sqlLength})";
+    }
+
+    private string VisitReplace(string colSql, MethodCallExpression node)
+    {
+        var oldValue = Evaluate(node.Arguments[0])?.ToString() ?? string.Empty;
+        var newValue = Evaluate(node.Arguments[1])?.ToString() ?? string.Empty;
+        return $"REPLACE({colSql}, {AddParameter(oldValue, typeof(string))}, {AddParameter(newValue, typeof(string))})";
+    }
+
+    private string VisitListContains(Expression listExpression, Expression columnExpression)
+    {
+        var member = GetMemberExpression(columnExpression);
+        var col = FindColumn(member);
+        var colSql = _dbProvider.QuoteName(col.ColumnName);
+        var listValue = Evaluate(listExpression);
+
+        if (listValue is not IEnumerable enumerable)
+            throw new InvalidOperationException("IN 表达式要求集合类型");
+
+        var paramNames = new List<string>();
+        foreach (var item in enumerable)
+        {
+            paramNames.Add(AddParameter(item, col.PropertyType));
+        }
+
+        if (paramNames.Count == 0)
+            return "1=0";
+
+        return $"{colSql} IN ({string.Join(", ", paramNames)})";
+    }
+
+    private string GetColumnQuotedName(MemberExpression member)
+    {
+        var col = FindColumn(member);
+        return _dbProvider.QuoteName(col.ColumnName);
+    }
+
+    private EntityColumnInfo FindColumn(MemberExpression member)
+    {
+        var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName == member.Member.Name)
+            ?? throw new InvalidOperationException($"属性 {member.Member.Name} 未映射到任何列");
+        return col;
+    }
+
+    private string AddParameter(object? value, Type propertyType)
+    {
+        var paramName = $"{_dbProvider.ParameterPrefix}ep_{_paramIndex++}";
+        var convertedValue = _dbProvider.DbBind.ConvertParameterValue(value, propertyType);
+        _parameters.Add((paramName, convertedValue));
+        return paramName;
+    }
+
+    private static MemberExpression GetMemberExpression(Expression expr)
+    {
+        return expr switch
+        {
+            MemberExpression m => m,
+            UnaryExpression { NodeType: ExpressionType.Convert } u => GetMemberExpression(u.Operand),
+            _ => throw new NotSupportedException($"无法从表达式中提取成员: {expr}")
+        };
+    }
+
+    private static bool IsParameterMember(Expression expr)
+    {
+        return expr switch
+        {
+            MemberExpression { Expression: ParameterExpression } => true,
+            MemberExpression { Expression: MemberExpression inner } => IsParameterMember(inner),
+            UnaryExpression { NodeType: ExpressionType.Convert, Operand: var operand } => IsParameterMember(operand),
+            _ => false
+        };
+    }
+
+    private static bool IsParameterMemberExcludingDateTimeProperty(Expression expr)
+    {
+        if (expr is MemberExpression member)
+        {
+            if (IsDateTimeProperty(member, out _))
+                return false;
+            if (IsStringLength(member))
+                return false;
+            if (IsNullableHasValue(member))
+                return false;
+            if (IsNullableValue(member))
+                return false;
+            return IsParameterMember(member);
+        }
+        return IsParameterMember(expr);
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL2072", Justification = "类型来自表达式树中已知的静态类型")]
+    private static object? Evaluate(Expression expr)
+    {
+        return expr switch
+        {
+            ConstantExpression c => c.Value,
+            MemberExpression m => EvaluateMember(m),
+            UnaryExpression { NodeType: ExpressionType.Convert } u => Evaluate(u.Operand),
+            MethodCallExpression mc => EvaluateMethodCall(mc),
+            NewExpression ne => EvaluateNew(ne),
+            NewArrayExpression na => EvaluateNewArray(na),
+            ListInitExpression li => EvaluateListInit(li),
+            MemberInitExpression mi => EvaluateMemberInit(mi),
+            ConditionalExpression ce => Equals(Evaluate(ce.Test), true) ? Evaluate(ce.IfTrue) : Evaluate(ce.IfFalse),
+            DefaultExpression de => de.Type.IsValueType ? Activator.CreateInstance(de.Type) : null,
+            _ => throw new NotSupportedException($"不支持AOT兼容的表达式求值: {expr.NodeType} ({expr.GetType().Name})")
+        };
+    }
+
+    private static object? EvaluateMethodCall(MethodCallExpression mc)
+    {
+        // 静态扩展方法（object 为 null） && 参数[0] 是闭包变量或数组
+        if (mc.Object == null && mc.Arguments.Count >= 1)
+        {
+            var firstArg = mc.Arguments[0];
+            if (firstArg is MemberExpression || firstArg is NewArrayExpression || firstArg is ListInitExpression)
+            {
+                // 对静态方法，取第一个参数
+                var listExpr = mc.Arguments[0];
+                return Evaluate(listExpr);
+            }
+        }
+
+        // 实例方法也处理闭包变量
+        if (mc.Object != null && (mc.Object is MemberExpression || mc.Object is NewArrayExpression))
+        {
+            var obj = Evaluate(mc.Object);
+            var args = mc.Arguments.Select(Evaluate).ToArray();
+            return mc.Method.Invoke(obj, args);
+        }
+
+        // 其它方法直接禁止执行
+        throw new NotSupportedException($"不支持的表达式方法调用: {mc.Method}");
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL2072", Justification = "类型来自表达式树中已知的静态类型")]
+    private static object? EvaluateNew(NewExpression ne)
+    {
+        if (ne.Constructor == null)
+            return ne.Type.IsValueType ? Activator.CreateInstance(ne.Type) : null;
+
+        var args = new object?[ne.Arguments.Count];
+        for (int i = 0; i < ne.Arguments.Count; i++)
+        {
+            args[i] = Evaluate(ne.Arguments[i]);
+        }
+        return ne.Constructor.Invoke(args);
+    }
+
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "elementType来自表达式树中已知的静态类型")]
+    private static Array? EvaluateNewArray(NewArrayExpression na)
+    {
+        var elementType = na.Type.GetElementType()!;
+        var values = new object?[na.Expressions.Count];
+        for (int i = 0; i < na.Expressions.Count; i++)
+        {
+            values[i] = Evaluate(na.Expressions[i]);
+        }
+        var array = Array.CreateInstance(elementType, values.Length);
+        for (int i = 0; i < values.Length; i++)
+        {
+            array.SetValue(values[i], i);
+        }
+        return array;
+    }
+
+    private static object? EvaluateListInit(ListInitExpression li)
+    {
+        var list = EvaluateNew(li.NewExpression);
+        foreach (var init in li.Initializers)
+        {
+            var args = new object?[init.Arguments.Count];
+            for (int i = 0; i < init.Arguments.Count; i++)
+            {
+                args[i] = Evaluate(init.Arguments[i]);
+            }
+            init.AddMethod.Invoke(list, args);
+        }
+        return list;
+    }
+
+    private static object? EvaluateMemberInit(MemberInitExpression mi)
+    {
+        var obj = EvaluateNew(mi.NewExpression);
+        foreach (var binding in mi.Bindings)
+        {
+            if (binding is MemberAssignment assignment)
+            {
+                var value = Evaluate(assignment.Expression);
+                SetMemberValue(assignment.Member, obj, value);
+            }
+        }
+        return obj;
+    }
+
+    private static object? EvaluateMember(MemberExpression member)
+    {
+        var instance = member.Expression != null ? Evaluate(member.Expression) : null;
+        return GetMemberValue(member.Member, instance);
+    }
+
+    private static object? GetMemberValue(MemberInfo memberInfo, object? instance)
+    {
+        return memberInfo switch
+        {
+            FieldInfo fi => fi.GetValueFast(instance),
+            PropertyInfo pi => pi.GetValueFast(instance),
+            _ => throw new NotSupportedException($"不支持的成员类型: {memberInfo.MemberType}")
+        };
+    }
+
+    private static void SetMemberValue(MemberInfo memberInfo, object? instance, object? value)
+    {
+        switch (memberInfo)
+        {
+            case FieldInfo fi: fi.SetValueFast(instance, value); break;
+            case PropertyInfo pi: pi.SetValueFast(instance, value); break;
+        }
+    }
+
+    private static string? GetSqlOperator(ExpressionType type) => type switch
+    {
+        ExpressionType.Equal => "=",
+        ExpressionType.NotEqual => "<>",
+        ExpressionType.GreaterThan => ">",
+        ExpressionType.GreaterThanOrEqual => ">=",
+        ExpressionType.LessThan => "<",
+        ExpressionType.LessThanOrEqual => "<=",
+        ExpressionType.Add => "+",
+        ExpressionType.Subtract => "-",
+        ExpressionType.Multiply => "*",
+        ExpressionType.Divide => "/",
+        ExpressionType.Modulo => "%",
+        _ => null
+    };
+}

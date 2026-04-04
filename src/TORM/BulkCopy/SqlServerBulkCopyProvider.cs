@@ -1,0 +1,278 @@
+//------------------------------------------------------------------------------
+//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
+//  此代码版权（除特别声明外的代码）归作者本人Diego所有
+//  源代码使用协议遵循本仓库的开源协议及附加协议
+//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
+//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
+//  使用文档：https://thingsgateway.cn/
+//  QQ群：605534569
+//------------------------------------------------------------------------------
+
+using Microsoft.Data.SqlClient;
+using System.Data;
+using System.Text;
+
+namespace TORM;
+
+/// <summary>
+/// SQL Server 大数据批量操作，使用原生SqlBulkCopy
+/// </summary>
+public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : BulkCopyProvider<T> where T : class
+{
+    /// <summary>
+    /// 构造函数
+    /// </summary>
+    /// <param name="ado">ADO操作对象</param>
+    /// <param name="dbProvider">数据库提供程序</param>
+    public SqlServerBulkCopyProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+
+    /// <inheritdoc/>
+    public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    {
+        var insertColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var sqlConnection = (SqlConnection)connection;
+
+        using var bulkCopy = _ado.Transaction is SqlTransaction tran0
+            ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, tran0)
+            : new SqlBulkCopy(sqlConnection);
+        bulkCopy.DestinationTableName = GetTableName();
+        bulkCopy.BatchSize = BatchSize;
+
+        using var dataTable = BuildDataTable(entities, insertColumns);
+        foreach (DataColumn dc in dataTable.Columns)
+        {
+            bulkCopy.ColumnMappings.Add(dc.ColumnName, dc.ColumnName);
+        }
+
+        await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
+        return dataTable.Rows.Count;
+    }
+
+    /// <inheritdoc/>
+    public override async Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    {
+        var keyColumns = GetWhereColumns();
+        var updateColumns = GetUpdateColumns(keyColumns);
+        if (updateColumns.Length == 0)
+            throw new InvalidOperationException($"实体 {typeof(T).Name} 没有可更新的列");
+
+        // 使用临时表 + MERGE策略
+        var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var tempTableName = $"#tmp_{GetTableName()}_{Guid.NewGuid():N}";
+
+        bool ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+            // 1. 创建临时表
+            var createTempSql = BuildCreateTempTableSql(tempTableName, allColumns);
+
+            await _ado.ExecuteNonQueryAsync(createTempSql, null, cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                // 2. BulkCopy数据到临时表
+                var sqlConnection = (SqlConnection)connection;
+                using (var bulkCopy = _ado.Transaction is SqlTransaction tran1
+                    ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, tran1)
+                    : new SqlBulkCopy(sqlConnection))
+                {
+                    bulkCopy.DestinationTableName = tempTableName;
+                    bulkCopy.BatchSize = BatchSize;
+                    using var dataTable = BuildDataTable(entities, allColumns);
+                    foreach (DataColumn dc in dataTable.Columns)
+                    {
+                        bulkCopy.ColumnMappings.Add(dc.ColumnName, dc.ColumnName);
+                    }
+                    await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
+                }
+
+                // 3. MERGE更新
+                var mergeSql = BuildMergeUpdateSql(tempTableName, updateColumns, keyColumns);
+
+                var result = await _ado.ExecuteNonQueryAsync(mergeSql, null, cancellationToken).ConfigureAwait(false);
+
+                if (ownTransaction)
+                    await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+                return result;
+            }
+            finally
+            {
+                // 4. 删除临时表
+
+                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, cancellationToken).ConfigureAwait(false);
+
+
+            }
+        }
+        catch
+        {
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
+    public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    {
+        var keyColumns = GetWhereColumns();
+        var updateColumns = GetUpdateColumns(keyColumns);
+        if (updateColumns.Length == 0)
+            throw new InvalidOperationException($"实体 {typeof(T).Name} 没有可更新的列");
+
+        var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var tempTableName = $"#tmp_{GetTableName()}_{Guid.NewGuid():N}";
+
+        bool ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+            var createTempSql = BuildCreateTempTableSql(tempTableName, allColumns);
+
+            await _ado.ExecuteNonQueryAsync(createTempSql, null, cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                var sqlConnection = (SqlConnection)connection;
+                using (var bulkCopy = _ado.Transaction is SqlTransaction tran2
+                    ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, tran2)
+                    : new SqlBulkCopy(sqlConnection))
+                {
+                    bulkCopy.DestinationTableName = tempTableName;
+                    bulkCopy.BatchSize = BatchSize;
+                    using var dataTable = BuildDataTable(entities, allColumns);
+                    foreach (DataColumn dc in dataTable.Columns)
+                    {
+                        bulkCopy.ColumnMappings.Add(dc.ColumnName, dc.ColumnName);
+                    }
+                    await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
+                }
+
+                var mergeSql = BuildMergeUpsertSql(tempTableName, allColumns, updateColumns, keyColumns);
+
+                var result = await _ado.ExecuteNonQueryAsync(mergeSql, null, cancellationToken).ConfigureAwait(false);
+
+                if (ownTransaction)
+                    await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+                return result;
+            }
+            finally
+            {
+                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, cancellationToken).ConfigureAwait(false);
+
+            }
+        }
+        catch
+        {
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
+    private DataTable BuildDataTable(IEnumerable<T> entities, IReadOnlyList<EntityColumnInfo> columns)
+    {
+        var dt = new DataTable();
+        foreach (var col in columns)
+        {
+            var colType = Nullable.GetUnderlyingType(col.PropertyType) ?? col.PropertyType;
+            if (col.IsJson)
+                dt.Columns.Add(col.ColumnName, typeof(string));
+            else if (colType.IsEnum)
+                dt.Columns.Add(col.ColumnName, typeof(int));
+            else
+                dt.Columns.Add(col.ColumnName, colType);
+        }
+
+        foreach (var entity in entities)
+        {
+            var row = dt.NewRow();
+            foreach (var col in columns)
+            {
+                var value = col.PropertyInfo.GetValueFast(entity);
+                if (col.IsJson)
+                    row[col.ColumnName] = _dbProvider.DbBind.SerializeJsonValue(value) ?? (object)DBNull.Value;
+                else
+                    row[col.ColumnName] = _dbProvider.DbBind.ConvertParameterValue(value, col.PropertyType) ?? DBNull.Value;
+            }
+            dt.Rows.Add(row);
+        }
+
+        return dt;
+    }
+
+    private string BuildCreateTempTableSql(string tempTableName, IReadOnlyList<EntityColumnInfo> columns)
+    {
+        using var sb = new ValueStringBuilder();
+        sb.Append($"CREATE TABLE [{tempTableName}] (");
+        for (int i = 0; i < columns.Count; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            var colDbType = columns[i].IsJson
+                ? "NVARCHAR(MAX)"
+                : _dbProvider.DbBind.GetDbTypeName(columns[i].PropertyType);
+            sb.Append($"[{columns[i].ColumnName}] {colDbType}");
+        }
+        sb.Append(')');
+        return sb.ToString();
+    }
+
+    private string BuildMergeUpdateSql(string tempTableName, IReadOnlyList<EntityColumnInfo> updateColumns, IReadOnlyList<EntityColumnInfo> primaryKeys)
+    {
+        using var sb = new ValueStringBuilder();
+        sb.Append($"MERGE INTO [{GetTableName()}] AS target USING [{tempTableName}] AS source ON ");
+        for (int i = 0; i < primaryKeys.Count; i++)
+        {
+            if (i > 0) sb.Append(" AND ");
+            sb.Append($"target.[{primaryKeys[i].ColumnName}] = source.[{primaryKeys[i].ColumnName}]");
+        }
+        sb.Append(" WHEN MATCHED THEN UPDATE SET ");
+        for (int i = 0; i < updateColumns.Count; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append($"target.[{updateColumns[i].ColumnName}] = source.[{updateColumns[i].ColumnName}]");
+        }
+        sb.Append(';');
+        return sb.ToString();
+    }
+
+    private string BuildMergeUpsertSql(string tempTableName, IReadOnlyList<EntityColumnInfo> insertColumns, IReadOnlyList<EntityColumnInfo> updateColumns, IReadOnlyList<EntityColumnInfo> primaryKeys)
+    {
+        using var sb = new ValueStringBuilder();
+        sb.Append($"MERGE INTO [{GetTableName()}] AS target USING [{tempTableName}] AS source ON ");
+        for (int i = 0; i < primaryKeys.Count; i++)
+        {
+            if (i > 0) sb.Append(" AND ");
+            sb.Append($"target.[{primaryKeys[i].ColumnName}] = source.[{primaryKeys[i].ColumnName}]");
+        }
+        sb.Append(" WHEN MATCHED THEN UPDATE SET ");
+        for (int i = 0; i < updateColumns.Count; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append($"target.[{updateColumns[i].ColumnName}] = source.[{updateColumns[i].ColumnName}]");
+        }
+        sb.Append(" WHEN NOT MATCHED THEN INSERT (");
+        for (int i = 0; i < insertColumns.Count; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append($"[{insertColumns[i].ColumnName}]");
+        }
+        sb.Append(") VALUES (");
+        for (int i = 0; i < insertColumns.Count; i++)
+        {
+            if (i > 0) sb.Append(", ");
+            sb.Append($"source.[{insertColumns[i].ColumnName}]");
+        }
+        sb.Append(");");
+        return sb.ToString();
+    }
+}

@@ -1,0 +1,183 @@
+using System.Diagnostics;
+using System.Text;
+using TDengine.Driver.Impl.NativeMethods;
+
+namespace TDengine.Driver.Client.Native
+{
+    /// <summary>
+    /// TDengine原生客户端实现
+    /// </summary>
+    public class NativeClient : ITDengineClient
+    {
+        private IntPtr _conn;
+        private readonly TimeZoneInfo _tz;
+
+        /// <summary>
+        /// 构造函数
+        /// </summary>
+        /// <param name="builder">连接字符串构建器</param>
+        public NativeClient(ConnectionStringBuilder builder)
+        {
+            Debug.Assert(builder.Protocol == TDengineConstant.ProtocolNative);
+            if (!string.IsNullOrEmpty(builder.BearerToken))
+            {
+                // Use bearer token to connect
+                _conn = NativeMethods.ConnectToken(builder.Host, builder.BearerToken, builder.Database,
+                    (ushort)builder.Port);
+            }
+            else
+            {
+                // Use username and password to connect
+                _conn = NativeMethods.Connect(builder.Host, builder.Username, builder.Password, builder.Database,
+                    (ushort)builder.Port);
+            }
+
+            if (_conn == IntPtr.Zero)
+            {
+                throw new TDengineError(NativeMethods.ErrorNo(IntPtr.Zero), NativeMethods.Error(IntPtr.Zero));
+            }
+
+            _tz = builder.GetTimeZone();
+            // set app name
+            SetConnectOptions((int)TSDB_OPTION_CONNECTION.TSDB_OPTION_CONNECTION_USER_APP,
+                TDengineConstant.ProcessName, "user_app");
+            // set connector info
+            SetConnectOptions((int)TSDB_OPTION_CONNECTION.TSDB_OPTION_CONNECTION_CONNECTOR_INFO,
+                TDengineConstant.NativeConnectorInfo, "connector_info");
+            if (builder.ConnectionTimezone != null)
+            {
+                // set timezone
+                SetConnectOptions((int)TSDB_OPTION_CONNECTION.TSDB_OPTION_CONNECTION_TIMEZONE,
+                    builder.ConnectionTimezone.Id, "timezone");
+            }
+        }
+
+        private const int TSDB_CODE_INVALID_PARA = 0x0118;
+
+        /// <summary>
+        /// 设置连接选项
+        /// </summary>
+        /// <param name="option">选项ID</param>
+        /// <param name="value">选项值</param>
+        /// <param name="optionName">选项名称</param>
+        private void SetConnectOptions(int option, string value, string optionName)
+        {
+            var errNo = NativeMethods.OptionsConnection(_conn, option, value);
+            if (errNo == 0) return;
+            if ((errNo & 0xffff) == TSDB_CODE_INVALID_PARA)
+            {
+                // ignore invalid parameter error, because some old version TDengine may not support some options
+                return;
+            }
+
+            throw new TDengineError(errNo, NativeMethods.Error(IntPtr.Zero),
+                $"set connection option {optionName} failed");
+        }
+
+        /// <summary>
+        /// 释放资源
+        /// </summary>
+        public void Dispose()
+        {
+            if (_conn == IntPtr.Zero) return;
+            NativeMethods.Close(_conn);
+            _conn = IntPtr.Zero;
+        }
+
+        /// <summary>
+        /// 执行查询
+        /// </summary>
+        /// <param name="query">查询语句</param>
+        /// <returns>数据行接口</returns>
+        public IRows Query(string query)
+        {
+            return Query(query, ReqId.GetReqId());
+        }
+
+        /// <summary>
+        /// 执行查询
+        /// </summary>
+        /// <param name="query">查询语句</param>
+        /// <param name="reqId">请求ID</param>
+        /// <returns>数据行接口</returns>
+        public IRows Query(string query, long reqId)
+        {
+            var result = NativeMethods.QueryWithReqid(_conn, query, reqId);
+            NativeClient.CheckError(result);
+            var isUpdate = NativeMethods.IsUpdateQuery(result);
+            if (isUpdate == 0) return new NativeRows(result, _tz, false);
+            var affectRows = NativeMethods.AffectRows(result);
+            NativeMethods.FreeResult(result);
+            return new NativeRows(affectRows);
+        }
+
+        /// <summary>
+        /// 执行SQL语句
+        /// </summary>
+        /// <param name="query">SQL语句</param>
+        /// <returns>影响行数</returns>
+        public long Exec(string query)
+        {
+            return Exec(query, ReqId.GetReqId());
+        }
+
+        /// <summary>
+        /// 执行SQL语句
+        /// </summary>
+        /// <param name="query">SQL语句</param>
+        /// <param name="reqId">请求ID</param>
+        /// <returns>影响行数</returns>
+        public long Exec(string query, long reqId)
+        {
+            var result = NativeMethods.QueryWithReqid(_conn, query, reqId);
+            NativeClient.CheckError(result);
+            var affected = NativeMethods.AffectRows(result);
+            NativeMethods.FreeResult(result);
+            return affected;
+        }
+
+        /// <summary>
+        /// 无模式插入
+        /// </summary>
+        /// <param name="lines">数据行</param>
+        /// <param name="protocol">协议类型</param>
+        /// <param name="precision">精度</param>
+        /// <param name="ttl">TTL</param>
+        /// <param name="reqId">请求ID</param>
+        public void SchemalessInsert(string[] lines, TDengineSchemalessProtocol protocol,
+            TDengineSchemalessPrecision precision,
+            int ttl, long reqId)
+        {
+            var line = string.Join("\n", lines);
+            byte[] utf8Bytes = Encoding.UTF8.GetBytes(line);
+            var result = NativeMethods.SchemalessInsertRawTTLWithReqid(_conn, utf8Bytes, utf8Bytes.Length,
+                out _, (int)protocol, (int)precision, ttl, reqId);
+            NativeClient.CheckError(result);
+            NativeMethods.FreeResult(result);
+        }
+
+        /// <summary>
+        /// 检查错误
+        /// </summary>
+        /// <param name="result">结果指针</param>
+        private static void CheckError(IntPtr result)
+        {
+            var errNo = NativeMethods.ErrorNo(result);
+            if (errNo == 0) return;
+            var error = new TDengineError(errNo, NativeMethods.Error(result));
+            NativeMethods.FreeResult(result);
+            throw error;
+        }
+
+        /// <summary>
+        /// 检查连接是否可用
+        /// </summary>
+        /// <returns>是否可用</returns>
+        public bool ConnectionAvailable()
+        {
+            if (_conn == IntPtr.Zero) return false;
+            var code = NativeMethods.IsConnectionAlive(_conn);
+            return code == 1;
+        }
+    }
+}
