@@ -18,6 +18,8 @@ namespace TORM;
 /// </summary>
 public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
 {
+    private readonly string? _journalMode;
+
     /// <summary>
     /// 构造函数
     /// </summary>
@@ -25,13 +27,18 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
     /// <param name="dbProvider">数据库提供程序</param>
     public SqliteDbMaintenance(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
+        (_journalMode, var cleanedConnectionString) = ParseAndRemoveJournalMode(ado.ConnectionConfig.ConnectionString);
+        //驱动可能不支持直接在连接字符串中设置日志模式，因此从连接字符串中提取并移除日志模式参数，后续通过PRAGMA命令设置
+        ado.ConnectionConfig.ConnectionString = cleanedConnectionString;
     }
+
     /// <summary>
-    /// 是否启用WAL模式
+    /// 日志模式（如 WAL、DELETE、MEMORY、OFF 等），null 表示未指定
     /// </summary>
-    public bool IsEnableWalMode { get; set; } = true;
+    public string? JournalMode => _journalMode;
+
     /// <inheritdoc/>
-    public override Task CreateDatabaseAsync(CancellationToken cancellationToken = default)
+    public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)
     {
         // SQLite数据库文件在连接时自动创建，无需额外操作
         var dir = GetDatabaseFilePath(Ado.ConnectionConfig.ConnectionString);
@@ -42,25 +49,25 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
             Directory.CreateDirectory(directory);
         }
 
-        if (IsEnableWalMode)
-            return EnableWalMode(cancellationToken);
-        else
-            return Task.CompletedTask;
+        if (!string.IsNullOrEmpty(_journalMode))
+        {
+            await SetJournalModeAsync(_journalMode, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
-    /// 启用WAL模式的标准方法
+    /// 设置日志模式
     /// </summary>
-    public async Task<bool> EnableWalMode(CancellationToken cancellationToken = default)
+    /// <param name="mode">日志模式（如 WAL、DELETE、MEMORY、OFF、PERSIST、TRUNCATE）</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>是否成功设置</returns>
+    public async Task<bool> SetJournalModeAsync(string mode, CancellationToken cancellationToken = default)
     {
         try
         {
-            var result = (await Ado.ExecuteScalarAsync("PRAGMA journal_mode=WAL;", null, cancellationToken).ConfigureAwait(false)).ToString();
+            var result = (await Ado.ExecuteScalarAsync($"PRAGMA journal_mode={mode};", null, cancellationToken).ConfigureAwait(false))?.ToString();
 
-            // 验证是否成功启用
-            bool success = result?.Equals("wal", StringComparison.OrdinalIgnoreCase) == true;
-
-            return success;
+            return result?.Equals(mode, StringComparison.OrdinalIgnoreCase) == true;
         }
         catch
         {
@@ -85,6 +92,25 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
             return null;
 
         return path;
+    }
+
+    private static (string? JournalMode, string CleanedConnectionString) ParseAndRemoveJournalMode(string connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return (null, connectionString);
+
+        var match = JournalModeRegex().Match(connectionString);
+        if (match.Success)
+        {
+            var journalMode = match.Groups["mode"].Value.Trim();
+            var cleaned = JournalModeRegex().Replace(connectionString, "").Trim();
+            while (cleaned.Contains(";;"))
+                cleaned = cleaned.Replace(";;", ";");
+            cleaned = cleaned.TrimStart(';').TrimEnd(';');
+            return (journalMode, cleaned);
+        }
+
+        return (null, connectionString);
     }
     /// <inheritdoc/>
     public override async Task<bool> TableExistsAsync(string tableName, CancellationToken cancellationToken = default)
@@ -251,4 +277,7 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
 
     [GeneratedRegex(@"Data Source\s*=\s*(?<path>[^;]+)", RegexOptions.IgnoreCase, "zh-CN")]
     private static partial Regex SqlitePath();
+
+    [GeneratedRegex(@"Journal\s*Mode\s*=\s*(?<mode>[^;]+)", RegexOptions.IgnoreCase, "zh-CN")]
+    private static partial Regex JournalModeRegex();
 }
