@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using TUtility.Json.Extension;
+using TUtility.StringExtension;
 
 namespace TORM;
 
@@ -84,8 +85,12 @@ public interface IDbBind
     {
         if (value == null || value == DBNull.Value)
             return null;
+
         if (value is string jsonStr)
-            return jsonStr.FromSystemTextJsonString(targetType);
+            if (!jsonStr.IsNullOrWhiteSpace())
+                return jsonStr.FromSystemTextJsonString(targetType);
+            else
+                return null;
         return value;
     }
 }
