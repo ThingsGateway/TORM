@@ -49,6 +49,17 @@ public class SplitLogYearEntity
     public DateTime LogTime { get; set; }
 }
 
+[OrmTable(TableName = "split_log_day", SplitType = SplitTableType.Day, SplitColumn = nameof(DayTime))]
+public class SplitLogDayEntity
+{
+    [OrmColumn(IsPrimaryKey = true)]
+    public int Id { get; set; }
+
+    public string? Info { get; set; }
+
+    public DateTime DayTime { get; set; }
+}
+
 [OrmTable(TableName = "row_count_log", MaxRowCount = 10)]
 public class RowCountLogEntity
 {

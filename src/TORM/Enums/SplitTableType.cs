@@ -22,6 +22,11 @@ public enum SplitTableType
     None = 0,
 
     /// <summary>
+    /// 按天分表，后缀格式：_yyyyMMdd
+    /// </summary>
+    Day,
+
+    /// <summary>
     /// 按周分表，后缀格式：_yyyyMMdd（周一日期）
     /// </summary>
     Week,

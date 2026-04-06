@@ -53,6 +53,7 @@ public sealed class DefaultSplitTableService : ISplitTableService
     {
         return _splitType switch
         {
+            SplitTableType.Day => $"_{dateTime:yyyyMMdd}",
             SplitTableType.Week => $"_{GetWeekMonday(dateTime):yyyyMMdd}",
             SplitTableType.Month => $"_{dateTime:yyyyMM}",
             SplitTableType.Quarter => $"_{dateTime.Year}Q{GetQuarter(dateTime)}",
@@ -65,6 +66,7 @@ public sealed class DefaultSplitTableService : ISplitTableService
     {
         return _splitType switch
         {
+            SplitTableType.Day => dateTime.Date,
             SplitTableType.Week => GetWeekMonday(dateTime),
             SplitTableType.Month => new DateTime(dateTime.Year, dateTime.Month, 1),
             SplitTableType.Quarter => new DateTime(dateTime.Year, (GetQuarter(dateTime) - 1) * 3 + 1, 1),
@@ -77,6 +79,7 @@ public sealed class DefaultSplitTableService : ISplitTableService
     {
         return _splitType switch
         {
+            SplitTableType.Day => periodStart.AddDays(1),
             SplitTableType.Week => periodStart.AddDays(7),
             SplitTableType.Month => periodStart.AddMonths(1),
             SplitTableType.Quarter => periodStart.AddMonths(3),
