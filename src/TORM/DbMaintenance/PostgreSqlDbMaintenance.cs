@@ -73,6 +73,20 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
+    public override async Task<List<string>> GetTableNamesByPatternAsync(string pattern, CancellationToken cancellationToken = default)
+    {
+        var sql = "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE @pattern ORDER BY tablename";
+        var param = Ado.CreateParameter("@pattern", pattern);
+        var tables = new List<string>();
+        using var reader = await Ado.ExecuteReaderAsync(sql, [param], cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            tables.Add(reader.GetString(0));
+        }
+        return tables;
+    }
+
+    /// <inheritdoc/>
     public override async Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
         var sql = @"SELECT c.column_name, c.data_type, c.is_nullable, c.column_default,

@@ -95,7 +95,7 @@ public class OrmSplitTableTests : OrmTestBase
 
             user.Name = "UpdatedName";
             await db.Updateable(user)
-                .As("test_user") // 使用实体的默认表名
+                .As("test_user")
                 .ExecuteAsync();
 
             var result = await db.Queryable<TestUser>().FirstAsync();
@@ -121,7 +121,7 @@ public class OrmSplitTableTests : OrmTestBase
             await db.Insertable(user).ExecuteAsync();
 
             await db.Deleteable<TestUser>()
-                .As("test_user") // 使用实体的默认表名
+                .As("test_user")
                 .Where(x => x.Id == 1)
                 .ExecuteAsync();
 

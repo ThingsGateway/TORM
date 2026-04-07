@@ -37,6 +37,22 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// 表名覆盖
     /// </summary>
     protected string? _tableNameOverride;
+    /// <summary>
+    /// 分表上下文
+    /// </summary>
+    protected SplitTableContext _splitTableContext = SplitTableContext.Disabled;
+    /// <summary>
+    /// 分表服务
+    /// </summary>
+    protected ISplitTableService? _splitTableService;
+    /// <summary>
+    /// 记录数分表服务
+    /// </summary>
+    protected IRowCountSplitTableService? _rowCountSplitTableService;
+    /// <summary>
+    /// CodeFirst服务
+    /// </summary>
+    protected ICodeFirst? _codeFirst;
 
     /// <summary>
     /// 构造函数
@@ -55,10 +71,31 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     public virtual int BatchSize { get; set; } = 100000;
 
+    /// <summary>
+    /// 设置分表服务（内部使用）
+    /// </summary>
+    internal BulkCopyProvider<T> WithSplitTableServices(
+        ISplitTableService? splitTableService,
+        IRowCountSplitTableService? rowCountSplitTableService,
+        ICodeFirst? codeFirst)
+    {
+        _splitTableService = splitTableService;
+        _rowCountSplitTableService = rowCountSplitTableService;
+        _codeFirst = codeFirst;
+        return this;
+    }
+
     /// <inheritdoc/>
     public IBulkCopy<T> As(string tableName)
     {
         _tableNameOverride = tableName;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IBulkCopy<T> SplitTable()
+    {
+        _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 
@@ -118,6 +155,74 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     protected bool HasCustomWhereColumns => _whereColumnNames != null;
 
+    /// <summary>
+    /// 执行分表批量插入（子类调用）
+    /// </summary>
+    protected async Task<int> BulkInsertWithSplitTableAsync(IEnumerable<T> entities, CancellationToken cancellationToken)
+    {
+        var entityList = entities as ICollection<T> ?? entities.ToArray();
+        if (entityList.Count == 0)
+            return 0;
+
+        int totalAffected = 0;
+        var baseTableName = GetTableName();
+
+        if (_rowCountSplitTableService != null && _splitTableService != null)
+        {
+            var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
+            {
+                var finalTableName = await _rowCountSplitTableService.GetTableNameAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
+                await EnsureSplitTableExistsAsync(finalTableName, cancellationToken).ConfigureAwait(false);
+
+                var bulkCopy = CreateInstanceForTable(finalTableName);
+                var affected = await bulkCopy.BulkInsertAsync(groupEntities, cancellationToken).ConfigureAwait(false);
+                totalAffected += affected;
+                _rowCountSplitTableService.NotifyInserted(finalTableName, affected);
+            }
+        }
+        else if (_rowCountSplitTableService != null)
+        {
+            var tableName = await _rowCountSplitTableService.GetTableNameAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
+
+            var bulkCopy = CreateInstanceForTable(tableName);
+            var affected = await bulkCopy.BulkInsertAsync(entityList, cancellationToken).ConfigureAwait(false);
+            totalAffected += affected;
+            _rowCountSplitTableService.NotifyInserted(tableName, affected);
+        }
+        else if (_splitTableService != null)
+        {
+            var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (tableName, groupEntities) in groups)
+            {
+                await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
+
+                var bulkCopy = CreateInstanceForTable(tableName);
+                var affected = await bulkCopy.BulkInsertAsync(groupEntities, cancellationToken).ConfigureAwait(false);
+                totalAffected += affected;
+            }
+        }
+
+        return totalAffected;
+    }
+
+    /// <summary>
+    /// 创建指定表名的实例（子类实现）
+    /// </summary>
+    protected abstract BulkCopyProvider<T> CreateInstanceForTable(string tableName);
+
+    /// <summary>
+    /// 确保分表存在
+    /// </summary>
+    protected async Task EnsureSplitTableExistsAsync(string tableName, CancellationToken cancellationToken)
+    {
+        if (_codeFirst != null)
+        {
+            await _codeFirst.InitTableAsync(tableName, _entityInfo, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <inheritdoc/>
     public abstract Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
 
@@ -127,7 +232,8 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <inheritdoc/>
     public virtual async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        var saveable = new SaveableProvider<T>(_ado, _dbProvider, entities);
+       
+        var saveable = _dbProvider.CreateSaveable(_ado, entities);
         if (_tableNameOverride != null)
             saveable.As(_tableNameOverride);
         if (_whereColumnNames != null)

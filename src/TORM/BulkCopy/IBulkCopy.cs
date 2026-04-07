@@ -38,6 +38,14 @@ public interface IBulkCopy<T> where T : class
     IBulkCopy<T> As(string tableName);
 
     /// <summary>
+    /// 启用分表自动路由（根据实体配置的分表策略自动路由到正确的表）
+    /// <para>时间分表：根据实体中的时间字段值确定表名</para>
+    /// <para>记录数分表：自动查询当前应该写入的表</para>
+    /// <para>混合分表：先按时间分表，再按记录数分表</para>
+    /// </summary>
+    IBulkCopy<T> SplitTable();
+
+    /// <summary>
     /// 大数据批量插入
     /// </summary>
     Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);

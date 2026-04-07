@@ -29,6 +29,11 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <inheritdoc/>
     public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
+        }
+
         var insertColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var sqlConnection = (SqlConnection)connection;
@@ -47,6 +52,16 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
 
         await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
         return dataTable.Rows.Count;
+    }
+
+    /// <inheritdoc/>
+    protected override BulkCopyProvider<T> CreateInstanceForTable(string tableName)
+    {
+        var instance = new SqlServerBulkCopyProvider<T>(_ado, _dbProvider);
+        instance._whereColumnNames = _whereColumnNames;
+        instance._tableNameOverride = tableName;
+        instance.BatchSize = BatchSize;
+        return instance;
     }
 
     /// <inheritdoc/>

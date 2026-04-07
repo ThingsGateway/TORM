@@ -46,6 +46,18 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     private List<(string Name, object? Value)>? _customWhereParams;
     private string? _tableNameOverride;
     private int? _batchSize;
+    /// <summary>
+    /// 分表上下文
+    /// </summary>
+    protected SplitTableContext _splitTableContext = SplitTableContext.Disabled;
+    /// <summary>
+    /// 分表服务
+    /// </summary>
+    protected ISplitTableService? _splitTableService;
+    /// <summary>
+    /// 记录数分表服务
+    /// </summary>
+    protected IRowCountSplitTableService? _rowCountSplitTableService;
 
     /// <summary>
     /// 构造函数
@@ -61,6 +73,18 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         _entities = entities;
     }
 
+    /// <summary>
+    /// 设置分表服务（内部使用）
+    /// </summary>
+    internal UpdateableProvider<T> WithSplitTableServices(
+        ISplitTableService? splitTableService,
+        IRowCountSplitTableService? rowCountSplitTableService)
+    {
+        _splitTableService = splitTableService;
+        _rowCountSplitTableService = rowCountSplitTableService;
+        return this;
+    }
+
     /// <inheritdoc/>
     public IUpdateable<T> As(string tableName)
     {
@@ -72,6 +96,20 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public IUpdateable<T> BatchSize(int batchSize)
     {
         _batchSize = batchSize > 0 ? batchSize : null;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IUpdateable<T> SplitTable()
+    {
+        _splitTableContext = SplitTableContext.Enabled;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IUpdateable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null)
+    {
+        _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
     }
 
@@ -214,6 +252,11 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <inheritdoc/>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await ExecuteWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         List<(string sql, Dictionary<string, object?> parameters)> list = ToSqlList();
         if (list.Count == 0)
             return 0;
@@ -248,6 +291,138 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
                 await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>
+    /// 执行分表更新
+    /// </summary>
+    protected async Task<int> ExecuteWithSplitTableAsync(CancellationToken cancellationToken)
+    {
+        if (_splitTableContext.EnableCrossTable)
+        {
+            return await ExecuteCrossTableUpdateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_entities == null)
+            return 0;
+
+        var entityList = _entities as ICollection<T> ?? _entities.ToArray();
+        if (entityList.Count == 0)
+            return 0;
+
+        int totalAffected = 0;
+        var baseTableName = GetTableName();
+
+        if (_rowCountSplitTableService != null && _splitTableService != null)
+        {
+            var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
+            {
+                var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
+                foreach (var tableName in tableNames)
+                {
+                    totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        else if (_rowCountSplitTableService != null)
+        {
+            var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            foreach (var tableName in tableNames)
+            {
+                totalAffected += await ExecuteOnTableAsync(entityList, tableName, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else if (_splitTableService != null)
+        {
+            var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (tableName, groupEntities) in groups)
+            {
+                totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return totalAffected;
+    }
+
+    /// <summary>
+    /// 跨分表执行条件更新
+    /// </summary>
+    private async Task<int> ExecuteCrossTableUpdateAsync(CancellationToken cancellationToken)
+    {
+        var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        int totalAffected = 0;
+
+        foreach (var tableName in tableNames)
+        {
+            try
+            {
+                totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        return totalAffected;
+    }
+
+    /// <summary>
+    /// 在指定表上执行更新
+    /// </summary>
+    private async Task<int> ExecuteOnTableAsync(IEnumerable<T>? entities, string tableName, CancellationToken cancellationToken)
+    {
+        var updateable = new UpdateableProvider<T>(_ado, _dbProvider, entities);
+        updateable._updateColumns = _updateColumns;
+        updateable._ignoreColumns = _ignoreColumns;
+        updateable._whereColumnNames = _whereColumnNames;
+        updateable._customWhereClause = _customWhereClause;
+        updateable._customWhereParams = _customWhereParams;
+        updateable._batchSize = _batchSize;
+        updateable._setColumnValueGetters = _setColumnValueGetters;
+        updateable._setColumnSqlExpressions = _setColumnSqlExpressions;
+        updateable._setColumnSqlParams = _setColumnSqlParams;
+        updateable._tableNameOverride = tableName;
+
+        return await updateable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 获取分表名称列表
+    /// </summary>
+    private async Task<IReadOnlyList<string>> GetSplitTableNamesAsync(CancellationToken cancellationToken)
+    {
+        var result = new List<string>();
+        var baseTableName = GetTableName();
+
+        if (_rowCountSplitTableService != null && _splitTableService != null)
+        {
+            var timeTables = _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue
+                ? _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value)
+                : [baseTableName];
+
+            foreach (var timeTable in timeTables)
+            {
+                var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTable, _ado, cancellationToken).ConfigureAwait(false);
+                result.AddRange(rowTables);
+            }
+        }
+        else if (_rowCountSplitTableService != null)
+        {
+            var tables = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            result.AddRange(tables);
+        }
+        else if (_splitTableService != null && _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue)
+        {
+            var tables = _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value);
+            result.AddRange(tables);
+        }
+        else
+        {
+            result.Add(baseTableName);
+        }
+
+        return result;
     }
 
 

@@ -42,6 +42,9 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     private ICollection<(string, object?)>? _whereParameters;
     private object[]? _inPrimaryKeyValues;
     private string? _tableNameOverride;
+    private SplitTableContext _splitTableContext = SplitTableContext.Disabled;
+    private ISplitTableService? _splitTableService;
+    private IRowCountSplitTableService? _rowCountSplitTableService;
 
     /// <summary>
     /// 构造函数
@@ -57,10 +60,36 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         _entities = entities;
     }
 
+    /// <summary>
+    /// 设置分表服务（内部使用）
+    /// </summary>
+    internal DeleteableProvider<T> WithSplitTableServices(
+        ISplitTableService? splitTableService,
+        IRowCountSplitTableService? rowCountSplitTableService)
+    {
+        _splitTableService = splitTableService;
+        _rowCountSplitTableService = rowCountSplitTableService;
+        return this;
+    }
+
     /// <inheritdoc/>
     public IDeleteable<T> As(string tableName)
     {
         _tableNameOverride = tableName;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IDeleteable<T> SplitTable()
+    {
+        _splitTableContext = SplitTableContext.Enabled;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IDeleteable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null)
+    {
+        _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
     }
 
@@ -147,11 +176,142 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <inheritdoc/>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await ExecuteWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         var (sql, parameters) = ToSql();
         var (sql1, parameters1) = ToSqlString(sql, parameters);
 
         return await _ado.ExecuteNonQueryAsync(sql1, parameters1, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 执行分表删除
+    /// </summary>
+    private async Task<int> ExecuteWithSplitTableAsync(CancellationToken cancellationToken)
+    {
+        if (_splitTableContext.EnableCrossTable)
+        {
+            return await ExecuteCrossTableDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_entities == null)
+            return 0;
+
+        var entityList = _entities as ICollection<T> ?? _entities.ToArray();
+        if (entityList.Count == 0)
+            return 0;
+
+        int totalAffected = 0;
+        var baseTableName = GetTableName();
+
+        if (_rowCountSplitTableService != null && _splitTableService != null)
+        {
+            var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
+            {
+                var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
+                foreach (var tableName in tableNames)
+                {
+                    totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+        else if (_rowCountSplitTableService != null)
+        {
+            var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            foreach (var tableName in tableNames)
+            {
+                totalAffected += await ExecuteOnTableAsync(entityList, tableName, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else if (_splitTableService != null)
+        {
+            var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (tableName, groupEntities) in groups)
+            {
+                totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return totalAffected;
+    }
+
+    /// <summary>
+    /// 跨分表执行条件删除
+    /// </summary>
+    private async Task<int> ExecuteCrossTableDeleteAsync(CancellationToken cancellationToken)
+    {
+        var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        int totalAffected = 0;
+
+        foreach (var tableName in tableNames)
+        {
+            try
+            {
+                totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        return totalAffected;
+    }
+
+    /// <summary>
+    /// 在指定表上执行删除
+    /// </summary>
+    private async Task<int> ExecuteOnTableAsync(IEnumerable<T>? entities, string tableName, CancellationToken cancellationToken)
+    {
+        var deleteable = new DeleteableProvider<T>(_ado, _dbProvider, entities);
+        deleteable._whereClause = _whereClause;
+        deleteable._whereParameters = _whereParameters;
+        deleteable._inPrimaryKeyValues = _inPrimaryKeyValues;
+        deleteable._tableNameOverride = tableName;
+
+        return await deleteable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 获取分表名称列表
+    /// </summary>
+    private async Task<IReadOnlyList<string>> GetSplitTableNamesAsync(CancellationToken cancellationToken)
+    {
+        var result = new List<string>();
+        var baseTableName = GetTableName();
+
+        if (_rowCountSplitTableService != null && _splitTableService != null)
+        {
+            var timeTables = _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue
+                ? _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value)
+                : [baseTableName];
+
+            foreach (var timeTable in timeTables)
+            {
+                var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTable, _ado, cancellationToken).ConfigureAwait(false);
+                result.AddRange(rowTables);
+            }
+        }
+        else if (_rowCountSplitTableService != null)
+        {
+            var tables = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            result.AddRange(tables);
+        }
+        else if (_splitTableService != null && _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue)
+        {
+            var tables = _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value);
+            result.AddRange(tables);
+        }
+        else
+        {
+            result.Add(baseTableName);
+        }
+
+        return result;
     }
     /// <summary>
     /// 将SQL和参数转换为可执行的SQL字符串和参数

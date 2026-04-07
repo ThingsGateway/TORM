@@ -1,10 +1,11 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <RunSettings>
 	<RunConfiguration>
 		<EnvironmentVariables>
 			<ORM_TEST_MYSQL>Server=127.0.0.1;Database=test;Uid=root;Pwd=123456;AllowLoadLocalInfile=true;</ORM_TEST_MYSQL>
 			<ORM_TEST_PGSQL>Host=127.0.0.1;Database=test;Username=postgres;Password=111111</ORM_TEST_PGSQL>
 			<ORM_TEST_SQLSERVER>Server=127.0.0.1;Database=test;User Id=sa;Password=MSSql111111;TrustServerCertificate=True;Encrypt=true;</ORM_TEST_SQLSERVER>
+			<ORM_TEST_QUESTDB>Host=127.0.0.1;Port=9000;Username=admin;Password=quest</ORM_TEST_QUESTDB>
 		</EnvironmentVariables>
 	</RunConfiguration>
 </RunSettings>

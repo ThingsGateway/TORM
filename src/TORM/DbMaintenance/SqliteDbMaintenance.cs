@@ -135,6 +135,19 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
+    public override async Task<List<string>> GetTableNamesByPatternAsync(string pattern, CancellationToken cancellationToken = default)
+    {
+        var sql = $"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name LIKE '{pattern.Replace("'", "''")}' ORDER BY name";
+        var tables = new List<string>();
+        using var reader = await Ado.ExecuteReaderAsync(sql, null, cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            tables.Add(reader.GetString(0));
+        }
+        return tables;
+    }
+
+    /// <inheritdoc/>
     public override async Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
         var sql = $"PRAGMA table_info('{tableName.Replace("'", "''")}')";

@@ -58,28 +58,17 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
     /// <inheritdoc/>
     public async Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
     {
-        var tables = new List<string>();
-        var dbType = ado.ConnectionConfig.DatabaseType;
-        var sql = BuildGetTablesSql(baseTableName, dbType);
+        using var dbProvider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
+        var dbMaintenance = dbProvider.CreateDbMaintenance(ado);
 
-        try
+        if (dbMaintenance != null)
         {
-            using var reader = await ado.ExecuteReaderAsync(sql, null, cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                tables.Add(reader.GetString(0));
-            }
-        }
-        catch
-        {
+            var pattern = $"{baseTableName}_%";
+            var tables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
+            return tables.Count > 0 ? tables : [ $"{baseTableName}_1" ];
         }
 
-        if (tables.Count == 0)
-        {
-            tables.Add($"{baseTableName}_1");
-        }
-
-        return tables;
+        return [ $"{baseTableName}_1" ];
     }
 
     /// <summary>
@@ -150,18 +139,24 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
 
     private static async Task<(int MaxIndex, int MaxCount)> GetTableStatsAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)
     {
-        var dbType = ado.ConnectionConfig.DatabaseType;
         int maxIndex = 0;
         int maxCount = 0;
 
-        var sql = BuildGetTablesSql(baseTableName, dbType);
+        using var dbProvider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
+        var dbMaintenance = dbProvider.CreateDbMaintenance(ado);
+
+        if (dbMaintenance == null)
+        {
+            return (0, 0);
+        }
 
         try
         {
-            using var reader = await ado.ExecuteReaderAsync(sql, null, cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            var pattern = $"{baseTableName}_%";
+            var tables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
+
+            foreach (var tableName in tables)
             {
-                var tableName = reader.GetString(0);
                 var index = ExtractTableIndex(tableName, baseTableName);
                 if (index > maxIndex)
                 {
@@ -175,7 +170,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
 
         if (maxIndex > 0)
         {
-            var countSql = BuildCountSql($"{baseTableName}_{maxIndex}", dbType);
+            var countSql = BuildCountSql($"{baseTableName}_{maxIndex}", dbProvider);
             try
             {
                 var result = await ado.ExecuteScalarAsync(countSql, null, cancellationToken).ConfigureAwait(false);
@@ -212,27 +207,9 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
         return fullTableName.Substring(0, lastUnderscoreIndex);
     }
 
-    private static string BuildGetTablesSql(string baseTableName, DatabaseType dbType)
+    private static string BuildCountSql(string tableName, IDbProvider dbProvider)
     {
-        return dbType switch
-        {
-            DatabaseType.Sqlite => $"SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '{baseTableName}_%' ORDER BY name",
-            DatabaseType.MySql => $"SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE '{baseTableName}_%' ORDER BY table_name",
-            DatabaseType.SqlServer => $"SELECT name FROM sys.tables WHERE name LIKE '{baseTableName}_%' ORDER BY name",
-            DatabaseType.PostgreSql => $"SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE '{baseTableName}_%' ORDER BY tablename",
-            _ => $"SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '{baseTableName}_%' ORDER BY name"
-        };
-    }
-
-    private static string BuildCountSql(string tableName, DatabaseType dbType)
-    {
-        var quotedTableName = dbType switch
-        {
-            DatabaseType.MySql => $"`{tableName}`",
-            DatabaseType.SqlServer => $"[{tableName}]",
-            DatabaseType.PostgreSql => $"\"{tableName}\"",
-            _ => $"\"{tableName}\""
-        };
+        var quotedTableName = dbProvider.QuoteName(tableName);
         return $"SELECT COUNT(*) FROM {quotedTableName}";
     }
 

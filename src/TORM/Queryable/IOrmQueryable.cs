@@ -28,6 +28,11 @@ public interface IOrmQueryable<T> : ISqlString where T : class
     IOrmQueryable<T> Where(Expression<Func<T, bool>> expression);
 
     /// <summary>
+    /// 添加WHERE条件（Lambda表达式）
+    /// </summary>
+    IOrmQueryable<T> WhereIF(bool whereif, Expression<Func<T, bool>> expression);
+
+    /// <summary>
     /// 添加ORDER BY（升序）
     /// </summary>
     IOrmQueryable<T> OrderBy(string orderByClause);
@@ -61,6 +66,14 @@ public interface IOrmQueryable<T> : ISqlString where T : class
     /// 指定操作的表名（用于分表场景）
     /// </summary>
     IOrmQueryable<T> As(string tableName);
+
+    /// <summary>
+    /// 跨所有分表执行查询操作（时间分表可指定范围）
+    /// <para>会遍历所有分表查询并合并结果</para>
+    /// </summary>
+    /// <param name="startTime">开始时间（时间分表时可选）</param>
+    /// <param name="endTime">结束时间（时间分表时可选）</param>
+    IOrmQueryable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null);
 
     /// <summary>
     /// 取前N条

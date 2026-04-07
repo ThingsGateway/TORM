@@ -21,7 +21,12 @@ public sealed partial class OrmClient
     public IInsertable<T> InsertableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateInsertable<T>(client.Ado, entities);
+        var insertable = client.DbProvider.CreateInsertable<T>(client.Ado, entities);
+        if (insertable is InsertableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>(), client.CodeFirst);
+        }
+        return insertable;
     }
 
     /// <summary>
@@ -30,7 +35,12 @@ public sealed partial class OrmClient
     public IInsertable<T> Insertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateInsertable<T>(client.Ado, [entity]);
+        var insertable = client.DbProvider.CreateInsertable<T>(client.Ado, [entity]);
+        if (insertable is InsertableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>(), client.CodeFirst);
+        }
+        return insertable;
     }
 
 

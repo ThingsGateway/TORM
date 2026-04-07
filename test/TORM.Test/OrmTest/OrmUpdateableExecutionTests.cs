@@ -19,7 +19,6 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            // 更新实体
             user.Name = "UpdatedAlice";
             user.Age = 26;
             var affected = await db.Updateable(user).ExecuteAsync();
@@ -49,7 +48,6 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            // 更新所有实体的IsActive状态
             foreach (var user in users)
             {
                 user.IsActive = false;
@@ -80,9 +78,8 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            // 只更新Name列
             user.Name = "PartialUpdate";
-            user.Age = 99; // 这个值不应该被更新
+            user.Age = 99;
             var affected = await db.Updateable(user)
                 .UpdateColumns("Name")
                 .ExecuteAsync();
@@ -92,7 +89,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var result = await db.Queryable<TestUser>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("PartialUpdate", result.Name);
-            Assert.Equal(25, result.Age); // 保持原值
+            Assert.Equal(25, result.Age);
         }
         finally
         {
@@ -112,9 +109,8 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            // 更新但忽略Score列
             user.Name = "IgnoreUpdate";
-            user.Score = 999; // 这个值不应该被更新
+            user.Score = 999;
             var affected = await db.Updateable(user)
                 .IgnoreColumns("Score")
                 .ExecuteAsync();
@@ -124,7 +120,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var result = await db.Queryable<TestUser>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("IgnoreUpdate", result.Name);
-            Assert.Equal(90.5, result.Score); // 保持原值
+            Assert.Equal(90.5, result.Score);
         }
         finally
         {
@@ -144,7 +140,6 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            // 使用Where条件更新
             var affected = await db.Updateable<TestUser>()
                 .SetColumns(x => new TestUser { IsActive = false })
                 .Where(x => x.Age > 30)
@@ -154,16 +149,14 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
             var results = await db.Queryable<TestUser>().ToListAsync();
 
-            // 验证年龄>30的用户已更新为IsActive=false
             var updatedUser = results.First(x => x.Age > 30);
             Assert.False(updatedUser.IsActive);
 
-            // 验证年龄<=30的用户没有被更新（保持原有值）
             var alice = results.First(x => x.Name == "Alice");
-            Assert.True(alice.IsActive); // Alice的IsActive原本就是true
+            Assert.True(alice.IsActive);
 
             var bob = results.First(x => x.Name == "Bob");
-            Assert.False(bob.IsActive); // Bob的IsActive原本就是false
+            Assert.False(bob.IsActive);
         }
         finally
         {
@@ -183,7 +176,6 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            // 使用Name作为WHERE条件列
             var newUser = new TestUser { Name = "Alice", Age = 30 };
             var affected = await db.Updateable(newUser)
                 .WhereColumns("Name")
@@ -213,9 +205,8 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            // 先设置自定义WHERE条件，然后使用WhereByPrimaryKey覆盖
             var affected = await db.Updateable(user)
-                .Where("1=0") // 这个条件不会匹配任何记录
+                .Where("1=0")
                 .WhereByPrimaryKey()
                 .ExecuteAsync();
 
@@ -243,7 +234,6 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            // 更新实体并使用UpdateColumns限制更新列
             user.Name = "SetColumnsTest";
             user.Score = 95.5;
 
@@ -257,7 +247,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             Assert.NotNull(result);
             Assert.Equal("SetColumnsTest", result.Name);
             Assert.Equal(95.5, result.Score);
-            Assert.Equal(25, result.Age); // 保持原值
+            Assert.Equal(25, result.Age);
         }
         finally
         {
@@ -277,7 +267,6 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            // 使用SetColumns设置完整实体
             var affected = await db.Updateable<TestUser>()
                 .SetColumns(x => new TestUser { Name = "FullUpdate", Age = 30, Score = 85.0 })
                 .Where(x => x.Id == 1)
@@ -315,7 +304,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
             user.Name = "TableNameOverride";
             var affected = await db.Updateable(user)
-                .As("test_user") // 使用实体的默认表名
+                .As("test_user")
                 .ExecuteAsync();
 
             Assert.Equal(1, affected);
@@ -343,10 +332,9 @@ public class OrmUpdateableExecutionTests : OrmTestBase
         {
             await db.CodeFirst!.InitTableAsync<TestUser>();
 
-            // 空列表不应该执行更新操作，返回0或-1（取决于实现）
             var affected = await db.UpdateableRange(Array.Empty<TestUser>()).ExecuteAsync();
 
-            Assert.True(affected <= 0); // 允许返回0或-1
+            Assert.True(affected <= 0);
         }
         finally
         {

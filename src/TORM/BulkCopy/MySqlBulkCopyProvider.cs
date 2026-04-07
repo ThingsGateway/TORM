@@ -29,10 +29,25 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <inheritdoc/>
     public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
+        }
+
         var insertColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var mysqlConnection = (MySqlConnection)connection;
         return await BulkLoadAsync(mysqlConnection, GetTableName(), entities, insertColumns, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    protected override BulkCopyProvider<T> CreateInstanceForTable(string tableName)
+    {
+        var instance = new MySqlBulkCopyProvider<T>(_ado, _dbProvider);
+        instance._whereColumnNames = _whereColumnNames;
+        instance._tableNameOverride = tableName;
+        instance.BatchSize = BatchSize;
+        return instance;
     }
 
     /// <inheritdoc/>

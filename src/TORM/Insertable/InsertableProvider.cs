@@ -41,6 +41,22 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     private HashSet<string>? _ignoreColumns;
     private string? _tableNameOverride;
     private int? _batchSize;
+    /// <summary>
+    /// 分表上下文
+    /// </summary>
+    protected SplitTableContext _splitTableContext = SplitTableContext.Disabled;
+    /// <summary>
+    /// 分表服务
+    /// </summary>
+    protected ISplitTableService? _splitTableService;
+    /// <summary>
+    /// 记录数分表服务
+    /// </summary>
+    protected IRowCountSplitTableService? _rowCountSplitTableService;
+    /// <summary>
+    /// CodeFirst服务
+    /// </summary>
+    protected ICodeFirst? _codeFirst;
 
     /// <summary>
     /// DataExecutingEventArgs对象池
@@ -59,6 +75,20 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         _dbProvider = dbProvider;
         _entityInfo = EntityInfo.GetEntityInfo<T>();
         _entities = entities;
+    }
+
+    /// <summary>
+    /// 设置分表服务（内部使用）
+    /// </summary>
+    internal InsertableProvider<T> WithSplitTableServices(
+        ISplitTableService? splitTableService,
+        IRowCountSplitTableService? rowCountSplitTableService,
+        ICodeFirst? codeFirst)
+    {
+        _splitTableService = splitTableService;
+        _rowCountSplitTableService = rowCountSplitTableService;
+        _codeFirst = codeFirst;
+        return this;
     }
 
     /// <inheritdoc/>
@@ -86,6 +116,13 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public IInsertable<T> BatchSize(int batchSize)
     {
         _batchSize = batchSize > 0 ? batchSize : null;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IInsertable<T> SplitTable()
+    {
+        _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 
@@ -128,6 +165,11 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <inheritdoc/>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await ExecuteWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         List<(string sql, Dictionary<string, object?> parameters)> list = ToSqlList();
         if (list.Count == 0)
             return 0;
@@ -161,6 +203,87 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
             if (ownTransaction && _ado.Transaction != null)
                 await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// 执行分表插入
+    /// </summary>
+    protected async Task<int> ExecuteWithSplitTableAsync(CancellationToken cancellationToken)
+    {
+        var entityList = _entities as ICollection<T> ?? _entities.ToArray();
+        if (entityList.Count == 0)
+            return 0;
+
+        int totalAffected = 0;
+        var baseTableName = GetTableName();
+
+        if (_rowCountSplitTableService != null && _splitTableService != null)
+        {
+            var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
+            {
+                var finalTableName = await _rowCountSplitTableService.GetTableNameAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
+                await EnsureSplitTableExistsAsync(finalTableName, cancellationToken).ConfigureAwait(false);
+
+                var insertable = new InsertableProvider<T>(_ado, _dbProvider, groupEntities);
+                insertable._insertColumns = _insertColumns;
+                insertable._ignoreColumns = _ignoreColumns;
+                insertable._batchSize = _batchSize;
+                insertable._tableNameOverride = finalTableName;
+
+                var affected = await insertable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+                totalAffected += affected;
+                _rowCountSplitTableService.NotifyInserted(finalTableName, affected);
+            }
+        }
+        else if (_rowCountSplitTableService != null)
+        {
+            var finalTableName = await _rowCountSplitTableService.GetTableNameAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            await EnsureSplitTableExistsAsync(finalTableName, cancellationToken).ConfigureAwait(false);
+
+            var insertable = new InsertableProvider<T>(_ado, _dbProvider, entityList);
+            insertable._insertColumns = _insertColumns;
+            insertable._ignoreColumns = _ignoreColumns;
+            insertable._batchSize = _batchSize;
+            insertable._tableNameOverride = finalTableName;
+
+            var affected = await insertable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            totalAffected += affected;
+            _rowCountSplitTableService.NotifyInserted(finalTableName, affected);
+        }
+        else if (_splitTableService != null)
+        {
+            var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, baseTableName);
+            foreach (var (tableName, groupEntities) in groups)
+            {
+                await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
+
+                var insertable = new InsertableProvider<T>(_ado, _dbProvider, groupEntities);
+                insertable._insertColumns = _insertColumns;
+                insertable._ignoreColumns = _ignoreColumns;
+                insertable._batchSize = _batchSize;
+                insertable._tableNameOverride = tableName;
+
+                totalAffected += await insertable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            return await ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return totalAffected;
+    }
+
+    /// <summary>
+    /// 确保分表存在
+    /// </summary>
+    private async Task EnsureSplitTableExistsAsync(string tableName, CancellationToken cancellationToken)
+    {
+        if (_codeFirst != null)
+        {
+            await _codeFirst.InitTableAsync(tableName, _entityInfo, cancellationToken).ConfigureAwait(false);
         }
     }
     /// <summary>

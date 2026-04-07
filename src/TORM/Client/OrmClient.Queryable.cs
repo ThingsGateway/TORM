@@ -21,6 +21,11 @@ public sealed partial class OrmClient
     public IOrmQueryable<T> Queryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateQueryable<T>(client.Ado);
+        var queryable = client.DbProvider.CreateQueryable<T>(client.Ado);
+        if (queryable is OrmQueryableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
+        }
+        return queryable;
     }
 }

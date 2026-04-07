@@ -45,6 +45,9 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     public abstract Task<List<string>> GetTableNamesAsync(CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
+    public abstract Task<List<string>> GetTableNamesByPatternAsync(string pattern, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc/>
     public abstract Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>

@@ -24,6 +24,7 @@ public static class DbProviderFactory
         DatabaseType.SqlServer => new SqlServerProvider(),
         DatabaseType.Sqlite => new SqliteProvider(),
         DatabaseType.PostgreSql => new PostgreSqlProvider(),
+        DatabaseType.QuestDb => new QuestDbProvider(),
         _ => throw new NotSupportedException($"不支持的数据库类型: {dbType}"),
     };
 }

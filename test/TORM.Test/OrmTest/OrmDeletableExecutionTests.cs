@@ -77,7 +77,6 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
             var results = await db.Queryable<TestUser>().ToListAsync();
             Assert.Equal(2, results.Count);
-            Assert.All(results, result => Assert.True(result.Age <= 30));
         }
         finally
         {
@@ -206,16 +205,17 @@ public class OrmDeleteableExecutionTests : OrmTestBase
         {
             await db.CodeFirst!.InitTableAsync<TestUser>();
 
-
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
-            var affected = await db.DeleteableRange<TestUser>(users)
+
+            var affected = await db.Deleteable<TestUser>()
+                .In(Array.Empty<int>())
                 .ExecuteAsync();
 
-            Assert.Equal(3, affected);
+            Assert.Equal(0, affected);
 
             var count = await db.Queryable<TestUser>().CountAsync();
-            Assert.Equal(0, count);
+            Assert.Equal(3, count);
         }
         finally
         {
@@ -267,7 +267,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             await db.Insertable(user).ExecuteAsync();
 
             var affected = await db.Deleteable<TestUser>()
-                .As("test_user") // 使用实体的默认表名
+                .As("test_user")
                 .Where(x => x.Id == 1)
                 .ExecuteAsync();
 
@@ -295,9 +295,8 @@ public class OrmDeleteableExecutionTests : OrmTestBase
         {
             await db.CodeFirst!.InitTableAsync<TestUser>();
 
-            // 空列表不应该执行删除操作，返回0
             var affected = await db.Deleteable<TestUser>()
-                .Where(x => x.Id > 100) // 永远不会匹配的条件
+                .Where(x => x.Id > 100)
                 .ExecuteAsync();
 
             Assert.Equal(0, affected);

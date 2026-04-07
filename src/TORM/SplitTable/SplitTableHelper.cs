@@ -18,35 +18,35 @@ public static class SplitTableHelper
     /// <summary>
     /// 根据实体实例获取分表后的表名（仅时间分表）
     /// </summary>
-    public static string GetTableName(EntityInfo entityInfo, object entity, ISplitTableService? splitTableService)
+    public static string GetTableName(EntityInfo entityInfo, object entity, ISplitTableService? splitTableService, string? baseTableName = null)
     {
         if (entityInfo.SplitType == SplitTableType.None || splitTableService == null)
-            return entityInfo.TableName;
+            return baseTableName ?? entityInfo.TableName;
 
         var dateTime = GetSplitColumnValue(entityInfo, entity);
-        return splitTableService.GetTableName(entityInfo.TableName, dateTime);
+        return splitTableService.GetTableName(baseTableName ?? entityInfo.TableName, dateTime);
     }
 
     /// <summary>
     /// 根据指定时间获取分表后的表名（仅时间分表）
     /// </summary>
-    public static string GetTableName(EntityInfo entityInfo, DateTime dateTime, ISplitTableService? splitTableService)
+    public static string GetTableName(EntityInfo entityInfo, DateTime dateTime, ISplitTableService? splitTableService, string? baseTableName = null)
     {
         if (entityInfo.SplitType == SplitTableType.None || splitTableService == null)
-            return entityInfo.TableName;
+            return baseTableName ?? entityInfo.TableName;
 
-        return splitTableService.GetTableName(entityInfo.TableName, dateTime);
+        return splitTableService.GetTableName(baseTableName ?? entityInfo.TableName, dateTime);
     }
 
     /// <summary>
     /// 获取时间范围内的所有分表名（仅时间分表）
     /// </summary>
-    public static IReadOnlyList<string> GetTableNames(EntityInfo entityInfo, DateTime startTime, DateTime endTime, ISplitTableService? splitTableService)
+    public static IReadOnlyList<string> GetTableNames(EntityInfo entityInfo, DateTime startTime, DateTime endTime, ISplitTableService? splitTableService, string? baseTableName = null)
     {
         if (entityInfo.SplitType == SplitTableType.None || splitTableService == null)
-            return [entityInfo.TableName];
+            return [baseTableName ?? entityInfo.TableName];
 
-        return splitTableService.GetTableNames(entityInfo.TableName, startTime, endTime);
+        return splitTableService.GetTableNames(baseTableName ?? entityInfo.TableName, startTime, endTime);
     }
 
     /// <summary>
@@ -71,12 +71,12 @@ public static class SplitTableHelper
     /// <summary>
     /// 按分表列值将实体分组到不同的表（仅时间分表）
     /// </summary>
-    public static Dictionary<string, List<T>> GroupByTable<T>(EntityInfo entityInfo, IEnumerable<T> entities, ISplitTableService splitTableService) where T : class
+    public static Dictionary<string, List<T>> GroupByTable<T>(EntityInfo entityInfo, IEnumerable<T> entities, ISplitTableService splitTableService, string? baseTableName = null) where T : class
     {
         var groups = new Dictionary<string, List<T>>();
         foreach (var entity in entities)
         {
-            var tableName = GetTableName(entityInfo, entity, splitTableService);
+            var tableName = GetTableName(entityInfo, entity, splitTableService, baseTableName);
             if (!groups.TryGetValue(tableName, out var list))
             {
                 list = new List<T>();
@@ -94,21 +94,23 @@ public static class SplitTableHelper
     public static Dictionary<string, (string TimeTableName, List<T> Entities)> GroupByTimeTable<T>(
         EntityInfo entityInfo,
         IEnumerable<T> entities,
-        ISplitTableService? splitTableService) where T : class
+        ISplitTableService? splitTableService,
+        string? baseTableName = null) where T : class
     {
         var groups = new Dictionary<string, (string TimeTableName, List<T> Entities)>();
+        var effectiveBaseTableName = baseTableName ?? entityInfo.TableName;
 
         foreach (var entity in entities)
         {
             string timeTableName;
             if (entityInfo.SplitType == SplitTableType.None || splitTableService == null)
             {
-                timeTableName = entityInfo.TableName;
+                timeTableName = effectiveBaseTableName;
             }
             else
             {
                 var dateTime = GetSplitColumnValue(entityInfo, entity);
-                timeTableName = splitTableService.GetTableName(entityInfo.TableName, dateTime);
+                timeTableName = splitTableService.GetTableName(effectiveBaseTableName, dateTime);
             }
 
             if (!groups.TryGetValue(timeTableName, out var group))

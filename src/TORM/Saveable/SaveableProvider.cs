@@ -297,7 +297,6 @@ public class SaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMem
     /// </summary>
     private async Task<Dictionary<string, HashSet<object>>> QueryExistingKeysAsync(IReadOnlyList<EntityColumnInfo> keyColumns, CancellationToken cancellationToken)
     {
-        var result = new HashSet<string>();
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
 
         Dictionary<string, HashSet<object>> existingSet = new();
@@ -313,7 +312,6 @@ public class SaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMem
 
             existingSet.TryAdd(item.ColumnName, datas);
         }
-
 
         return existingSet;
     }

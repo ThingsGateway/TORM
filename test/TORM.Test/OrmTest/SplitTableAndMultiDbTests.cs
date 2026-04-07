@@ -654,10 +654,10 @@ public class RowCountSplitTableTests : OrmTestBase
                 })
                 .ToList();
 
-            var result = await db.SplitInsertableAsync(entities);
+            var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(15, result);
 
-            var count = await db.SplitCountAsync<RowCountLogEntity>();
+            var count = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
             Assert.Equal(15, count);
         }
         finally
@@ -683,9 +683,9 @@ public class RowCountSplitTableTests : OrmTestBase
                 })
                 .ToList();
 
-            await db.SplitInsertableAsync(entities);
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var result = await db.SplitQueryableAsync<RowCountLogEntity>();
+            var result = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
             Assert.Equal(25, result.Count);
         }
         finally
@@ -711,10 +711,10 @@ public class RowCountSplitTableTests : OrmTestBase
                 })
                 .ToList();
 
-            var result = await db.SplitBulkInsertAsync(entities);
+            var result = await db.BulkCopy<RowCountLogEntity>().SplitTable().BulkInsertAsync(entities);
             Assert.Equal(20, result);
 
-            var count = await db.SplitCountAsync<RowCountLogEntity>();
+            var count = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
             Assert.Equal(20, count);
         }
         finally
@@ -740,17 +740,17 @@ public class RowCountSplitTableTests : OrmTestBase
                 })
                 .ToList();
 
-            await db.SplitInsertableAsync(entities);
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             foreach (var entity in entities)
             {
                 entity.Message = $"Updated_{entity.Id}";
             }
 
-            var result = await db.SplitUpdateableAsync(entities);
+            var result = await db.UpdateableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(5, result);
 
-            var all = await db.SplitQueryableAsync<RowCountLogEntity>();
+            var all = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
             Assert.All(all, x => Assert.StartsWith("Updated_", x.Message));
         }
         finally
@@ -776,15 +776,15 @@ public class RowCountSplitTableTests : OrmTestBase
                 })
                 .ToList();
 
-            await db.SplitInsertableAsync(entities);
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var countBefore = await db.SplitCountAsync<RowCountLogEntity>();
+            var countBefore = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
             Assert.Equal(5, countBefore);
 
-            var result = await db.SplitDeleteableAsync(entities);
+            var result = await db.DeleteableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(5, result);
 
-            var countAfter = await db.SplitCountAsync<RowCountLogEntity>();
+            var countAfter = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
             Assert.Equal(0, countAfter);
         }
         finally
@@ -818,17 +818,17 @@ public class HybridSplitTableTests : OrmTestBase
                 new() { Id = 7, Message = "Feb_1", CreateTime = new DateTime(2024, 2, 1) },
             };
 
-            var result = await db.SplitInsertableAsync(entities);
+            var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(7, result);
 
-            var janCount = await db.SplitCountAsync<HybridSplitLogEntity>(
-                startTime: new DateTime(2024, 1, 1),
-                endTime: new DateTime(2024, 1, 31));
+            var janCount = await db.Queryable<HybridSplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .CountAsync();
             Assert.Equal(6, janCount);
 
-            var febCount = await db.SplitCountAsync<HybridSplitLogEntity>(
-                startTime: new DateTime(2024, 2, 1),
-                endTime: new DateTime(2024, 2, 28));
+            var febCount = await db.Queryable<HybridSplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 2, 1), new DateTime(2024, 2, 28))
+                .CountAsync();
             Assert.Equal(1, febCount);
         }
         finally
@@ -854,11 +854,11 @@ public class HybridSplitTableTests : OrmTestBase
                 new() { Id = 3, Message = "Mar", CreateTime = new DateTime(2024, 3, 15) },
             };
 
-            await db.SplitInsertableAsync(entities);
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var result = await db.SplitQueryableAsync<HybridSplitLogEntity>(
-                startTime: new DateTime(2024, 1, 1),
-                endTime: new DateTime(2024, 2, 28));
+            var result = await db.Queryable<HybridSplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 2, 28))
+                .ToListAsync();
 
             Assert.Equal(2, result.Count);
             Assert.Contains(result, x => x.Message == "Jan");
@@ -889,12 +889,12 @@ public class HybridSplitTableTests : OrmTestBase
                 })
                 .ToList();
 
-            var result = await db.SplitBulkInsertAsync(entities);
+            var result = await db.BulkCopy<HybridSplitLogEntity>().SplitTable().BulkInsertAsync(entities);
             Assert.Equal(8, result);
 
-            var count = await db.SplitCountAsync<HybridSplitLogEntity>(
-                startTime: new DateTime(2024, 1, 1),
-                endTime: new DateTime(2024, 1, 31));
+            var count = await db.Queryable<HybridSplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .CountAsync();
             Assert.Equal(8, count);
         }
         finally
@@ -917,18 +917,18 @@ public class HybridSplitTableTests : OrmTestBase
                 new() { Id = 1, Message = "ToDelete", CreateTime = new DateTime(2024, 1, 1) },
             };
 
-            await db.SplitInsertableAsync(entities);
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var countBefore = await db.SplitCountAsync<HybridSplitLogEntity>(
-                startTime: new DateTime(2024, 1, 1),
-                endTime: new DateTime(2024, 1, 31));
+            var countBefore = await db.Queryable<HybridSplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .CountAsync();
             Assert.Equal(1, countBefore);
 
-            await db.SplitDeleteableAsync(entities);
+            await db.DeleteableRange(entities).SplitTable().ExecuteAsync();
 
-            var countAfter = await db.SplitCountAsync<HybridSplitLogEntity>(
-                startTime: new DateTime(2024, 1, 1),
-                endTime: new DateTime(2024, 1, 31));
+            var countAfter = await db.Queryable<HybridSplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .CountAsync();
             Assert.Equal(0, countAfter);
         }
         finally
@@ -936,5 +936,770 @@ public class HybridSplitTableTests : OrmTestBase
             await CleanupTestAsync(db, connectionString, "hybrid_log_202401_1");
             CleanupDbFile(connectionString);
         }
+    }
+}
+
+/// <summary>
+/// 时间分表完整CRUD测试
+/// </summary>
+public class TimeSplitTableTests : OrmTestBase
+{
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Insert_ShouldAutoRouteToCorrectTable(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Jan", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 2, Message = "Feb", CreateTime = new DateTime(2024, 2, 20) },
+                new() { Id = 3, Message = "Mar", CreateTime = new DateTime(2024, 3, 10) },
+            };
+
+            var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            Assert.Equal(3, result);
+
+            var janCount = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .CountAsync();
+            Assert.Equal(1, janCount);
+
+            var febCount = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 2, 1), new DateTime(2024, 2, 28))
+                .CountAsync();
+            Assert.Equal(1, febCount);
+
+            var marCount = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 3, 1), new DateTime(2024, 3, 31))
+                .CountAsync();
+            Assert.Equal(1, marCount);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401", "split_log_202402", "split_log_202403");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Query_WithWhereClause_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Test1", CreateTime = new DateTime(2024, 1, 1) },
+                new() { Id = 2, Message = "Test2", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 3, Message = "Other", CreateTime = new DateTime(2024, 2, 1) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var result = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Where(x => x.Message.StartsWith("Test"))
+                .ToListAsync();
+
+            Assert.Equal(2, result.Count);
+            Assert.All(result, x => Assert.StartsWith("Test", x.Message));
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401", "split_log_202402");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Update_ShouldRouteToCorrectTable(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Original", CreateTime = new DateTime(2024, 1, 15) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            entities[0].Message = "Updated";
+            var result = await db.UpdateableRange(entities).SplitTable().ExecuteAsync();
+            Assert.Equal(1, result);
+
+            var updated = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .FirstAsync();
+            Assert.Equal("Updated", updated.Message);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Delete_ShouldRouteToCorrectTable(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "ToDelete", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 2, Message = "ToKeep", CreateTime = new DateTime(2024, 2, 15) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var result = await db.DeleteableRange(entities.Take(1).ToList()).SplitTable().ExecuteAsync();
+            Assert.Equal(1, result);
+
+            var remaining = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 2, 28))
+                .ToListAsync();
+            Assert.Single(remaining);
+            Assert.Equal("ToKeep", remaining[0].Message);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401", "split_log_202402");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_BulkInsert_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = Enumerable.Range(1, 100)
+                .Select(i => new SplitLogEntity
+                {
+                    Id = i,
+                    Message = $"Bulk_{i}",
+                    CreateTime = new DateTime(2024, 1, i % 28 + 1)
+                })
+                .ToList();
+
+            var result = await db.BulkCopy<SplitLogEntity>().SplitTable().BulkInsertAsync(entities);
+            Assert.Equal(100, result);
+
+            var count = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .CountAsync();
+            Assert.Equal(100, count);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401");
+            CleanupDbFile(connectionString);
+        }
+    }
+}
+
+/// <summary>
+/// 不同时间粒度分表测试
+/// </summary>
+public class TimeGranularitySplitTableTests : OrmTestBase
+{
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Day_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogDayEntity>
+            {
+                new() { Id = 1, Info = "Day1", DayTime = new DateTime(2024, 1, 1) },
+                new() { Id = 2, Info = "Day2", DayTime = new DateTime(2024, 1, 2) },
+                new() { Id = 3, Info = "Day3", DayTime = new DateTime(2024, 1, 3) },
+            };
+
+            var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            Assert.Equal(3, result);
+
+            var count = await db.Queryable<SplitLogDayEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 3))
+                .CountAsync();
+            Assert.Equal(3, count);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_day_20240101", "split_log_day_20240102", "split_log_day_20240103");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Week_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogWeekEntity>
+            {
+                new() { Id = 1, Data = "Week1_Mon", EventTime = new DateTime(2024, 1, 1) },
+                new() { Id = 2, Data = "Week1_Wed", EventTime = new DateTime(2024, 1, 3) },
+                new() { Id = 3, Data = "Week2_Mon", EventTime = new DateTime(2024, 1, 8) },
+            };
+
+            var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            Assert.Equal(3, result);
+
+            var week1Count = await db.Queryable<SplitLogWeekEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 7))
+                .CountAsync();
+            Assert.Equal(2, week1Count);
+
+            var week2Count = await db.Queryable<SplitLogWeekEntity>()
+                .SplitByTime(new DateTime(2024, 1, 8), new DateTime(2024, 1, 14))
+                .CountAsync();
+            Assert.Equal(1, week2Count);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_week_20240101", "split_log_week_20240108");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Quarter_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogQuarterEntity>
+            {
+                new() { Id = 1, Content = "Q1_Jan", RecordTime = new DateTime(2024, 1, 15) },
+                new() { Id = 2, Content = "Q1_Mar", RecordTime = new DateTime(2024, 3, 15) },
+                new() { Id = 3, Content = "Q2_Apr", RecordTime = new DateTime(2024, 4, 15) },
+                new() { Id = 4, Content = "Q4_Dec", RecordTime = new DateTime(2024, 12, 15) },
+            };
+
+            var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            Assert.Equal(4, result);
+
+            var q1Count = await db.Queryable<SplitLogQuarterEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .CountAsync();
+            Assert.Equal(2, q1Count);
+
+            var q2Count = await db.Queryable<SplitLogQuarterEntity>()
+                .SplitByTime(new DateTime(2024, 4, 1), new DateTime(2024, 6, 30))
+                .CountAsync();
+            Assert.Equal(1, q2Count);
+
+            var q4Count = await db.Queryable<SplitLogQuarterEntity>()
+                .SplitByTime(new DateTime(2024, 10, 1), new DateTime(2024, 12, 31))
+                .CountAsync();
+            Assert.Equal(1, q4Count);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_quarter_2024Q1", "split_log_quarter_2024Q2", "split_log_quarter_2024Q4");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Year_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogYearEntity>
+            {
+                new() { Id = 1, Info = "Year2023", LogTime = new DateTime(2023, 6, 15) },
+                new() { Id = 2, Info = "Year2024", LogTime = new DateTime(2024, 6, 15) },
+                new() { Id = 3, Info = "Year2025", LogTime = new DateTime(2025, 6, 15) },
+            };
+
+            var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            Assert.Equal(3, result);
+
+            var year2023Count = await db.Queryable<SplitLogYearEntity>()
+                .SplitByTime(new DateTime(2023, 1, 1), new DateTime(2023, 12, 31))
+                .CountAsync();
+            Assert.Equal(1, year2023Count);
+
+            var year2024Count = await db.Queryable<SplitLogYearEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 12, 31))
+                .CountAsync();
+            Assert.Equal(1, year2024Count);
+
+            var year2025Count = await db.Queryable<SplitLogYearEntity>()
+                .SplitByTime(new DateTime(2025, 1, 1), new DateTime(2025, 12, 31))
+                .CountAsync();
+            Assert.Equal(1, year2025Count);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_year_2023", "split_log_year_2024", "split_log_year_2025");
+            CleanupDbFile(connectionString);
+        }
+    }
+}
+
+/// <summary>
+/// 分表错误处理测试
+/// </summary>
+public class SplitTableErrorHandlingTests : OrmTestBase
+{
+    [Fact]
+    public void SplitTable_EntityWithoutSplitConfig_ShouldNotEnableSplit()
+    {
+        var info = EntityInfo.GetEntityInfo<ConfigEntityA>();
+        Assert.Equal(SplitTableType.None, info.SplitType);
+        Assert.Equal(0, info.MaxRowCount);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public async Task SplitTable_InsertEmptyList_ShouldReturnZero(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var result = await db.InsertableRange(new List<SplitLogEntity>()).SplitTable().ExecuteAsync();
+        Assert.Equal(0, result);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void SplitTable_GetSplitTableName_WithoutSplitConfig_ShouldThrow(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        Assert.Throws<InvalidOperationException>(() => db.GetSplitTableName<ConfigEntityA>(DateTime.Now));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void SplitTable_GetSplitTableNames_WithoutSplitConfig_ShouldThrow(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        Assert.Throws<InvalidOperationException>(() => db.GetSplitTableNames<ConfigEntityA>(DateTime.Now, DateTime.Now.AddDays(1)));
+    }
+}
+
+/// <summary>
+/// 自定义分表服务测试
+/// </summary>
+public class CustomSplitTableServiceTests : OrmTestBase
+{
+    private class CustomSplitTableService : ISplitTableService
+    {
+        public string GetTableName(string baseTableName, DateTime dateTime)
+        {
+            return $"{baseTableName}_custom_{dateTime:yyyyMMdd}";
+        }
+
+        public IReadOnlyList<string> GetTableNames(string baseTableName, DateTime startTime, DateTime endTime)
+        {
+            var names = new List<string>();
+            var current = startTime.Date;
+            while (current <= endTime.Date)
+            {
+                names.Add(GetTableName(baseTableName, current));
+                current = current.AddDays(1);
+            }
+            return names;
+        }
+    }
+
+    [Fact]
+    public void CustomSplitTableService_ShouldGenerateCorrectTableName()
+    {
+        var service = new CustomSplitTableService();
+        var name = service.GetTableName("my_table", new DateTime(2024, 6, 15));
+        Assert.Equal("my_table_custom_20240615", name);
+    }
+
+    [Fact]
+    public void CustomSplitTableService_GetTableNames_ShouldReturnCorrectRange()
+    {
+        var service = new CustomSplitTableService();
+        var names = service.GetTableNames("my_table", new DateTime(2024, 6, 1), new DateTime(2024, 6, 3));
+        Assert.Equal(3, names.Count);
+        Assert.Equal("my_table_custom_20240601", names[0]);
+        Assert.Equal("my_table_custom_20240602", names[1]);
+        Assert.Equal("my_table_custom_20240603", names[2]);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void OrmClient_WithCustomSplitTableService_ShouldUseCustomService(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        db.SplitTableService = new CustomSplitTableService();
+
+        var name = db.GetSplitTableName<SplitLogEntity>(new DateTime(2024, 6, 15));
+        Assert.Equal("split_log_custom_20240615", name);
+    }
+}
+
+/// <summary>
+/// SplitTableContext测试
+/// </summary>
+public class SplitTableContextTests
+{
+    [Fact]
+    public void SplitTableContext_Disabled_ShouldHaveCorrectProperties()
+    {
+        var ctx = SplitTableContext.Disabled;
+        Assert.False(ctx.EnableSplitTable);
+        Assert.False(ctx.EnableCrossTable);
+        Assert.Null(ctx.StartTime);
+        Assert.Null(ctx.EndTime);
+    }
+
+    [Fact]
+    public void SplitTableContext_Enabled_ShouldHaveCorrectProperties()
+    {
+        var ctx = SplitTableContext.Enabled;
+        Assert.True(ctx.EnableSplitTable);
+        Assert.False(ctx.EnableCrossTable);
+        Assert.Null(ctx.StartTime);
+        Assert.Null(ctx.EndTime);
+    }
+
+    [Fact]
+    public void SplitTableContext_CrossTable_ShouldHaveCorrectProperties()
+    {
+        var start = new DateTime(2024, 1, 1);
+        var end = new DateTime(2024, 12, 31);
+        var ctx = SplitTableContext.CrossTable(start, end);
+
+        Assert.True(ctx.EnableSplitTable);
+        Assert.True(ctx.EnableCrossTable);
+        Assert.Equal(start, ctx.StartTime);
+        Assert.Equal(end, ctx.EndTime);
+    }
+
+    [Fact]
+    public void SplitTableContext_CrossTable_WithoutTimeRange_ShouldWork()
+    {
+        var ctx = SplitTableContext.CrossTable();
+
+        Assert.True(ctx.EnableSplitTable);
+        Assert.True(ctx.EnableCrossTable);
+        Assert.Null(ctx.StartTime);
+        Assert.Null(ctx.EndTime);
+    }
+}
+
+/// <summary>
+/// 最大行分表补充测试
+/// </summary>
+public class RowCountSplitTableExtendedTests : OrmTestBase
+{
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task RowCountSplit_AutoCreateNewTable_WhenFull(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities1 = Enumerable.Range(1, 5)
+                .Select(i => new RowCountLogEntity
+                {
+                    Id = i,
+                    Message = $"Batch1_{i}",
+                    CreateTime = DateTime.UtcNow
+                })
+                .ToList();
+
+            var result1 = await db.InsertableRange(entities1).SplitTable().ExecuteAsync();
+            Assert.Equal(5, result1);
+
+            var entities2 = Enumerable.Range(6, 5)
+                .Select(i => new RowCountLogEntity
+                {
+                    Id = i,
+                    Message = $"Batch2_{i}",
+                    CreateTime = DateTime.UtcNow
+                })
+                .ToList();
+
+            var result2 = await db.InsertableRange(entities2).SplitTable().ExecuteAsync();
+            Assert.Equal(5, result2);
+
+            var allCount = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
+            Assert.Equal(10, allCount);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task RowCountSplit_QueryAcrossMultipleTables_ShouldMergeResults(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var allEntities = new List<RowCountLogEntity>();
+            for (int batch = 0; batch < 3; batch++)
+            {
+                var entities = Enumerable.Range(1, 5)
+                    .Select(i => new RowCountLogEntity
+                    {
+                        Id = batch * 5 + i,
+                        Message = $"Batch{batch}_{i}",
+                        CreateTime = DateTime.UtcNow
+                    })
+                    .ToList();
+
+                await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+                allEntities.AddRange(entities);
+            }
+
+            var result = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            Assert.Equal(15, result.Count);
+
+            var ids = result.Select(x => x.Id).OrderBy(x => x).ToList();
+            var expectedIds = Enumerable.Range(1, 15).ToList();
+            Assert.Equal(expectedIds, ids);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2", "row_count_log_3");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task RowCountSplit_DeleteFromMultipleTables_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            for (int batch = 0; batch < 3; batch++)
+            {
+                var entities = Enumerable.Range(1, 5)
+                    .Select(i => new RowCountLogEntity
+                    {
+                        Id = batch * 5 + i,
+                        Message = $"Batch{batch}_{i}",
+                        CreateTime = DateTime.UtcNow
+                    })
+                    .ToList();
+
+                await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            }
+
+            var allEntities = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            Assert.Equal(15, allEntities.Count);
+
+            var toDelete = allEntities.Where(x => x.Id <= 7).ToList();
+            var deleteResult = await db.DeleteableRange(toDelete).SplitTable().ExecuteAsync();
+            Assert.Equal(7, deleteResult);
+
+            var remaining = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            Assert.Equal(8, remaining.Count);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2", "row_count_log_3");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task RowCountSplit_UpdateInMultipleTables_ShouldWork(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            for (int batch = 0; batch < 2; batch++)
+            {
+                var entities = Enumerable.Range(1, 5)
+                    .Select(i => new RowCountLogEntity
+                    {
+                        Id = batch * 5 + i,
+                        Message = $"Original_{batch}_{i}",
+                        CreateTime = DateTime.UtcNow
+                    })
+                    .ToList();
+
+                await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            }
+
+            var allEntities = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            Assert.Equal(10, allEntities.Count);
+
+            foreach (var entity in allEntities)
+            {
+                entity.Message = $"Updated_{entity.Id}";
+            }
+
+            var updateResult = await db.UpdateableRange(allEntities).SplitTable().ExecuteAsync();
+            Assert.Equal(10, updateResult);
+
+            var updated = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            Assert.All(updated, x => Assert.StartsWith("Updated_", x.Message));
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task RowCountSplit_BulkInsertLargeDataset_ShouldSplitAcrossTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = Enumerable.Range(1, 25)
+                .Select(i => new RowCountLogEntity
+                {
+                    Id = i,
+                    Message = $"Bulk_{i}",
+                    CreateTime = DateTime.UtcNow
+                })
+                .ToList();
+
+            var result = await db.BulkCopy<RowCountLogEntity>().SplitTable().BulkInsertAsync(entities);
+            Assert.Equal(25, result);
+
+            var all = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            Assert.Equal(25, all.Count);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2", "row_count_log_3", "row_count_log_4", "row_count_log_5");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task RowCountSplit_QueryWithWhere_ShouldFilterAcrossTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            for (int batch = 0; batch < 2; batch++)
+            {
+                var entities = Enumerable.Range(1, 5)
+                    .Select(i => new RowCountLogEntity
+                    {
+                        Id = batch * 5 + i,
+                        Message = batch == 0 ? $"Special_{i}" : $"Normal_{i}",
+                        CreateTime = DateTime.UtcNow
+                    })
+                    .ToList();
+
+                await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+            }
+
+            var special = await db.Queryable<RowCountLogEntity>()
+                .SplitByTime()
+                .Where(x => x.Message.StartsWith("Special"))
+                .ToListAsync();
+
+            Assert.Equal(5, special.Count);
+            Assert.All(special, x => Assert.StartsWith("Special", x.Message));
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task RowCountSplit_OrderBy_ShouldWorkAcrossTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = Enumerable.Range(1, 15)
+                .Reverse()
+                .Select(i => new RowCountLogEntity
+                {
+                    Id = i,
+                    Message = $"Msg_{i}",
+                    CreateTime = DateTime.UtcNow
+                })
+                .ToList();
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var ordered = await db.Queryable<RowCountLogEntity>()
+                .SplitByTime()
+                .OrderBy(x => x.Id)
+                .ToListAsync();
+
+            Assert.Equal(15, ordered.Count);
+            for (int i = 0; i < ordered.Count - 1; i++)
+            {
+                Assert.True(ordered[i].Id <= ordered[i + 1].Id);
+            }
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2", "row_count_log_3");
+            CleanupDbFile(connectionString);
+        }
+    }
+}
+
+/// <summary>
+/// RowCountSplitTableService单元测试
+/// </summary>
+public class RowCountSplitTableServiceUnitTests
+{
+    [Fact]
+    public void Constructor_WithValidMaxRowCount_ShouldSucceed()
+    {
+        var service = new RowCountSplitTableService(100);
+        Assert.Equal(100, service.MaxRowCount);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(-100)]
+    public void Constructor_WithInvalidMaxRowCount_ShouldThrow(int maxRowCount)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RowCountSplitTableService(maxRowCount));
+    }
+
+    [Fact]
+    public void NotifyInserted_WithValidTableName_ShouldNotThrow()
+    {
+        var service = new RowCountSplitTableService(10);
+        var exception = Record.Exception(() => service.NotifyInserted("test_table_1", 5));
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void NotifyInserted_WithInvalidTableName_ShouldNotThrow()
+    {
+        var service = new RowCountSplitTableService(10);
+        var exception = Record.Exception(() => service.NotifyInserted("invalid_tablename", 5));
+        Assert.Null(exception);
     }
 }

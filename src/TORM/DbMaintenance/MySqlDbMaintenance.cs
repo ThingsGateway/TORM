@@ -71,6 +71,25 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
+    public override async Task<List<string>> GetTableNamesByPatternAsync(string pattern, CancellationToken cancellationToken = default)
+    {
+        var connBuilder = new MySqlConnectionStringBuilder(Ado.ConnectionConfig.ConnectionString);
+        var sql = "SELECT table_name FROM information_schema.tables WHERE table_schema = @dbName AND table_name LIKE @pattern ORDER BY table_name";
+        var parameters = new[]
+        {
+            Ado.CreateParameter("@dbName", connBuilder.Database),
+            Ado.CreateParameter("@pattern", pattern),
+        };
+        var tables = new List<string>();
+        using var reader = await Ado.ExecuteReaderAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            tables.Add(reader.GetString(0));
+        }
+        return tables;
+    }
+
+    /// <inheritdoc/>
     public override async Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
         var connBuilder = new MySqlConnectionStringBuilder(Ado.ConnectionConfig.ConnectionString);

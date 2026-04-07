@@ -29,6 +29,11 @@ public class SqliteUpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await ExecuteWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         var entityList = _entities;
         if (entityList == null || !entityList.Any())
             return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);

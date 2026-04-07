@@ -21,7 +21,12 @@ public sealed partial class OrmClient
     public IDeleteable<T> Deleteable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateDeleteable<T>(client.Ado, [entity]);
+        var deleteable = client.DbProvider.CreateDeleteable<T>(client.Ado, [entity]);
+        if (deleteable is DeleteableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
+        }
+        return deleteable;
     }
 
     /// <summary>
@@ -30,7 +35,12 @@ public sealed partial class OrmClient
     public IDeleteable<T> DeleteableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateDeleteable<T>(client.Ado, entities);
+        var deleteable = client.DbProvider.CreateDeleteable<T>(client.Ado, entities);
+        if (deleteable is DeleteableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
+        }
+        return deleteable;
     }
 
     /// <summary>
@@ -39,6 +49,11 @@ public sealed partial class OrmClient
     public IDeleteable<T> Deleteable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateDeleteable<T>(client.Ado);
+        var deleteable = client.DbProvider.CreateDeleteable<T>(client.Ado);
+        if (deleteable is DeleteableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
+        }
+        return deleteable;
     }
 }

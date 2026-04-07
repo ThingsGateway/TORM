@@ -29,6 +29,11 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
     /// <inheritdoc/>
     public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
+        }
+
         var insertColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var npgsqlConnection = (NpgsqlConnection)connection;
@@ -67,6 +72,16 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
 
         await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
         return count;
+    }
+
+    /// <inheritdoc/>
+    protected override BulkCopyProvider<T> CreateInstanceForTable(string tableName)
+    {
+        var instance = new PostgreSqlBulkCopyProvider<T>(_ado, _dbProvider);
+        instance._whereColumnNames = _whereColumnNames;
+        instance._tableNameOverride = tableName;
+        instance.BatchSize = BatchSize;
+        return instance;
     }
 
     /// <inheritdoc/>

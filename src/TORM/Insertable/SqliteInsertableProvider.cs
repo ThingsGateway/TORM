@@ -29,6 +29,11 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await ExecuteWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         var insertColumns = GetInsertColumns();
         var entityList = _entities;
         if (!entityList.Any())

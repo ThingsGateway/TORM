@@ -43,6 +43,9 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     private string? _tableNameOverride;
     private bool _useDistinct;
     private string? _aggregateFunction;
+    private SplitTableContext _splitTableContext = SplitTableContext.Disabled;
+    private ISplitTableService? _splitTableService;
+    private IRowCountSplitTableService? _rowCountSplitTableService;
 
     /// <summary>
     /// 构造函数
@@ -56,10 +59,29 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
         _entityInfo = EntityInfo.GetEntityInfo<T>();
     }
 
+    /// <summary>
+    /// 设置分表服务（内部使用）
+    /// </summary>
+    internal OrmQueryableProvider<T> WithSplitTableServices(
+        ISplitTableService? splitTableService,
+        IRowCountSplitTableService? rowCountSplitTableService)
+    {
+        _splitTableService = splitTableService;
+        _rowCountSplitTableService = rowCountSplitTableService;
+        return this;
+    }
+
     /// <inheritdoc/>
     public IOrmQueryable<T> As(string tableName)
     {
         _tableNameOverride = tableName;
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IOrmQueryable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null)
+    {
+        _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
     }
 
@@ -94,7 +116,17 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
         }
         return this;
     }
-
+    /// <summary>
+    /// 添加WHERE条件（Lambda表达式）
+    /// </summary>
+    public IOrmQueryable<T> WhereIF(bool whereif, Expression<Func<T, bool>> expression)
+    {
+        if(whereif)
+        {
+            return Where(expression);
+        }
+        return this;
+    }
     /// <inheritdoc/>
     public IOrmQueryable<T> OrderBy(string orderByClause)
     {
@@ -638,8 +670,92 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <inheritdoc/>
     public virtual async Task<List<T>> ToListAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await ToListWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         var result = new List<T>();
         using var reader = await ToDatas(result, cancellationToken).ConfigureAwait(false);
+
+        return result;
+    }
+
+    /// <summary>
+    /// 跨分表查询
+    /// </summary>
+    private async Task<List<T>> ToListWithSplitTableAsync(CancellationToken cancellationToken)
+    {
+        var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        var result = new List<T>();
+
+        foreach (var tableName in tableNames)
+        {
+            try
+            {
+                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                queryable._whereClauses.AddRange(_whereClauses);
+                foreach (var param in _whereParameters)
+                {
+                    queryable._whereParameters.Add(param.Key, param.Value);
+                }
+                queryable._orderByClauses.AddRange(_orderByClauses);
+                queryable._selectColumns = _selectColumns;
+                queryable._projectionMappings = _projectionMappings;
+                queryable._take = _take;
+                queryable._skip = _skip;
+                queryable._tableNameOverride = tableName;
+                queryable._useDistinct = _useDistinct;
+                queryable._aggregateFunction = _aggregateFunction;
+
+                var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
+                result.AddRange(items);
+            }
+            catch
+            {
+            }
+        }
+
+        return result;
+    }
+    /// <summary>
+    /// 获取实际操作的表名（支持分表覆盖）
+    /// </summary>
+    protected string GetTableName() => _tableNameOverride ?? _entityInfo.TableName;
+    /// <summary>
+    /// 获取分表名称列表
+    /// </summary>
+    private async Task<IReadOnlyList<string>> GetSplitTableNamesAsync(CancellationToken cancellationToken)
+    {
+        var result = new List<string>();
+        var baseTableName = GetTableName();
+
+        if (_rowCountSplitTableService != null && _splitTableService != null)
+        {
+            var timeTables = _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue
+                ? _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value)
+                : [baseTableName];
+
+            foreach (var timeTable in timeTables)
+            {
+                var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTable, _ado, cancellationToken).ConfigureAwait(false);
+                result.AddRange(rowTables);
+            }
+        }
+        else if (_rowCountSplitTableService != null)
+        {
+            var tables = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            result.AddRange(tables);
+        }
+        else if (_splitTableService != null && _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue)
+        {
+            var tables = _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value);
+            result.AddRange(tables);
+        }
+        else
+        {
+            result.Add(baseTableName);
+        }
 
         return result;
     }
@@ -720,10 +836,45 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <inheritdoc/>
     public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await CountWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         var (sql, parameters) = BuildSelectSql(countOnly: true);
         var (sql1, parameters1) = ToSqlString(sql, parameters);
         var result = await _ado.ExecuteScalarAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
         return Convert.ToInt32(result);
+    }
+
+    /// <summary>
+    /// 跨分表统计数量
+    /// </summary>
+    private async Task<int> CountWithSplitTableAsync(CancellationToken cancellationToken)
+    {
+        var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        int totalCount = 0;
+
+        foreach (var tableName in tableNames)
+        {
+            try
+            {
+                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                queryable._whereClauses.AddRange(_whereClauses);
+                foreach (var param in _whereParameters)
+                {
+                    queryable._whereParameters.Add(param.Key, param.Value);
+                }
+                queryable._tableNameOverride = tableName;
+
+                totalCount += await queryable.CountAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        return totalCount;
     }
 
     /// <inheritdoc/>

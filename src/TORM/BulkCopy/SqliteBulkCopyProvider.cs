@@ -23,12 +23,27 @@ public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcces
     public SqliteBulkCopyProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 
     /// <inheritdoc/>
-    public override Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
+        }
+
         var insertable = _dbProvider.CreateInsertable<T>(_ado, entities);
         if (_tableNameOverride != null)
             insertable.As(_tableNameOverride);
-        return insertable.ExecuteAsync(cancellationToken);
+        return await insertable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    protected override BulkCopyProvider<T> CreateInstanceForTable(string tableName)
+    {
+        var instance = new SqliteBulkCopyProvider<T>(_ado, _dbProvider);
+        instance._whereColumnNames = _whereColumnNames;
+        instance._tableNameOverride = tableName;
+        instance.BatchSize = BatchSize;
+        return instance;
     }
 
     /// <inheritdoc/>

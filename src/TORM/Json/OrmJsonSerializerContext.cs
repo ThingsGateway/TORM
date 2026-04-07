@@ -10,6 +10,7 @@
 
 namespace TORM;
 
+using QuestDbDriver;
 using System.Text.Json.Serialization;
 using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 
@@ -94,6 +95,15 @@ using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 [JsonSerializable(typeof(WSTopicVgroupId[]))]
 [JsonSerializable(typeof(DbColumnInfo[]))]
 [JsonSerializable(typeof(List<DbColumnInfo>))]
+[JsonSerializable(typeof(QueryResponse))]
+[JsonSerializable(typeof(QueryResponse[]))]
+[JsonSerializable(typeof(ColumnInfo))]
+[JsonSerializable(typeof(ColumnInfo[]))]
+[JsonSerializable(typeof(ImpResponse))]
+[JsonSerializable(typeof(ImpResponse[]))]
+[JsonSerializable(typeof(SchemaItem))]
+[JsonSerializable(typeof(SchemaItem[]))]
+[JsonSerializable(typeof(List<SchemaItem>))]
 public partial class OrmJsonSerializerContext : JsonSerializerContext
 {
 }

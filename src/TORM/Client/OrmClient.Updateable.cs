@@ -21,7 +21,12 @@ public sealed partial class OrmClient
     public IUpdateable<T> Updateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateUpdateable<T>(client.Ado, [entity]);
+        var updateable = client.DbProvider.CreateUpdateable<T>(client.Ado, [entity]);
+        if (updateable is UpdateableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
+        }
+        return updateable;
     }
     /// <summary>
     /// 更新单个实体
@@ -29,7 +34,12 @@ public sealed partial class OrmClient
     public IUpdateable<T> Updateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateUpdateable<T>(client.Ado, null);
+        var updateable = client.DbProvider.CreateUpdateable<T>(client.Ado, null);
+        if (updateable is UpdateableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
+        }
+        return updateable;
     }
     /// <summary>
     /// 更新多个实体
@@ -37,6 +47,11 @@ public sealed partial class OrmClient
     public IUpdateable<T> UpdateableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateUpdateable<T>(client.Ado, entities);
+        var updateable = client.DbProvider.CreateUpdateable<T>(client.Ado, entities);
+        if (updateable is UpdateableProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
+        }
+        return updateable;
     }
 }

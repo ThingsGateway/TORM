@@ -31,6 +31,14 @@ public interface IDbMaintenance
     Task<List<string>> GetTableNamesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 获取匹配指定模式的表名
+    /// </summary>
+    /// <param name="pattern">表名匹配模式（支持SQL LIKE语法）</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>匹配的表名列表</returns>
+    Task<List<string>> GetTableNamesByPatternAsync(string pattern, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 获取表的列信息
     /// </summary>
     Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default);

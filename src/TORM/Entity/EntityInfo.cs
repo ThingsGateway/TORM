@@ -78,10 +78,49 @@ public sealed class EntityInfo
     /// </summary>
     public IReadOnlyList<EntityIndexInfo> Indexes { get; init; } = [];
 
+    #region QuestDB特有属性
+
+    /// <summary>
+    /// QuestDB分区类型
+    /// </summary>
+    public QuestDbPartitionBy QuestDbPartitionBy { get; init; } = QuestDbPartitionBy.None;
+
+    /// <summary>
+    /// QuestDB分区列名
+    /// </summary>
+    public string? QuestDbPartitionColumn { get; init; }
+
+    /// <summary>
+    /// QuestDB TTL（数据保留时间）
+    /// </summary>
+    public string? QuestDbTtl { get; init; }
+
+    /// <summary>
+    /// QuestDB是否启用WAL
+    /// </summary>
+    public bool QuestDbEnableWal { get; init; }
+
+    /// <summary>
+    /// QuestDB Symbol索引是否启用
+    /// </summary>
+    public bool QuestDbSymbolIndex { get; init; } = true;
+
+    /// <summary>
+    /// QuestDB Symbol缓存容量
+    /// </summary>
+    public int QuestDbSymbolCapacity { get; init; } = 256;
+
+    /// <summary>
+    /// QuestDB是否启用O3优化
+    /// </summary>
+    public bool QuestDbO3 { get; init; } = true;
+
+    #endregion
+
     /// <summary>
     /// 创建一个使用指定表名的EntityInfo副本（用于分表场景）
     /// </summary>
-    public EntityInfo WithTableName(string tableName)
+    public EntityInfo WithTableName(string? tableName)
     {
         if (tableName.IsNullOrEmpty()) return this;
         if (string.Equals(TableName, tableName, StringComparison.Ordinal))
@@ -100,6 +139,13 @@ public sealed class EntityInfo
             MaxRowCount = MaxRowCount,
             ConfigId = ConfigId,
             Indexes = Indexes,
+            QuestDbPartitionBy = QuestDbPartitionBy,
+            QuestDbPartitionColumn = QuestDbPartitionColumn,
+            QuestDbTtl = QuestDbTtl,
+            QuestDbEnableWal = QuestDbEnableWal,
+            QuestDbSymbolIndex = QuestDbSymbolIndex,
+            QuestDbSymbolCapacity = QuestDbSymbolCapacity,
+            QuestDbO3 = QuestDbO3,
         };
     }
     /// <summary>
@@ -135,7 +181,8 @@ public sealed class EntityInfo
     private static EntityInfo Build([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
     {
         var tableAttr = type.GetCustomAttribute<OrmTableAttribute>();
-        var tableName = tableAttr?.TableName ?? type.Name;
+        var questDbTableAttr = type.GetCustomAttribute<QuestDbTableAttribute>();
+        var tableName = questDbTableAttr?.TableName ?? tableAttr?.TableName ?? type.Name;
 
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
         var columns = new List<EntityColumnInfo>(properties.Length);
@@ -150,6 +197,7 @@ public sealed class EntityInfo
                 continue;
 
             var colAttr = prop.GetCustomAttribute<OrmColumnAttribute>();
+            var questDbColAttr = prop.GetCustomAttribute<QuestDbColumnAttribute>();
 
             if (colAttr?.Ignore == true)
                 continue;
@@ -191,13 +239,17 @@ public sealed class EntityInfo
                 IsOnlyIgnoreUpdate = colAttr?.IsOnlyIgnoreUpdate ?? false,
                 IsOnlyIgnoreInsert = colAttr?.IsOnlyIgnoreInsert ?? false,
                 Ignore = colAttr?.Ignore ?? false,
+                QuestDbIsSymbol = questDbColAttr?.IsSymbol ?? false,
+                QuestDbSymbolCapacity = questDbColAttr?.SymbolCapacity ?? 256,
+                QuestDbSymbolIndex = questDbColAttr?.SymbolIndex ?? true,
+                QuestDbIsTimestamp = questDbColAttr?.IsTimestamp ?? false,
+                QuestDbCache = questDbColAttr?.Cache ?? true,
             });
         }
 
         var primaryKeys = columns.Where(c => c.IsPrimaryKey).ToList();
         var nonPrimaryKeys = columns.Where(c => !c.IsPrimaryKey).ToList();
 
-        // 构建索引信息
         var indexes = BuildIndexes(type, tableName, columns);
 
         return new EntityInfo
@@ -213,6 +265,13 @@ public sealed class EntityInfo
             MaxRowCount = tableAttr?.MaxRowCount ?? 0,
             ConfigId = tableAttr?.ConfigId,
             Indexes = indexes,
+            QuestDbPartitionBy = questDbTableAttr?.PartitionBy ?? QuestDbPartitionBy.None,
+            QuestDbPartitionColumn = questDbTableAttr?.PartitionColumn,
+            QuestDbTtl = questDbTableAttr?.Ttl,
+            QuestDbEnableWal = questDbTableAttr?.EnableWal ?? false,
+            QuestDbSymbolIndex = questDbTableAttr?.SymbolIndex ?? true,
+            QuestDbSymbolCapacity = questDbTableAttr?.SymbolCapacity ?? 256,
+            QuestDbO3 = questDbTableAttr?.O3 ?? true,
         };
     }
 

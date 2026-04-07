@@ -73,6 +73,20 @@ public interface IUpdateable<T> : IBatchSqlString where T : class
     IUpdateable<T> BatchSize(int batchSize);
 
     /// <summary>
+    /// 启用分表自动路由（根据实体中的分表字段值路由到正确的表）
+    /// <para>时间分表：根据实体中的时间字段值确定表名</para>
+    /// </summary>
+    IUpdateable<T> SplitTable();
+
+    /// <summary>
+    /// 跨所有分表执行更新操作（时间分表可指定范围）
+    /// <para>适用于条件更新场景，会遍历所有分表执行</para>
+    /// </summary>
+    /// <param name="startTime">开始时间（时间分表时可选）</param>
+    /// <param name="endTime">结束时间（时间分表时可选）</param>
+    IUpdateable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null);
+
+    /// <summary>
     /// 执行更新，返回影响行数
     /// </summary>
     Task<int> ExecuteAsync(CancellationToken cancellationToken = default);

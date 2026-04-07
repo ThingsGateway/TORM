@@ -35,5 +35,8 @@ public enum DatabaseType
     /// </summary>
     PostgreSql,
 
-
+    /// <summary>
+    /// QuestDB（时序数据库，使用REST API）
+    /// </summary>
+    QuestDb,
 }

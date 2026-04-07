@@ -87,4 +87,33 @@ public sealed class EntityColumnInfo
     /// 是否忽略此列，为true时任何数据库操作都跳过此列
     /// </summary>
     public bool Ignore { get; init; }
+
+    #region QuestDB特有属性
+
+    /// <summary>
+    /// 是否为Symbol类型（仅QuestDB，对字符串列有效）
+    /// </summary>
+    public bool QuestDbIsSymbol { get; init; }
+
+    /// <summary>
+    /// Symbol缓存容量（仅QuestDB）
+    /// </summary>
+    public int QuestDbSymbolCapacity { get; init; } = 256;
+
+    /// <summary>
+    /// Symbol是否创建索引（仅QuestDB）
+    /// </summary>
+    public bool QuestDbSymbolIndex { get; init; } = true;
+
+    /// <summary>
+    /// 是否为指定时间戳列（仅QuestDB，每个表只能有一个）
+    /// </summary>
+    public bool QuestDbIsTimestamp { get; init; }
+
+    /// <summary>
+    /// 列是否允许缓存（仅QuestDB）
+    /// </summary>
+    public bool QuestDbCache { get; init; } = true;
+
+    #endregion
 }

@@ -21,6 +21,11 @@ public sealed partial class OrmClient
     public IBulkCopy<T> BulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
-        return client.DbProvider.CreateBulkCopy<T>(client.Ado);
+        var bulkCopy = client.DbProvider.CreateBulkCopy<T>(client.Ado);
+        if (bulkCopy is BulkCopyProvider<T> provider)
+        {
+            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>(), client.CodeFirst);
+        }
+        return bulkCopy;
     }
 }
