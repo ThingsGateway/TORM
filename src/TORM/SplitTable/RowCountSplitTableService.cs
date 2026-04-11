@@ -65,10 +65,10 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
         {
             var pattern = $"{baseTableName}_%";
             var tables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
-            return tables.Count > 0 ? tables : [ $"{baseTableName}_1" ];
+            return tables.Count > 0 ? tables : [$"{baseTableName}_1"];
         }
 
-        return [ $"{baseTableName}_1" ];
+        return [$"{baseTableName}_1"];
     }
 
     /// <summary>

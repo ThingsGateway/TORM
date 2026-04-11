@@ -121,7 +121,7 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// </summary>
     public IOrmQueryable<T> WhereIF(bool whereif, Expression<Func<T, bool>> expression)
     {
-        if(whereif)
+        if (whereif)
         {
             return Where(expression);
         }

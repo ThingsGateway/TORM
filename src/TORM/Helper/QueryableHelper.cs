@@ -22,9 +22,9 @@ namespace TORM
         /// <param name="query"></param>
         /// <param name="input"></param>
         /// <returns></returns>
-        public static IOrmQueryable<T> GetDynamicQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(this IOrmQueryable<T> query, BasePageInput input) where T : class 
+        public static IOrmQueryable<T> GetDynamicQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(this IOrmQueryable<T> query, BasePageInput input) where T : class
         {
-          return query.OrderBy(input.SortField).WhereIF(input.ConditionalModel!=null,input.ConditionalModel!.GetFilterLambda<T>());
+            return query.OrderBy(input.SortField).WhereIF(input.ConditionalModel != null, input.ConditionalModel!.GetFilterLambda<T>());
         }
     }
 }

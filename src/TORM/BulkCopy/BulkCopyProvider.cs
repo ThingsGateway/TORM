@@ -232,7 +232,7 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <inheritdoc/>
     public virtual async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-       
+
         var saveable = _dbProvider.CreateSaveable(_ado, entities);
         if (_tableNameOverride != null)
             saveable.As(_tableNameOverride);

@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-
 namespace TDengine.Driver;
 
 internal sealed class FailoverAddress
