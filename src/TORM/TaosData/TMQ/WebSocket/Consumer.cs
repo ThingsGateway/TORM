@@ -1,13 +1,5 @@
-//------------------------------------------------------------------------------
-//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
-//  此代码版权（除特别声明外的代码）归作者本人Diego所有
-//  源代码使用协议遵循本仓库的开源协议及附加协议
-//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
-//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
-//  使用文档：https://thingsgateway.cn/
-//  QQ群：605534569
-//------------------------------------------------------------------------------
-
+using System;
+using System.Collections.Generic;
 using TDengine.Driver;
 using TDengine.Driver.Impl.WebSocketMethods;
 using TDengine.Driver.Impl.WebSocketMethods.Protocol;
@@ -16,13 +8,16 @@ using TDengineHelper;
 namespace TDengine.TMQ.WebSocket
 {
     /// <summary>
-    /// TMQ WebSocket消费者实现
+    /// 线程安全的消费者类，允许在多个线程中共享同一个消费者实例。消费者会自动处理连接中断和重试逻辑，以确保消息消费的连续性和可靠性。消费者提供了订阅主题、取消订阅、提交偏移量、获取已提交偏移量等功能，满足常见的消息消费需求。
     /// </summary>
-    /// <typeparam name="TValue">消息值类型</typeparam>
+    /// <typeparam name="TValue"></typeparam>
     public class Consumer<TValue> : IConsumer<TValue>
     {
         private readonly TMQOptions _options;
-        private TMQConnection _connection;
+        private volatile TMQConnection _connection;
+        private volatile FailoverAddressLease _addressLease;
+        private int _closed;
+        private readonly IReadOnlyList<FailoverAddress> _failoverAddresses;
         private readonly bool _autoCommit;
         private readonly int _autoCommitInterval;
         private DateTime _nextCommitTime;
@@ -32,6 +27,7 @@ namespace TDengine.TMQ.WebSocket
         private List<string> _topics;
         private ulong _lastMessageId = 0;
         private TimeZoneInfo _tz = TimeZoneInfo.Local;
+        private bool _autoCommitInProgress;
 
         private IDeserializer<TValue> valueDeserializer;
 
@@ -41,11 +37,19 @@ namespace TDengine.TMQ.WebSocket
         };
 
         private readonly object _reconnectLock = new object();
+        private readonly object _batchCommitLock = new object();
+        private int _batchCommitInProgress;
+        private TMQConnection _batchCommitConnection;
+        private readonly List<Tuple<TMQConnection, FailoverAddressLease>> _deferredCloseResources =
+            new List<Tuple<TMQConnection, FailoverAddressLease>>();
 
         /// <summary>
-        /// 构造函数
+        /// 构造
         /// </summary>
-        /// <param name="builder">消费者构建器</param>
+        /// <param name="builder"></param>
+        /// <exception cref="InvalidOperationException"></exception>
+        /// <exception cref="ArgumentException"></exception>
+        /// <exception cref="TDengineError"></exception>
         public Consumer(ConsumerBuilder<TValue> builder)
         {
             _options = new TMQOptions(builder.Config);
@@ -63,6 +67,8 @@ namespace TDengine.TMQ.WebSocket
             {
                 this.valueDeserializer = builder.ValueDeserializer;
             }
+
+            _failoverAddresses = _options.GetFailoverAddresses();
 
             if (_options.EnableAutoCommit == "true")
             {
@@ -100,78 +106,266 @@ namespace TDengine.TMQ.WebSocket
                     throw new ArgumentException($"Invalid connection timezone {_options.ConnectionTimezone}", e);
                 }
             }
-            _connection = new TMQConnection(_options);
+            if (!FailoverConnector.TryOpen(_failoverAddresses, 1, 0, false, null,
+                    address => OpenTmqConnection(address, false), out var connection, out var lease,
+                    out var lastException))
+            {
+                if (lastException != null)
+                {
+                    throw lastException;
+                }
+
+                throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
+                    "websocket connection failed");
+            }
+
+            _connection = connection;
+            _addressLease = lease;
         }
 
-        /// <summary>
-        /// 重新连接
-        /// </summary>
+        private TMQConnection OpenTmqConnection(FailoverAddress address, bool resubscribeTopics)
+        {
+            TMQConnection connection = null;
+            try
+            {
+                connection = new TMQConnection(_options, address);
+                if (resubscribeTopics && _topics != null)
+                {
+                    connection.Subscribe(_topics, _options);
+                }
+
+                return connection;
+            }
+            catch
+            {
+                if (connection != null)
+                {
+                    connection.Close();
+                }
+
+                throw;
+            }
+        }
+
+        private bool IsClosed()
+        {
+            return System.Threading.Volatile.Read(ref _closed) == 1;
+        }
+
+#pragma warning disable CA1513 // 使用 ObjectDisposedException 引发帮助程序
+        private void ThrowIfClosed()
+        {
+            if (IsClosed())
+            {
+                throw new ObjectDisposedException(nameof(Consumer<TValue>));
+            }
+        }
+
+        private TMQConnection GetConnectionOrThrowClosed()
+        {
+            var connection = _connection;
+            if (connection == null || IsClosed())
+            {
+                throw new ObjectDisposedException(nameof(Consumer<TValue>));
+            }
+
+            return connection;
+        }
+#pragma warning restore CA1513 // 使用 ObjectDisposedException 引发帮助程序
+
+        private static void CloseConnectionAndLease(TMQConnection connection, FailoverAddressLease lease)
+        {
+            if (connection != null)
+            {
+                connection.Close();
+            }
+
+            if (lease != null)
+            {
+                lease.Dispose();
+            }
+        }
+
+        private void CloseOrDeferConnectionAndLease(TMQConnection connection, FailoverAddressLease lease)
+        {
+            if (connection == null && lease == null)
+            {
+                return;
+            }
+
+            var deferred = false;
+            lock (_reconnectLock)
+            {
+                if (_batchCommitInProgress > 0 && ReferenceEquals(connection, _batchCommitConnection))
+                {
+                    for (var i = 0; i < _deferredCloseResources.Count; i++)
+                    {
+                        var pending = _deferredCloseResources[i];
+                        if (ReferenceEquals(pending.Item1, connection) && ReferenceEquals(pending.Item2, lease))
+                        {
+                            deferred = true;
+                            break;
+                        }
+                    }
+
+                    if (!deferred)
+                    {
+                        _deferredCloseResources.Add(Tuple.Create(connection, lease));
+                        deferred = true;
+                    }
+                }
+            }
+
+            if (!deferred)
+            {
+                CloseConnectionAndLease(connection!, lease);
+            }
+        }
+
+        private void EndBatchCommit()
+        {
+            List<Tuple<TMQConnection, FailoverAddressLease>> deferredResources = null;
+            lock (_reconnectLock)
+            {
+                _batchCommitInProgress--;
+                if (_batchCommitInProgress == 0)
+                {
+                    _batchCommitConnection = null;
+                    if (_deferredCloseResources.Count > 0)
+                    {
+                        deferredResources =
+                            new List<Tuple<TMQConnection, FailoverAddressLease>>(_deferredCloseResources);
+                        _deferredCloseResources.Clear();
+                    }
+                }
+            }
+
+            if (deferredResources == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < deferredResources.Count; i++)
+            {
+                var resource = deferredResources[i];
+                CloseConnectionAndLease(resource.Item1, resource.Item2);
+            }
+        }
+
         private void Reconnect()
         {
             if (!_reconnect)
                 return;
-            lock (_reconnectLock)
+
+            ThrowIfClosed();
+            while (true)
             {
-                if (_connection != null)
+                FailoverAddress preferredAddress;
+                lock (_reconnectLock)
                 {
-                    if (_connection.IsAvailable()) return;
+                    if (_connection != null)
+                    {
+                        // connection is available, no need to reconnect
+                        if (_connection.IsAvailable()) return;
+                    }
+
+#pragma warning disable CA1513 // 使用 ObjectDisposedException 引发帮助程序
+                    if (IsClosed())
+                    {
+                        throw new ObjectDisposedException(nameof(Consumer<TValue>));
+                    }
+#pragma warning restore CA1513 // 使用 ObjectDisposedException 引发帮助程序
+
+                    preferredAddress = _addressLease == null ? null : _addressLease.Address;
                 }
 
-                TMQConnection connection = null;
-                for (int i = 0; i < _reconnectRetryCount; i++)
+#pragma warning disable CA2000 // 丢失范围之前释放对象
+                if (!FailoverConnector.TryOpen(_failoverAddresses, _reconnectRetryCount, _reconnectRetryIntervalMs,
+                        true, preferredAddress!, address => OpenTmqConnection(address, true), out var connection,
+                        out var lease, out var lastException))
                 {
-                    try
+                    lock (_reconnectLock)
                     {
-                        System.Threading.Thread.Sleep(_reconnectRetryIntervalMs);
-                        connection = new TMQConnection(_options);
-                        if (_topics != null)
+                        if (_connection != null && _connection.IsAvailable())
                         {
-                            connection.Subscribe(_topics, _options);
+                            return;
                         }
 
-                        break;
-                    }
-                    catch
-                    {
-                        if (connection != null)
+#pragma warning disable CA1513 // 使用 ObjectDisposedException 引发帮助程序
+                        if (IsClosed())
                         {
-                            connection.Close();
-                            connection = null;
+                            throw new ObjectDisposedException(nameof(Consumer<TValue>));
                         }
+#pragma warning restore CA1513 // 使用 ObjectDisposedException 引发帮助程序
                     }
-                }
 
-                if (connection == null)
-                {
+                    var reason = lastException == null
+                        ? "websocket connection reconnect failed"
+                        : $"websocket connection reconnect failed: {lastException.Message}";
                     throw new TDengineError((int)TDengineError.InternalErrorCode.WS_RECONNECT_FAILED,
-                        "websocket connection reconnect failed");
+                        reason);
                 }
+#pragma warning restore CA2000 // 丢失范围之前释放对象
 
-                if (_connection != null)
+                TMQConnection oldConnection = null;
+                FailoverAddressLease oldLease = null;
+                var needDiscard = false;
+                var leaseAssigned = false;
+                try
                 {
-                    _connection.Close();
+                    lock (_reconnectLock)
+                    {
+                        if (IsClosed())
+                        {
+                            needDiscard = true;
+                        }
+                        else if (_connection != null && _connection.IsAvailable())
+                        {
+                            needDiscard = true;
+                        }
+
+                        if (!needDiscard)
+                        {
+                            oldConnection = _connection;
+                            oldLease = _addressLease;
+                            _connection = connection;
+                            _addressLease = lease;
+                            leaseAssigned = true;
+                        }
+                    }
+                }
+                finally
+                {
+                    if (needDiscard || !leaseAssigned)
+                    {
+                        connection?.Close();
+                        lease?.Dispose();
+                    }
                 }
 
-                _connection = connection;
+                if (needDiscard)
+                {
+                    return;
+                }
+
+                if (oldConnection != null)
+                {
+                    CloseOrDeferConnectionAndLease(oldConnection, oldLease!);
+                }
+
+                return;
             }
         }
 
         /// <summary>
-        /// 消费消息
+        /// 阻塞调用，直到有消息可用或达到超时为止。如果在调用期间连接不可用，消费者将尝试重新连接并继续等待消息，直到成功或达到重试限制。
         /// </summary>
-        /// <param name="millisecondsTimeout">超时时间（毫秒）</param>
-        /// <returns>消费结果</returns>
+        /// <param name="millisecondsTimeout"></param>
+        /// <returns></returns>
         public ConsumeResult<TValue> Consume(int millisecondsTimeout)
         {
-            if (_autoCommit)
-            {
-                var now = DateTime.UtcNow;
-                if (now >= _nextCommitTime)
-                {
-                    _connection.Commit();
-                    _nextCommitTime = now.AddMilliseconds(_autoCommitInterval);
-                }
-            }
+            ThrowIfClosed();
+            AutoCommitIfNeeded();
 
             try
             {
@@ -179,19 +373,75 @@ namespace TDengine.TMQ.WebSocket
             }
             catch (Exception e)
             {
-                if (_connection.IsAvailable(e))
+                var currentConnection = _connection;
+                if (currentConnection != null && currentConnection.IsAvailable(e))
                 {
                     throw;
                 }
 
+                ThrowIfClosed();
                 Reconnect();
                 return DoConsume(millisecondsTimeout);
             }
         }
 
+        private void AutoCommitIfNeeded()
+        {
+            if (!_autoCommit)
+            {
+                return;
+            }
+
+            TMQConnection commitConnection;
+            DateTime now;
+            lock (_reconnectLock)
+            {
+                ThrowIfClosed();
+                if (_autoCommitInProgress)
+                {
+                    return;
+                }
+
+                now = DateTime.UtcNow;
+                if (now < _nextCommitTime)
+                {
+                    return;
+                }
+
+                _autoCommitInProgress = true;
+                commitConnection = GetConnectionOrThrowClosed();
+            }
+
+            try
+            {
+                commitConnection.Commit();
+            }
+            catch
+            {
+                // Auto commit is best-effort and should not fail consume calls.
+            }
+            finally
+            {
+                lock (_reconnectLock)
+                {
+                    if (!IsClosed())
+                    {
+                        var completionTime = DateTime.UtcNow;
+                        if (completionTime >= _nextCommitTime)
+                        {
+                            _nextCommitTime = completionTime.AddMilliseconds(_autoCommitInterval);
+                        }
+                    }
+
+                    _autoCommitInProgress = false;
+                }
+            }
+        }
+
         private ConsumeResult<TValue> DoConsume(int millisecondsTimeout)
         {
-            var resp = _connection.Poll(millisecondsTimeout, _lastMessageId);
+            var connection = GetConnectionOrThrowClosed();
+            var resp = connection.Poll(millisecondsTimeout, _lastMessageId);
             if (!resp.HaveMessage)
             {
                 return null;
@@ -200,8 +450,8 @@ namespace TDengine.TMQ.WebSocket
             _lastMessageId = resp.MessageId;
             var consumeResult = new ConsumeResult<TValue>(resp.MessageId, resp.Topic, resp.VgroupId, resp.Offset,
                 (TMQ_RES)resp.MessageType);
-            if (!Consumer<TValue>.NeedGetData((TMQ_RES)resp.MessageType)) return null;
-            var result = new TMQWSRows(resp, _connection, _tz);
+            if (!NeedGetData((TMQ_RES)resp.MessageType)) return null;
+            var result = new TMQWSRows(resp, connection, _tz);
             while (result.Read())
             {
                 var value = this.valueDeserializer.Deserialize(result, false, null);
@@ -211,9 +461,7 @@ namespace TDengine.TMQ.WebSocket
             return consumeResult;
         }
 
-        /// <summary>
-        /// 获取分配的分区
-        /// </summary>
+        /// <inheritdoc/>
         public List<TopicPartition> Assignment
         {
             get
@@ -222,7 +470,8 @@ namespace TDengine.TMQ.WebSocket
                 var topics = Subscription();
                 foreach (var topic in topics)
                 {
-                    var resp = _connection.Assignment(topic);
+                    var connection = GetConnectionOrThrowClosed();
+                    var resp = connection.Assignment(topic);
                     foreach (var assignment in resp.Assignment)
                     {
                         result.Add(new TopicPartition(topic, assignment.VGroupId));
@@ -234,19 +483,20 @@ namespace TDengine.TMQ.WebSocket
         }
 
         /// <summary>
-        /// 获取订阅的主题列表
+        /// 获取当前订阅的主题列表
         /// </summary>
         /// <returns>主题列表</returns>
         public List<string> Subscription()
         {
-            var resp = _connection.Subscription();
+            var connection = GetConnectionOrThrowClosed();
+            var resp = connection.Subscription();
             return resp.Topics;
         }
 
         /// <summary>
-        /// 订阅主题
+        /// 订阅主题列表
         /// </summary>
-        /// <param name="topic">主题集合</param>
+        /// <param name="topic">主题列表</param>
         public void Subscribe(IEnumerable<string> topic)
         {
             var topics = (List<string>)topic;
@@ -254,7 +504,7 @@ namespace TDengine.TMQ.WebSocket
         }
 
         /// <summary>
-        /// 订阅主题
+        /// 订阅单个主题
         /// </summary>
         /// <param name="topic">主题名称</param>
         public void Subscribe(string topic)
@@ -267,18 +517,23 @@ namespace TDengine.TMQ.WebSocket
         {
             try
             {
-                _connection.Subscribe(topics, _options);
+                var connection = GetConnectionOrThrowClosed();
+                connection.Subscribe(topics, _options);
                 _topics = topics;
             }
             catch (Exception e)
             {
-                if (_connection.IsAvailable(e))
+                var currentConnection = _connection;
+                if (currentConnection != null && currentConnection.IsAvailable(e))
                 {
                     throw;
                 }
 
+                ThrowIfClosed();
                 Reconnect();
-                _connection.Subscribe(topics, _options);
+                var newConnection = GetConnectionOrThrowClosed();
+                newConnection.Subscribe(topics, _options);
+                _topics = topics;
             }
         }
 
@@ -287,54 +542,83 @@ namespace TDengine.TMQ.WebSocket
         /// </summary>
         public void Unsubscribe()
         {
-            _connection.Unsubscribe();
+            var connection = GetConnectionOrThrowClosed();
+            connection.Unsubscribe();
         }
 
         /// <summary>
-        /// 提交消费结果
+        /// 提交指定消费结果的偏移量
         /// </summary>
         /// <param name="consumerResult">消费结果</param>
         public void Commit(ConsumeResult<TValue> consumerResult)
         {
-            _connection.CommitOffset(consumerResult.Topic, consumerResult.Partition, consumerResult.Offset);
+            var connection = GetConnectionOrThrowClosed();
+            connection.CommitOffset(consumerResult.Topic, consumerResult.Partition, consumerResult.Offset);
         }
 
         /// <summary>
-        /// 提交当前消费位置
+        /// 提交当前偏移量
         /// </summary>
-        /// <returns>已提交的偏移量列表</returns>
+        /// <returns>已提交的主题分区偏移量列表</returns>
         public List<TopicPartitionOffset> Commit()
         {
-            _connection.Commit();
+            var connection = GetConnectionOrThrowClosed();
+            connection.Commit();
             return Committed(TimeSpan.Zero);
         }
 
         /// <summary>
-        /// 提交指定的偏移量
+        /// 提交指定的主题分区偏移量列表
         /// </summary>
-        /// <param name="tpos">主题分区偏移量集合</param>
+        /// <param name="tpos">主题分区偏移量列表</param>
         public void Commit(IEnumerable<TopicPartitionOffset> tpos)
         {
+            var offsets = new List<TopicPartitionOffset>();
             foreach (var tpo in tpos)
             {
-                _connection.CommitOffset(tpo.Topic, tpo.Partition, tpo.Offset);
+                offsets.Add(tpo);
+            }
+
+            lock (_batchCommitLock)
+            {
+                TMQConnection connection;
+                lock (_reconnectLock)
+                {
+                    connection = GetConnectionOrThrowClosed();
+                    _batchCommitInProgress++;
+                    _batchCommitConnection = connection;
+                }
+
+                try
+                {
+                    for (var i = 0; i < offsets.Count; i++)
+                    {
+                        var tpo = offsets[i];
+                        connection.CommitOffset(tpo.Topic, tpo.Partition, tpo.Offset);
+                    }
+                }
+                finally
+                {
+                    EndBatchCommit();
+                }
             }
         }
 
         /// <summary>
-        /// 跳转到指定偏移量
+        /// 定位到指定的主题分区偏移量
         /// </summary>
         /// <param name="tpo">主题分区偏移量</param>
         public void Seek(TopicPartitionOffset tpo)
         {
-            _connection.Seek(tpo.Topic, tpo.Partition, tpo.Offset);
+            var connection = GetConnectionOrThrowClosed();
+            connection.Seek(tpo.Topic, tpo.Partition, tpo.Offset);
         }
 
         /// <summary>
         /// 获取已提交的偏移量
         /// </summary>
         /// <param name="timeout">超时时间</param>
-        /// <returns>已提交的偏移量列表</returns>
+        /// <returns>已提交的主题分区偏移量列表</returns>
         public List<TopicPartitionOffset> Committed(TimeSpan timeout)
         {
             var assignment = Assignment;
@@ -349,7 +633,8 @@ namespace TDengine.TMQ.WebSocket
                 });
             }
 
-            var resp = _connection.Committed(args);
+            var connection = GetConnectionOrThrowClosed();
+            var resp = connection.Committed(args);
             for (int i = 0; i < args.Count; i++)
             {
                 result.Add(new TopicPartitionOffset(args[i].Topic, args[i].VGroupId, resp.Committed[i]));
@@ -361,9 +646,9 @@ namespace TDengine.TMQ.WebSocket
         /// <summary>
         /// 获取指定分区的已提交偏移量
         /// </summary>
-        /// <param name="partitions">分区集合</param>
+        /// <param name="partitions">分区列表</param>
         /// <param name="timeout">超时时间</param>
-        /// <returns>已提交的偏移量列表</returns>
+        /// <returns>已提交的主题分区偏移量列表</returns>
         public List<TopicPartitionOffset> Committed(IEnumerable<TopicPartition> partitions, TimeSpan timeout)
         {
             var args = new List<WSTopicVgroupId>();
@@ -377,7 +662,8 @@ namespace TDengine.TMQ.WebSocket
                 });
             }
 
-            var resp = _connection.Committed(args);
+            var connection = GetConnectionOrThrowClosed();
+            var resp = connection.Committed(args);
             for (int i = 0; i < args.Count; i++)
             {
                 result.Add(new TopicPartitionOffset(args[i].Topic, args[i].VGroupId, resp.Committed[i]));
@@ -401,17 +687,31 @@ namespace TDengine.TMQ.WebSocket
                     VGroupId = partition.Partition
                 }
             };
-            var resp = _connection.Position(vgid);
+            var connection = GetConnectionOrThrowClosed();
+            var resp = connection.Position(vgid);
             return resp.Position[0];
         }
 
-        /// <summary>
-        /// 关闭消费者
-        /// </summary>
+        /// <inheritdoc/>
         public void Close()
         {
-            if (_connection != null && _connection.IsAvailable())
-                _connection.Close();
+            if (System.Threading.Interlocked.Exchange(ref _closed, 1) == 1)
+            {
+                return;
+            }
+
+            TMQConnection oldConnection;
+            FailoverAddressLease oldLease;
+
+            lock (_reconnectLock)
+            {
+                oldConnection = _connection;
+                oldLease = _addressLease;
+                _connection = null;
+                _addressLease = null;
+            }
+
+            CloseOrDeferConnectionAndLease(oldConnection, oldLease);
         }
 
         private static bool NeedGetData(TMQ_RES type)

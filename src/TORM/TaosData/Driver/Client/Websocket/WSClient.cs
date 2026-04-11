@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using TDengine.Driver.Impl.WebSocketMethods;
 
 namespace TDengine.Driver.Client.Websocket
@@ -8,9 +11,12 @@ namespace TDengine.Driver.Client.Websocket
     /// </summary>
     public class WSClient : ITDengineClient
     {
-        private Connection _connection;
+        private volatile Connection _connection;
+        private volatile FailoverAddressLease _addressLease;
+        private int _disposed;
         private readonly TimeZoneInfo _tz;
         private readonly ConnectionStringBuilder _builder;
+        private readonly IReadOnlyList<FailoverAddress> _failoverAddresses;
         private readonly object _reconnectLock = new object();
 
         /// <summary>
@@ -26,45 +32,66 @@ namespace TDengine.Driver.Client.Websocket
         public WSClient(ConnectionStringBuilder builder)
         {
             Debug.Assert(builder.Protocol == TDengineConstant.ProtocolWebSocket);
-            _tz = builder.GetTimeZone();
-            _connection = new Connection(GetUrl(builder), builder.Username, builder.Password,
-                builder.Database, builder.BearerToken, builder.ConnTimeout, builder.ReadTimeout, builder.WriteTimeout,
-                builder.EnableCompression, builder.ConnectionTimezone);
-
-            _connection.Connect();
             _builder = builder;
+            _tz = builder.GetTimeZone();
+            _failoverAddresses = builder.GetFailoverAddresses();
+
+            if (!FailoverConnector.TryOpen(_failoverAddresses, 1, 0, false, null, OpenWsConnection,
+                    out var connection, out var lease, out var lastException))
+            {
+                if (lastException != null)
+                {
+                    throw lastException;
+                }
+
+                throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
+                    "websocket connection failed");
+            }
+
+            _connection = connection;
+            _addressLease = lease;
         }
 
         /// <summary>
-        /// 获取WebSocket URL
+        /// 用于根据连接字符串构建器获取WebSocket连接URL。它会从连接字符串构建器中获取故障转移地址列表，并使用第一个地址来构建URL。如果故障转移地址列表为空，则抛出ArgumentException异常。
         /// </summary>
-        /// <param name="builder">连接字符串构建器</param>
-        /// <returns>URL字符串</returns>
+        /// <param name="builder"></param>
+        /// <returns></returns>
+        /// <exception cref="ArgumentException"></exception>
         public static string GetUrl(ConnectionStringBuilder builder)
         {
+            ArgumentNullException.ThrowIfNull(builder);
+            var addresses = builder.GetFailoverAddresses();
+            if (addresses.Count == 0)
+            {
+                throw new ArgumentException("failover addresses is empty", nameof(builder));
+            }
+
+            var address = addresses[0];
+            return GetUrl(builder, address.Host, address.Port);
+        }
+
+        internal static string GetUrl(ConnectionStringBuilder builder, string host, int port)
+        {
             var schema = "ws";
-            var port = builder.Port;
             if (builder.UseSSL)
             {
                 schema = "wss";
-                if (builder.Port == 0)
+                if (port == 0)
                 {
                     port = 443;
                 }
             }
-            else
+            else if (port == 0)
             {
-                if (builder.Port == 0)
-                {
-                    port = 6041;
-                }
+                port = 6041;
             }
 
             var token = builder.Token;
             var uriBuilder = new UriBuilder
             {
                 Scheme = schema,
-                Host = builder.Host,
+                Host = host,
                 Port = port,
                 Path = "/ws"
             };
@@ -77,91 +104,190 @@ namespace TDengine.Driver.Client.Websocket
             return uriBuilder.ToString();
         }
 
-        /// <summary>
-        /// 释放资源
-        /// </summary>
+        private Connection CreateConnection(FailoverAddress address)
+        {
+            return new Connection(GetUrl(_builder, address.Host, address.Port), _builder.Username, _builder.Password,
+                _builder.Database, _builder.BearerToken, _builder.ConnTimeout, _builder.ReadTimeout,
+                _builder.WriteTimeout, _builder.EnableCompression, _builder.ConnectionTimezone);
+        }
+
+        /// <inheritdoc/>
         public void Dispose()
         {
-            if (_connection != null)
+            if (Interlocked.Exchange(ref _disposed, 1) == 1)
             {
-                _connection.Close();
+                return;
+            }
+
+            Connection oldConnection;
+            FailoverAddressLease oldLease;
+
+            lock (_reconnectLock)
+            {
+                oldConnection = _connection;
+                oldLease = _addressLease;
                 _connection = null;
+                _addressLease = null;
+            }
+
+            oldConnection?.Close();
+
+            oldLease?.Dispose();
+        }
+
+        private bool IsDisposed()
+        {
+            return Volatile.Read(ref _disposed) == 1;
+        }
+
+        private void ThrowIfDisposed()
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed(), this);
+        }
+
+        private Connection OpenWsConnection(FailoverAddress address)
+        {
+            Connection currentConnection = null;
+            try
+            {
+                currentConnection = CreateConnection(address);
+                currentConnection.Connect();
+                return currentConnection;
+            }
+            catch
+            {
+                if (currentConnection != null)
+                {
+                    currentConnection.Close();
+                }
+
+                throw;
             }
         }
 
-        /// <summary>
-        /// 重连
-        /// </summary>
-        /// <param name="force">是否强制重连</param>
-        /// <param name="old">旧连接</param>
         private void Reconnect(bool force = false, Connection old = null)
         {
             if (!AutoReconnect)
-                return;
-            lock (_reconnectLock)
             {
-                if (_connection != null && _connection.IsAvailable()) // connection is available, no need to reconnect
+                return;
+            }
+
+            ThrowIfDisposed();
+
+            while (true)
+            {
+                FailoverAddress preferredAddress;
+                lock (_reconnectLock)
                 {
-                    if (!force) return;
-                    if (old != null && _connection != old) return; // another thread has reconnected
+                    if (_connection != null && _connection.IsAvailable()) // connection is available, no need to reconnect
+                    {
+                        if (!force)
+                        {
+                            return;
+                        }
+
+                        if (old != null && _connection != old)
+                        {
+                            return; // another thread has reconnected
+                        }
+                    }
+
+                    ObjectDisposedException.ThrowIf(IsDisposed(), this);
+
+                    preferredAddress = _addressLease == null ? null : _addressLease.Address;
                 }
 
-                Connection connection = null;
-                for (int i = 0; i < _builder.ReconnectRetryCount; i++)
+#pragma warning disable CA2000 // 丢失范围之前释放对象
+                if (!FailoverConnector.TryOpen(_failoverAddresses, _builder.ReconnectRetryCount,
+                        _builder.ReconnectIntervalMs, true, preferredAddress!, OpenWsConnection,
+                        out var connection, out var lease, out var lastException))
                 {
-                    try
+                    lock (_reconnectLock)
                     {
-                        // sleep
-                        System.Threading.Thread.Sleep(_builder.ReconnectIntervalMs);
-                        connection = new Connection(GetUrl(_builder), _builder.Username, _builder.Password,
-                            _builder.Database, _builder.BearerToken, _builder.ConnTimeout, _builder.ReadTimeout,
-                            _builder.WriteTimeout,
-                            _builder.EnableCompression, _builder.ConnectionTimezone);
-                        connection.Connect();
-                        break;
-                    }
-                    catch
-                    {
-                        if (connection != null)
+                        if (_connection != null && _connection.IsAvailable())
                         {
-                            connection.Close();
-                            connection = null;
+                            if (!force || (old != null && _connection != old))
+                            {
+                                return;
+                            }
+                        }
+
+                        ObjectDisposedException.ThrowIf(IsDisposed(), this);
+                    }
+
+                    var reason = lastException == null
+                        ? "websocket connection reconnect failed"
+                        : $"websocket connection reconnect failed: {lastException.Message}";
+                    throw new TDengineError((int)TDengineError.InternalErrorCode.WS_RECONNECT_FAILED, reason);
+                }
+#pragma warning restore CA2000 // 丢失范围之前释放对象
+
+                Connection oldConnection = null;
+                FailoverAddressLease oldLease = null;
+                var needDiscard = false;
+                var leaseAssigned = false;
+                try
+                {
+                    lock (_reconnectLock)
+                    {
+                        if (IsDisposed())
+                        {
+                            needDiscard = true;
+                        }
+                        else if (_connection != null && _connection.IsAvailable())
+                        {
+                            if (!force || (old != null && _connection != old))
+                            {
+                                needDiscard = true;
+                            }
+                        }
+
+                        if (!needDiscard)
+                        {
+                            oldConnection = _connection;
+                            oldLease = _addressLease;
+                            _connection = connection;
+                            _addressLease = lease;
+                            leaseAssigned = true;
                         }
                     }
                 }
-
-                if (connection == null)
+                finally
                 {
-                    throw new TDengineError((int)TDengineError.InternalErrorCode.WS_RECONNECT_FAILED,
-                        "websocket connection reconnect failed");
+                    if (needDiscard || !leaseAssigned)
+                    {
+                        connection?.Close();
+                        lease?.Dispose();
+                    }
                 }
 
-                if (_connection != null)
+                if (needDiscard)
                 {
-                    _connection.Close();
+                    return;
                 }
 
-                _connection = connection;
+                if (oldConnection != null)
+                {
+                    oldConnection.Close();
+                }
+
+                if (oldLease != null)
+                {
+                    oldLease.Dispose();
+                }
+
+                return;
             }
         }
 
 
-        /// <summary>
-        /// 执行查询
-        /// </summary>
-        /// <param name="query">查询语句</param>
-        /// <returns>数据行接口</returns>
+        /// <inheritdoc/>
         public IRows Query(string query)
         {
             return Query(query, ReqId.GetReqId());
         }
 
-        /// <summary>
-        /// 执行查询
-        /// </summary>
-        /// <param name="query">查询语句</param>
-        /// <param name="reqId">请求ID</param>
-        /// <returns>数据行接口</returns>
+        /// <inheritdoc/>
         public IRows Query(string query, long reqId)
         {
             try
@@ -170,19 +296,23 @@ namespace TDengine.Driver.Client.Websocket
             }
             catch (Exception e)
             {
-                if (_connection.IsAvailable(e))
+                var currentConnection = _connection;
+                if (currentConnection != null && currentConnection.IsAvailable(e))
                 {
                     throw;
                 }
 
+                ThrowIfDisposed();
                 Reconnect();
                 return DoQuery(query, reqId);
             }
         }
 
-        private WSRows DoQuery(string query, long reqId)
+        private IRows DoQuery(string query, long reqId)
         {
             var connection = _connection;
+            ObjectDisposedException.ThrowIf(connection == null, this);
+
             var resp = connection.BinaryQuery(query, (ulong)reqId);
             if (resp.IsUpdate)
             {
@@ -192,22 +322,13 @@ namespace TDengine.Driver.Client.Websocket
             return new WSRows(resp.ResultId, resp, connection, _tz);
         }
 
-        /// <summary>
-        /// 执行SQL语句
-        /// </summary>
-        /// <param name="query">SQL语句</param>
-        /// <returns>影响行数</returns>
+        /// <inheritdoc/>
         public long Exec(string query)
         {
             return Exec(query, ReqId.GetReqId());
         }
 
-        /// <summary>
-        /// 执行SQL语句
-        /// </summary>
-        /// <param name="query">SQL语句</param>
-        /// <param name="reqId">请求ID</param>
-        /// <returns>影响行数</returns>
+        /// <inheritdoc/>
         public long Exec(string query, long reqId)
         {
             try
@@ -216,11 +337,13 @@ namespace TDengine.Driver.Client.Websocket
             }
             catch (Exception e)
             {
-                if (_connection.IsAvailable(e))
+                var currentConnection = _connection;
+                if (currentConnection != null && currentConnection.IsAvailable(e))
                 {
                     throw;
                 }
 
+                ThrowIfDisposed();
                 Reconnect();
                 return DoExec(query, reqId);
             }
@@ -228,23 +351,19 @@ namespace TDengine.Driver.Client.Websocket
 
         private long DoExec(string query, long reqId)
         {
-            var resp = _connection.BinaryQuery(query, (ulong)reqId);
+            var connection = _connection;
+            ObjectDisposedException.ThrowIf(connection == null, this);
+
+            var resp = connection.BinaryQuery(query, (ulong)reqId);
             if (!resp.IsUpdate)
             {
-                _connection.FreeResult(resp.ResultId);
+                connection.FreeResult(resp.ResultId);
             }
 
             return resp.AffectedRows;
         }
 
-        /// <summary>
-        /// 无模式插入
-        /// </summary>
-        /// <param name="lines">数据行</param>
-        /// <param name="protocol">协议类型</param>
-        /// <param name="precision">精度</param>
-        /// <param name="ttl">TTL</param>
-        /// <param name="reqId">请求ID</param>
+        /// <inheritdoc/>
         public void SchemalessInsert(string[] lines, TDengineSchemalessProtocol protocol,
             TDengineSchemalessPrecision precision,
             int ttl, long reqId)
@@ -255,11 +374,13 @@ namespace TDengine.Driver.Client.Websocket
             }
             catch (Exception e)
             {
-                if (_connection.IsAvailable(e))
+                var currentConnection = _connection;
+                if (currentConnection != null && currentConnection.IsAvailable(e))
                 {
                     throw;
                 }
 
+                ThrowIfDisposed();
                 Reconnect();
                 DoSchemalessInsert(lines, protocol, precision, ttl, reqId);
             }
@@ -270,26 +391,23 @@ namespace TDengine.Driver.Client.Websocket
             int ttl, long reqId)
         {
             var line = string.Join("\n", lines);
-            _connection.SchemalessInsert(line, protocol, precision, ttl, reqId);
+            var connection = _connection;
+            ObjectDisposedException.ThrowIf(connection == null, this);
+
+            connection.SchemalessInsert(line, protocol, precision, ttl, reqId);
         }
 
-        /// <summary>
-        /// 检查连接是否可用
-        /// </summary>
-        /// <returns>是否可用</returns>
+        /// <inheritdoc/>
         public bool ConnectionAvailable()
         {
             var connection = _connection;
             return connection != null && connection.IsAvailable();
         }
 
-        /// <summary>
-        /// 尝试重连或获取连接
-        /// </summary>
-        /// <param name="old">旧连接</param>
-        /// <returns>当前连接</returns>
+        /// <inheritdoc/>
         public Connection TryReconnectOrGetConnection(Connection old)
         {
+            ThrowIfDisposed();
             var currentConnection = _connection;
             // first check if the current connection is available
             if (currentConnection != old && currentConnection != null && currentConnection.IsAvailable())

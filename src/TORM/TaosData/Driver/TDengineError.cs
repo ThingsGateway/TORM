@@ -63,7 +63,7 @@ namespace TDengine.Driver
             /// <summary>
             /// WebSocket连接失败
             /// </summary>
-            WS_CONNEC_FAILED = 0xf005,
+            WS_CONNECT_FAILED = 0xf005,
 
             /// <summary>
             /// WebSocket接收到关闭帧
