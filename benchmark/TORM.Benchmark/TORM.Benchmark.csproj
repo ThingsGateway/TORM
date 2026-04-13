@@ -5,7 +5,7 @@
 		<OutputType>Exe</OutputType>
 		<EnableAOT>false</EnableAOT>
 		<DisablePerfAnalyzer>true</DisablePerfAnalyzer>
-		
+
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -16,8 +16,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="..\..\src\TORM\TORM.csproj" />
-	  <ProjectReference Include="..\..\src\TORM.Sqlite\TORM.Sqlite.csproj" />
+		<ProjectReference Include="..\..\src\TORM\TORM.csproj" />
+		<ProjectReference Include="..\..\src\TORM.Sqlite\TORM.Sqlite.csproj" />
+		<ProjectReference Include="..\..\analyzer\TORM.Generators\TORM.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
 	</ItemGroup>
 
 
