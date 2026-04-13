@@ -8,20 +8,17 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-using System.Runtime.CompilerServices;
-
-#pragma warning disable CA2255
 namespace TORM;
 
 /// <summary>
 /// QuestDB 驱动模块初始化器，在程序集加载时自动注册 QuestDB 数据库提供程序
 /// </summary>
+[ModuleInit]
 internal static class QuestDbModuleInitializer
 {
     /// <summary>
     /// 模块初始化，自动注册 QuestDB 提供程序到 <see cref="DbProviderFactory"/>
     /// </summary>
-    [ModuleInitializer]
     internal static void Initialize()
     {
         DbProviderFactory.Register(DatabaseType.QuestDb, static () => new QuestDbProvider());

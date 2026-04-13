@@ -3,7 +3,9 @@
     <Project Path="benchmark/TORM.Benchmark/TORM.Benchmark.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/TORM.TaosData/TORM.TaosData.csproj" />
     <Project Path="src/TORM/TORM.csproj" />
+    <Project Path="src/TORM.Generators/TORM.Generators.csproj" />
     <Project Path="src/TORM.Sqlite/TORM.Sqlite.csproj" />
     <Project Path="src/TORM.MySql/TORM.MySql.csproj" />
     <Project Path="src/TORM.SqlServer/TORM.SqlServer.csproj" />

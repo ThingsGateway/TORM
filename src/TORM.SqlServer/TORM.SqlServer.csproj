@@ -30,6 +30,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\TORM\TORM.csproj" />
+		<ProjectReference Include="..\TORM.Generators\TORM.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 	</ItemGroup>
 
 </Project>

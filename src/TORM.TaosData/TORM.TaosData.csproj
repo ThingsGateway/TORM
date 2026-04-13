@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<Import Project="..\..\PackNuget.props" />
+
+	<PropertyGroup>
+		<TargetFrameworks>net8.0;$(OtherTargetFrameworks);</TargetFrameworks>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<Version>$(TORMVersion)</Version>
+
+		<PackageDescription>
+			TORM.QuestDb 是 TORM 高性能 ORM 框架的 QuestDB 驱动包，提供 QuestDB 时序数据库的支持，包含 CodeFirst 建表及高性能 ILP 批量写入等功能（通过内置 REST 客户端实现，无需额外驱动依赖）。
+		</PackageDescription>
+
+		<PackageTags>Diego;ORM;AOT;高性能ORM;QuestDb;QuestDB;时序数据库</PackageTags>
+
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<NoWarn>
+			$(NoWarn);
+			CA2100;
+
+		</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\TORM\TORM.csproj" />
+		<ProjectReference Include="..\TORM.Generators\TORM.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <Compile Update="TaosData\Core\TDengineCommand.cs">
+	    <SubType>Component</SubType>
+	  </Compile>
+	  <Compile Update="TaosData\Core\TDengineConnection.cs">
+	    <SubType>Component</SubType>
+	  </Compile>
+	</ItemGroup>
+
+</Project>
