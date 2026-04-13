@@ -16,11 +16,18 @@ using System.Text;
 
 namespace TORM.Generators;
 
+/// <summary>
+/// 模块初始化器生成器，扫描所有标记了 [ModuleInit] 特性的类，并生成一个统一的模块初始化器，在模块加载时自动调用这些类的 Initialize 方法
+/// </summary>
 [Generator]
 public sealed class ModuleInitializerGenerator : IIncrementalGenerator
 {
     private const string ModuleInitAttributeFullName = "TORM.ModuleInitAttribute";
 
+    /// <summary>
+    /// 初始化增量生成器，扫描所有标记了 [ModuleInit] 特性的类，并生成一个统一的模块初始化器，在模块加载时自动调用这些类的 Initialize 方法
+    /// </summary>
+    /// <param name="context"></param>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var moduleInitClasses = context.SyntaxProvider
