@@ -11,8 +11,9 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
-using TUtility.Json.Extension;
+using TORM;
 
 namespace QuestDbDriver;
 
@@ -212,7 +213,7 @@ public sealed class QuestDbClient : IDisposable
         var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
         var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-        var queryResponse = content.FromSystemTextJsonString<QueryResponse>();
+        var queryResponse = JsonSerializer.Deserialize(content, QuestDbJsonSerializerContext.Default.QueryResponse);
         if (queryResponse == null)
         {
             throw new QuestDbException("无法解析响应内容");
@@ -269,7 +270,7 @@ public sealed class QuestDbClient : IDisposable
         var response = await _httpClient.PostAsync(url, content, cancellationToken).ConfigureAwait(false);
         var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-        var impResponse = responseContent.FromSystemTextJsonString<ImpResponse>();
+        var impResponse = JsonSerializer.Deserialize(responseContent, QuestDbJsonSerializerContext.Default.ImpResponse);
         if (impResponse == null)
         {
             throw new QuestDbException("无法解析导入响应内容");

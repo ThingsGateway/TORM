@@ -11,20 +11,33 @@
 namespace TORM;
 
 /// <summary>
-/// 数据库提供程序工厂
+/// 数据库提供程序工厂，支持运行时注册数据库提供程序。
+/// 各数据库驱动包（如 TORM.Sqlite、TORM.MySql 等）在加载时自动注册对应的提供程序。
 /// </summary>
 public static class DbProviderFactory
 {
+    private static readonly Dictionary<DatabaseType, Func<IDbProvider>> _registry = new();
+
+    /// <summary>
+    /// 注册数据库提供程序工厂方法。由各数据库驱动包在模块初始化时调用。
+    /// </summary>
+    /// <param name="dbType">数据库类型</param>
+    /// <param name="factory">提供程序工厂方法</param>
+    public static void Register(DatabaseType dbType, Func<IDbProvider> factory)
+    {
+        _registry[dbType] = factory;
+    }
+
     /// <summary>
     /// 根据数据库类型创建对应的提供程序
     /// </summary>
-    public static IDbProvider Create(DatabaseType dbType) => dbType switch
+    /// <exception cref="InvalidOperationException">当对应数据库驱动包未被引用时抛出</exception>
+    public static IDbProvider Create(DatabaseType dbType)
     {
-        DatabaseType.MySql => new MySqlProvider(),
-        DatabaseType.SqlServer => new SqlServerProvider(),
-        DatabaseType.Sqlite => new SqliteProvider(),
-        DatabaseType.PostgreSql => new PostgreSqlProvider(),
-        DatabaseType.QuestDb => new QuestDbProvider(),
-        _ => throw new NotSupportedException($"不支持的数据库类型: {dbType}"),
-    };
+        if (_registry.TryGetValue(dbType, out var factory))
+            return factory();
+        throw new InvalidOperationException(
+            $"未找到数据库类型 '{dbType}' 的提供程序。" +
+            $"请确保已引用对应的驱动包，如 TORM.Sqlite、TORM.MySql、TORM.SqlServer、TORM.PostgreSql、TORM.QuestDb 等。");
+    }
 }

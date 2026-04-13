@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<Import Project="..\..\PackNuget.props" />
+
+	<PropertyGroup>
+		<TargetFrameworks>net8.0;$(OtherTargetFrameworks);</TargetFrameworks>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<Version>$(TORMVersion)</Version>
+
+		<PackageDescription>
+			TORM.PostgreSql 是 TORM 高性能 ORM 框架的 PostgreSQL 驱动包，提供 PostgreSQL 数据库的完整支持，包含查询、插入、更新、删除、CodeFirst 及批量操作等功能。
+		</PackageDescription>
+
+		<PackageTags>Diego;ORM;AOT;高性能ORM;PostgreSql;PostgreSQL;Npgsql</PackageTags>
+
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<NoWarn>
+			$(NoWarn);
+			CA2100;
+
+		</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Npgsql" Version="10.0.2" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\TORM\TORM.csproj" />
+	</ItemGroup>
+
+</Project>

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<Import Project="..\..\PackNuget.props" />
+
+	<PropertyGroup>
+		<TargetFrameworks>net8.0;$(OtherTargetFrameworks);</TargetFrameworks>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<Version>$(TORMVersion)</Version>
+
+		<PackageDescription>
+			TORM.Sqlite 是 TORM 高性能 ORM 框架的 SQLite 驱动包，提供 SQLite 数据库的完整支持，包含查询、插入、更新、删除、CodeFirst 及批量操作等功能。
+		</PackageDescription>
+
+		<PackageTags>Diego;ORM;AOT;高性能ORM;Sqlite;SQLite</PackageTags>
+
+	</PropertyGroup>
+
+	<PropertyGroup>
+		<NoWarn>
+			$(NoWarn);
+			CA2100;
+
+		</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!--在glibc较低的linux系统上可运行-->
+		<PackageReference Include="Microsoft.Data.Sqlite" Version="7.0.20" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\TORM\TORM.csproj" />
+	</ItemGroup>
+
+</Project>

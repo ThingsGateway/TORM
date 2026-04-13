@@ -17,6 +17,7 @@
 
 	<ItemGroup>
 	  <ProjectReference Include="..\..\src\TORM\TORM.csproj" />
+	  <ProjectReference Include="..\..\src\TORM.Sqlite\TORM.Sqlite.csproj" />
 	</ItemGroup>
 
 

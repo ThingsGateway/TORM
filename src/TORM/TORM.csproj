@@ -9,6 +9,7 @@
 
 		<PackageDescription>
 			TORM 是一个为 .NET 平台设计的轻量级、高性能 ORM（对象关系映射）框架。提供了简洁流畅的 API，支持多种数据库，并针对高性能场景进行了深度优化。
+			数据库驱动请按需引用对应的子包：TORM.Sqlite、TORM.MySql、TORM.SqlServer、TORM.PostgreSql、TORM.QuestDb。
 		</PackageDescription>
 
 	</PropertyGroup>
@@ -21,16 +22,6 @@
 			
 		</NoWarn>
 	</PropertyGroup>
-
-
-	<ItemGroup>
-		<!--在glibc较低的linux系统上可运行-->
-		<PackageReference Include="Microsoft.Data.Sqlite" Version="7.0.20" />
-		<PackageReference Include="MySqlConnector" Version="2.5.0" />
-		<PackageReference Include="Npgsql" Version="10.0.2" />
-		<PackageReference Include="Microsoft.Data.SqlClient" Version="7.0.0" />
-		<PackageReference Include="System.Formats.Asn1" Version="$(NET10Version)" />
-	</ItemGroup>
 
 
 	<ItemGroup>
