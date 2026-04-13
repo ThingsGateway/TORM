@@ -27,5 +27,26 @@
 	<ItemGroup>
 		<PackageReference Include="TUtility" Version="$(TUtilityVersion)" />
 	</ItemGroup>
-	
+
+	<!-- 编译时引用分析器（不加入运行时引用） -->
+	<ItemGroup>
+		<ProjectReference Include="..\..\analyzer\TORM.Generators\TORM.Generators.csproj"
+			ReferenceOutputAssembly="false"
+			OutputItemType="Analyzer"
+			SetTargetFramework="TargetFramework=netstandard2.0" />
+	</ItemGroup>
+
+	<!-- 将 Generators DLL 打包到 analyzers/dotnet/cs 路径 -->
+	<Target Name="PackAnalyzer" BeforeTargets="_GetPackageFiles">
+		<MSBuild Projects="..\..\analyzer\TORM.Generators\TORM.Generators.csproj"
+			Targets="GetTargetPath"
+			Properties="Configuration=$(Configuration);TargetFramework=netstandard2.0">
+			<Output TaskParameter="TargetOutputs" ItemName="_GeneratorDlls" />
+		</MSBuild>
+		<ItemGroup>
+			<None Include="@(_GeneratorDlls)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+		</ItemGroup>
+	</Target>
+
 </Project>
+
