@@ -157,7 +157,7 @@ dotnet add package TORM
 using TORM;
 
 // 创建 ORM 客户端
-var ormClient = new OrmClient(new OrmConnectionConfig
+using var ormClient = new OrmClient(new OrmConnectionConfig
 {
     DatabaseType = OrmDbType.MySql,
     ConnectionString = "Server=localhost;Database=test;Uid=root;Pwd=password;"

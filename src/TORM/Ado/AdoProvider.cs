@@ -172,8 +172,8 @@ public class AdoProvider : IAdo
             {
                 command.Parameters.AddRange(parameters);
             }
-            var behavior = _transaction != null ? System.Data.CommandBehavior.Default : System.Data.CommandBehavior.CloseConnection;
-            var result = await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false);
+
+            var result = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
 
             if (Aop.OnLogExecuted != null)
                 Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime());

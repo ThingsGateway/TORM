@@ -160,8 +160,7 @@ public class TaosDataAdo
             {
                 command.Parameters.AddRange(parameters);
             }
-            var behavior = System.Data.CommandBehavior.CloseConnection;
-            var result = await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false);
+            var result = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime());
             return result;
         }
