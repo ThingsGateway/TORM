@@ -24,10 +24,40 @@ internal static class TORMModuleInitializer
     /// </summary>
     internal static void Initialize()
     {
+        try
+        {
             RuntimeHelpers.RunModuleConstructor(Assembly.Load("TORM.Sqlite").GetModules()[0].ModuleHandle);
+        }
+        catch
+        {
+        }
+        try
+        {
             RuntimeHelpers.RunModuleConstructor(Assembly.Load("TORM.MySql").GetModules()[0].ModuleHandle);
+        }
+        catch
+        {
+        }
+        try
+        {
             RuntimeHelpers.RunModuleConstructor(Assembly.Load("TORM.SqlServer").GetModules()[0].ModuleHandle);
+        }
+        catch
+        {
+        }
+        try
+        {
             RuntimeHelpers.RunModuleConstructor(Assembly.Load("TORM.PostgreSql").GetModules()[0].ModuleHandle);
+        }
+        catch
+        {
+        }
+        try
+        {
             RuntimeHelpers.RunModuleConstructor(Assembly.Load("TORM.QuestDb").GetModules()[0].ModuleHandle);
+        }
+        catch
+        {
+        }
     }
 }
