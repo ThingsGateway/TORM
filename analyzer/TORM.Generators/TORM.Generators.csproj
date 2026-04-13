@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-	<Import Project="..\..\PackNuget.props" />
 	<PropertyGroup>
 		<TargetFrameworks>netstandard2.0</TargetFrameworks>
 		<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
@@ -8,8 +7,6 @@
 
 		<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
 		<IncludeBuildOutput>false</IncludeBuildOutput>
-		<!-- 避免 DLL 被打包到 lib/ -->
-		<IsPackable>false</IsPackable>
 	</PropertyGroup>
 
 	<ItemGroup>
