@@ -8,6 +8,7 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using System.Collections;
 using System.Data.Common;
 using System.Linq.Expressions;
 using System.Text;
@@ -150,9 +151,9 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <inheritdoc/>
     public IDeleteable<T> In(params object[] primaryKeyValues)
     {
-        if (primaryKeyValues != null && primaryKeyValues.Length == 1 && primaryKeyValues[0] is Array arr)
+        if (primaryKeyValues != null && primaryKeyValues.Length == 1 && primaryKeyValues[0] is IEnumerable enumerable and not string)
         {
-            _inPrimaryKeyValues = arr.Cast<object>().ToArray();
+            _inPrimaryKeyValues = enumerable.Cast<object>().ToArray();
         }
         else
         {
@@ -374,7 +375,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
                 var name = $"{_dbProvider.ParameterPrefix}pk_0";
                 sb.Append(" = ");
                 sb.Append(name);
-                parameters.Add(name, _inPrimaryKeyValues[0]);
+                parameters.Add(name, convertedValues[0]);
             }
             else
             {
@@ -387,7 +388,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
                     var name = $"{_dbProvider.ParameterPrefix}pk_{i}";
                     sb.Append(name);
 
-                    parameters.Add(name, _inPrimaryKeyValues[i]);
+                    parameters.Add(name, convertedValues[i]);
                 }
 
                 sb.Append(')');

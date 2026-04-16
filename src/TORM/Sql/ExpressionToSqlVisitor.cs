@@ -294,6 +294,13 @@ internal sealed class ExpressionToSqlVisitor
             return _dbProvider.QuoteName(col.ColumnName);
         }
 
+        if (expr is BinaryExpression { NodeType: ExpressionType.Coalesce } coalesce)
+        {
+            var leftSql = VisitArithmetic(coalesce.Left);
+            var rightSql = VisitArithmetic(coalesce.Right);
+            return $"COALESCE({leftSql}, {rightSql})";
+        }
+
         if (expr is BinaryExpression binary)
         {
             return VisitBinary(binary);
@@ -336,14 +343,14 @@ internal sealed class ExpressionToSqlVisitor
 
         // List<T>.Contains(column) => col IN (...)
         if (node.Method.Name == "Contains" && node.Object != null && !IsParameterMember(node.Object)
-            && node.Arguments.Count == 1 && IsParameterMember(node.Arguments[0]))
+            && node.Arguments.Count == 1 && ContainsParameterExpression(node.Arguments[0]))
         {
             return VisitListContains(node.Object, node.Arguments[0]);
         }
 
         // Enumerable.Contains(list, column) 静态扩展方法
         if (node.Method.Name == "Contains" && node.Object == null
-            && node.Arguments.Count == 2 && !IsParameterMember(node.Arguments[0]) && IsParameterMember(node.Arguments[1]))
+            && node.Arguments.Count == 2 && !ContainsParameterExpression(node.Arguments[0]) && ContainsParameterExpression(node.Arguments[1]))
         {
             return VisitListContains(node.Arguments[0], node.Arguments[1]);
         }
@@ -379,9 +386,26 @@ internal sealed class ExpressionToSqlVisitor
 
     private string VisitListContains(Expression listExpression, Expression columnExpression)
     {
-        var member = GetMemberExpression(columnExpression);
-        var col = FindColumn(member);
-        var colSql = _dbProvider.QuoteName(col.ColumnName);
+        string colSql;
+        Type columnType;
+
+        if (columnExpression is MemberExpression member)
+        {
+            var col = FindColumn(member);
+            colSql = _dbProvider.QuoteName(col.ColumnName);
+            columnType = col.PropertyType;
+        }
+        else if (columnExpression is BinaryExpression { NodeType: ExpressionType.Coalesce } coalesce)
+        {
+            colSql = VisitArithmetic(columnExpression);
+            columnType = coalesce.Type;
+        }
+        else
+        {
+            colSql = VisitArithmetic(columnExpression);
+            columnType = columnExpression.Type;
+        }
+
         var listValue = Evaluate(listExpression);
 
         if (listValue is not IEnumerable enumerable)
@@ -390,7 +414,7 @@ internal sealed class ExpressionToSqlVisitor
         var paramNames = new List<string>();
         foreach (var item in enumerable)
         {
-            paramNames.Add(AddParameter(item, col.PropertyType));
+            paramNames.Add(AddParameter(item, columnType));
         }
 
         if (paramNames.Count == 0)
@@ -464,6 +488,7 @@ internal sealed class ExpressionToSqlVisitor
         return expr switch
         {
             ConstantExpression c => c.Value,
+            ParameterExpression => throw new NotSupportedException("Lambda参数不能在表达式求值中使用，这通常表示表达式树结构不符合预期"),
             MemberExpression m => EvaluateMember(m),
             UnaryExpression { NodeType: ExpressionType.Convert } u => Evaluate(u.Operand),
             MethodCallExpression mc => EvaluateMethodCall(mc),
@@ -472,6 +497,7 @@ internal sealed class ExpressionToSqlVisitor
             ListInitExpression li => EvaluateListInit(li),
             MemberInitExpression mi => EvaluateMemberInit(mi),
             ConditionalExpression ce => Equals(Evaluate(ce.Test), true) ? Evaluate(ce.IfTrue) : Evaluate(ce.IfFalse),
+            BinaryExpression { NodeType: ExpressionType.Coalesce } b => Evaluate(b.Left) ?? Evaluate(b.Right),
             DefaultExpression de => de.Type.IsValueType ? Activator.CreateInstance(de.Type) : null,
             _ => throw new NotSupportedException($"不支持AOT兼容的表达式求值: {expr.NodeType} ({expr.GetType().Name})")
         };
@@ -495,12 +521,40 @@ internal sealed class ExpressionToSqlVisitor
         if (mc.Object != null && (mc.Object is MemberExpression || mc.Object is NewArrayExpression))
         {
             var obj = Evaluate(mc.Object);
-            var args = mc.Arguments.Select(Evaluate).ToArray();
+            var args = new object?[mc.Arguments.Count];
+            for (int i = 0; i < mc.Arguments.Count; i++)
+            {
+                var arg = mc.Arguments[i];
+                if (ContainsParameterExpression(arg))
+                {
+                    throw new NotSupportedException($"不支持在方法调用 '{mc.Method.Name}' 中使用Lambda参数作为参数");
+                }
+                args[i] = Evaluate(arg);
+            }
             return mc.Method.Invoke(obj, args);
         }
 
         // 其它方法直接禁止执行
         throw new NotSupportedException($"不支持的表达式方法调用: {mc.Method}");
+    }
+
+    private static bool ContainsParameterExpression(Expression expr)
+    {
+        return expr switch
+        {
+            ParameterExpression => true,
+            MemberExpression m => ContainsParameterExpression(m.Expression!),
+            UnaryExpression u => ContainsParameterExpression(u.Operand),
+            BinaryExpression b => ContainsParameterExpression(b.Left) || ContainsParameterExpression(b.Right),
+            MethodCallExpression mc => (mc.Object != null && ContainsParameterExpression(mc.Object)) ||
+                                       mc.Arguments.Any(ContainsParameterExpression),
+            NewExpression ne => ne.Arguments.Any(ContainsParameterExpression),
+            NewArrayExpression na => na.Expressions.Any(ContainsParameterExpression),
+            ListInitExpression li => li.Initializers.Any(init => init.Arguments.Any(ContainsParameterExpression)),
+            MemberInitExpression mi => mi.Bindings.Any(b => b is MemberAssignment ma && ContainsParameterExpression(ma.Expression)),
+            ConditionalExpression ce => ContainsParameterExpression(ce.Test) || ContainsParameterExpression(ce.IfTrue) || ContainsParameterExpression(ce.IfFalse),
+            _ => false
+        };
     }
 
     [UnconditionalSuppressMessage("AOT", "IL2072", Justification = "类型来自表达式树中已知的静态类型")]

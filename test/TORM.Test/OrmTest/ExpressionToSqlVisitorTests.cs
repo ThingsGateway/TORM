@@ -681,4 +681,80 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
     }
 
     #endregion
+
+    #region Coalesce Expression (?? operator)
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_Coalesce_WithContains_GeneratesCorrectSql(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var ids = new List<int> { 1, 2, 3 };
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => ids.Contains(x.NullableAge ?? 0))
+            .ToSql();
+
+        Assert.Contains("COALESCE", sql.ToUpper());
+        Assert.Contains("IN", sql);
+        Assert.Equal(4, parameters.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_Coalesce_WithArrayContains_GeneratesCorrectSql(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var ids = new[] { 1, 2, 3 };
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => ids.Contains(x.NullableAge ?? 0))
+            .ToSql();
+
+        Assert.Contains("COALESCE", sql.ToUpper());
+        Assert.Contains("IN", sql);
+        Assert.Equal(4, parameters.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_Coalesce_InComparison_GeneratesCorrectSql(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => (x.NullableAge ?? 0) > 10)
+            .ToSql();
+
+        Assert.Contains("COALESCE", sql.ToUpper());
+        Assert.Contains(">", sql);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_Coalesce_WithClosureVariable_GeneratesCorrectSql(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var defaultValue = 0;
+        var ids = new List<int> { 1, 2, 3 };
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => ids.Contains(x.NullableAge ?? defaultValue))
+            .ToSql();
+
+        Assert.Contains("COALESCE", sql.ToUpper());
+        Assert.Contains("IN", sql);
+        Assert.Equal(4, parameters.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_Coalesce_WithEquals_GeneratesCorrectSql(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => (x.NullableAge ?? 0) == 25)
+            .ToSql();
+
+        Assert.Contains("COALESCE", sql.ToUpper());
+        Assert.Contains("=", sql);
+    }
+
+    #endregion
 }
