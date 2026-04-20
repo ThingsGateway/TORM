@@ -8,10 +8,10 @@
 		<Version>$(TORMVersion)</Version>
 
 		<PackageDescription>
-			TORM.QuestDb 是 TORM 高性能 ORM 框架的 QuestDB 驱动包，提供 QuestDB 时序数据库的支持，包含 CodeFirst 建表及高性能 ILP 批量写入等功能（通过内置 REST 客户端实现，无需额外驱动依赖）。
+			TORM.TaosData 是 Taos 驱动包。
 		</PackageDescription>
 
-		<PackageTags>Diego;ORM;AOT;高性能ORM;QuestDb;QuestDB;时序数据库</PackageTags>
+		<PackageTags>Diego;ORM;AOT;高性能ORM;Taos;时序数据库</PackageTags>
 
 	</PropertyGroup>
 
