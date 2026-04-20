@@ -1,64 +1,19 @@
-//------------------------------------------------------------------------------
-//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
-//  此代码版权（除特别声明外的代码）归作者本人Diego所有
-//  源代码使用协议遵循本仓库的开源协议及附加协议
-//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
-//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
-//  使用文档：https://thingsgateway.cn/
-//  QQ群：605534569
-//------------------------------------------------------------------------------
-
 using System.Data;
 using System.Data.Common;
 
-#pragma warning disable CS8765 // 参数类型的为 Null 性与重写成员不匹配(可能是由于为 Null 性特性)。
-namespace TDengineAdo
+namespace TDengine.Data.Client
 {
     /// <summary>
-    /// TDengine数据库参数实现
+    /// 表示 TDengine 参数对象。
     /// </summary>
     public class TDengineParameter : DbParameter
     {
-        /// <summary>
-        /// 参数值
-        /// </summary>
-        public object _value { get; set; }
+        private string _parameterName = string.Empty;
+        private object _value;
+        private int? _size;
 
         /// <summary>
-        /// 参数名称
-        /// </summary>
-        public string parameterName;
-
-        /// <summary>
-        /// 参数大小
-        /// </summary>
-        private int? size;
-
-        /// <summary>
-        /// 数据库类型
-        /// </summary>
-        private System.Data.DbType dbType;
-
-        /// <summary>
-        /// 是否为微秒精度
-        /// </summary>
-        public bool IsMicrosecond { get; set; }
-
-        /// <summary>
-        /// 是否为纳秒精度
-        /// </summary>
-        public bool IsNanosecond { get; set; }
-
-        /// <summary>
-        /// 构造函数
-        /// </summary>
-        public TDengineParameter()
-        {
-
-        }
-
-        /// <summary>
-        /// 重置数据库类型
+        /// 重置参数的数据库类型。
         /// </summary>
         public override void ResetDbType()
         {
@@ -66,40 +21,110 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 构造函数
+        /// 初始化 <see cref="TDengineParameter"/> 类的新实例。
         /// </summary>
-        /// <param name="parameterName">参数名称</param>
-        /// <param name="value">参数值</param>
-        /// <param name="dbType">数据库类型</param>
-        /// <param name="size">参数大小</param>
-        public TDengineParameter(string parameterName, object value, System.Data.DbType dbType = System.Data.DbType.Object, int? size = null)
+        public TDengineParameter()
         {
-            this.parameterName = parameterName;
-            this._value = value;
-            this.size = size;
-            this.dbType = dbType;
+
         }
 
         /// <summary>
-        /// 数据库类型
+        /// 使用指定的名称和值初始化 <see cref="TDengineParameter"/> 类的新实例。
         /// </summary>
-        public override System.Data.DbType DbType
+        /// <param name="name">参数的名称。</param>
+        /// <param name="value">参数的值。</param>
+        /// <exception cref="ArgumentNullException">当参数名称为 null 或空时抛出。</exception>
+        public TDengineParameter(string name, object value)
         {
-            get { return this.dbType; }
-            set { this.dbType = value; }
+            if (string.IsNullOrEmpty(name))
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+
+            _parameterName = name;
+            _value = value;
         }
 
         /// <summary>
-        /// 获取或设置数据的最大大小（以字节为单位）
+        /// 获取或设置参数的数据库类型。
         /// </summary>
-        /// <returns>数据的最大大小（以字节为单位）</returns>
+        public override DbType DbType { get; set; } = DbType.Single;
+
+        /// <summary>
+        /// 获取或设置参数的方向。TDengine 仅支持输入参数。
+        /// </summary>
+        /// <exception cref="ArgumentException">当设置非输入参数方向时抛出。</exception>
+        public override ParameterDirection Direction
+        {
+            get => ParameterDirection.Input;
+            set
+            {
+                if (value != ParameterDirection.Input)
+                {
+                    throw new ArgumentException($"InvalidParameterDirection{value}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// 获取或设置一个值，指示参数是否可以为 null。
+        /// </summary>
+        public override bool IsNullable { get; set; }
+
+        /// <summary>
+        /// 获取或设置参数的名称。
+        /// </summary>
+        /// <exception cref="ArgumentNullException">当参数名称为 null 或空时抛出。</exception>
+        public override string ParameterName
+        {
+            get => _parameterName;
+            set
+            {
+                if (string.IsNullOrEmpty(value))
+                {
+                    throw new ArgumentNullException(nameof(Value));
+                }
+
+                _parameterName = value;
+            }
+        }
+
+        /// <summary>
+        /// 获取或设置源列的名称。
+        /// </summary>
+        public override string SourceColumn { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 获取或设置加载 <see cref="Value"/> 时使用的 <see cref="DataRowVersion"/>。
+        /// </summary>
+        public override DataRowVersion SourceVersion { get; set; }
+
+        /// <summary>
+        /// 获取或设置参数的值。
+        /// </summary>
+        public override object Value
+        {
+            get => _value;
+            set => _value = value;
+        }
+
+        /// <summary>
+        /// 获取或设置一个值，指示源列是否可为 null。
+        /// </summary>
+        public override bool SourceColumnNullMapping { get; set; }
+
+        /// <summary>
+        /// 获取或设置列中数据的最大大小（以字节为单位）。
+        /// </summary>
+        /// <returns>列中数据的最大大小（以字节为单位）。默认值从参数值推断。</returns>
+        /// <exception cref="ArgumentOutOfRangeException">当设置的大小小于 0 时抛出。</exception>
         public override int Size
         {
             get
             {
-                if (size != null)
+                if (_size != null)
                 {
-                    return size.Value;
+                    return _size.Value;
                 }
 
                 switch (_value)
@@ -119,69 +144,8 @@ namespace TDengineAdo
                     throw new ArgumentOutOfRangeException(nameof(value), value, message: "unavailable parameter size");
                 }
 
-                size = value;
+                _size = value;
             }
         }
-
-        /// <summary>
-        /// 参数名称
-        /// </summary>
-        public override string ParameterName
-        {
-            get => parameterName;
-            set
-            {
-                if (string.IsNullOrEmpty(value))
-                {
-                    throw new ArgumentNullException(nameof(Value));
-                }
-
-                parameterName = value;
-            }
-        }
-
-        /// <summary>
-        /// 参数值
-        /// </summary>
-        public override object Value
-        {
-            get { return this._value; }
-            set { this._value = value; }
-        }
-
-        /// <summary>
-        /// 源列名
-        /// </summary>
-        public override string SourceColumn { get; set; } = string.Empty;
-
-        /// <summary>
-        /// 是否可为空
-        /// </summary>
-        public override bool IsNullable { get; set; }
-
-        /// <summary>
-        /// 源版本
-        /// </summary>
-        public override DataRowVersion SourceVersion { get; set; }
-
-        /// <summary>
-        /// 参数方向
-        /// </summary>
-        public override ParameterDirection Direction
-        {
-            get => ParameterDirection.Input;
-            set
-            {
-                if (value != ParameterDirection.Input)
-                {
-                    throw new ArgumentException($"InvalidParameterDirection{value}");
-                }
-            }
-        }
-
-        /// <summary>
-        /// 源列空映射
-        /// </summary>
-        public override bool SourceColumnNullMapping { get; set; }
     }
 }

@@ -14,6 +14,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TORM;
+using TUtility.StringExtension;
 
 namespace QuestDbDriver;
 
@@ -103,33 +104,60 @@ public class ImpResponse
     /// <summary>
     /// 状态
     /// </summary>
-    [JsonPropertyName("status")]
-    public string? Status { get; set; }
-
-    /// <summary>
-    /// 影响行数
-    /// </summary>
-    [JsonPropertyName("rowsImported")]
-    public long RowsImported { get; set; }
+    public string status { get; set; }
 
     /// <summary>
     /// 表名
     /// </summary>
-    [JsonPropertyName("tableName")]
-    public string? TableName { get; set; }
+    public string location { get; set; }
 
     /// <summary>
-    /// 错误信息
+    /// 拒绝行数
     /// </summary>
-    [JsonPropertyName("error")]
-    public string? Error { get; set; }
+    public int rowsRejected { get; set; }
 
     /// <summary>
-    /// 是否成功
+    /// 导入行数
     /// </summary>
-    [JsonIgnore]
-    public bool IsSuccess => Status == "OK" && string.IsNullOrEmpty(Error);
+    public int rowsImported { get; set; }
+
+    /// <summary>
+    /// 是否包含表头
+    /// </summary>
+    public bool header { get; set; }
+
+    /// <summary>
+    /// 列信息
+    /// </summary>
+    public Column[] columns { get; set; }
 }
+
+/// <summary>
+/// 列信息
+/// </summary>
+public class Column
+{
+    /// <summary>
+    /// 列名
+    /// </summary>
+    public string name { get; set; }
+
+    /// <summary>
+    /// 列类型
+    /// </summary>
+    public string type { get; set; }
+
+    /// <summary>
+    /// 列大小
+    /// </summary>
+    public int size { get; set; }
+
+    /// <summary>
+    /// 错误数
+    /// </summary>
+    public int errors { get; set; }
+}
+
 
 /// <summary>
 /// CSV导入Schema项
@@ -221,7 +249,7 @@ public sealed class QuestDbClient : IDisposable
 
         if (queryResponse.HasError)
         {
-            throw new QuestDbException($"查询错误: {queryResponse.Error}");
+            throw new QuestDbException($"执行错误: {queryResponse.Error}");
         }
 
         return queryResponse;
@@ -240,59 +268,15 @@ public sealed class QuestDbClient : IDisposable
     }
 
     /// <summary>
-    /// 通过CSV流式导入数据
-    /// </summary>
-    /// <param name="csvContent">CSV内容</param>
-    /// <param name="tableName">目标表名</param>
-    /// <param name="timestampColumn">时间戳列名（可选）</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>导入响应</returns>
-    public async Task<ImpResponse> ImportCsvAsync(string csvContent, string tableName, string? timestampColumn = null, CancellationToken cancellationToken = default)
-    {
-        using var content = new MultipartFormDataContent();
-
-#pragma warning disable CA2000 // MultipartFormDataContent 会接管内容的释放
-        var dataContent = new StringContent(csvContent, Encoding.UTF8, "text/csv");
-        content.Add(dataContent, "data", $"{tableName}.csv");
-
-        if (!string.IsNullOrEmpty(tableName))
-        {
-            content.Add(new StringContent(tableName), "name");
-        }
-
-        if (!string.IsNullOrEmpty(timestampColumn))
-        {
-            content.Add(new StringContent(timestampColumn), "timestamp");
-        }
-#pragma warning restore CA2000
-
-        var url = $"{_builder.GetBaseUrl()}/imp";
-        var response = await _httpClient.PostAsync(url, content, cancellationToken).ConfigureAwait(false);
-        var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
-        var impResponse = JsonSerializer.Deserialize(responseContent, QuestDbJsonSerializerContext.Default.ImpResponse);
-        if (impResponse == null)
-        {
-            throw new QuestDbException("无法解析导入响应内容");
-        }
-
-        if (!impResponse.IsSuccess)
-        {
-            throw new QuestDbException($"CSV导入错误: {impResponse.Error}");
-        }
-
-        return impResponse;
-    }
-
-    /// <summary>
     /// 通过CSV流式导入数据（流方式）
     /// </summary>
     /// <param name="csvStream">CSV数据流</param>
     /// <param name="tableName">目标表名</param>
     /// <param name="schema">Schema JSON（可选）</param>
+    /// <param name="timestampColumn">时间戳列名（可选）</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>导入响应</returns>
-    public async Task<ImpResponse> ImportCsvStreamAsync(Stream csvStream, string tableName, string? schema = null, CancellationToken cancellationToken = default)
+    public async Task<ImpResponse> ImportCsvStreamAsync(Stream csvStream, string tableName, string? schema = null, string? timestampColumn = null, CancellationToken cancellationToken = default)
     {
         var boundary = "---------------" + DateTime.UtcNow.Ticks.ToString("x", CultureInfo.InvariantCulture);
 
@@ -307,95 +291,33 @@ public sealed class QuestDbClient : IDisposable
         {
             content.Add(new StringContent(schema), "schema");
         }
+        var query = System.Web.HttpUtility.ParseQueryString(string.Empty);
+        query["name"] = tableName;
 
-        content.Add(new StringContent("none"), "timestamp");
-#pragma warning restore CA2000
+        query["fmt"] = "json";
+        query["forceHeader"] = "true";
+
+        if (!string.IsNullOrEmpty(timestampColumn))
+            query["timestamp"] = timestampColumn;
 
         content.Headers.Remove("Content-Type");
         content.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
 
-        var url = $"{_builder.GetBaseUrl()}/imp?name={Uri.EscapeDataString(tableName)}";
+        var url = $"{_builder.GetBaseUrl()}/imp?{query}";
         var response = await _httpClient.PostAsync(url, content, cancellationToken).ConfigureAwait(false);
         var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
         if (!response.IsSuccessStatusCode)
         {
             throw new QuestDbException($"CSV导入失败，状态码: {response.StatusCode}，响应: {responseContent}");
         }
+        var impResponse = JsonSerializer.Deserialize(responseContent, QuestDbJsonSerializerContext.Default.ImpResponse);
 
-        var rowsImported = ParseRowsImported(responseContent);
-        var errors = ParseErrors(responseContent);
-        if (errors > 0)
+        if (!impResponse.status.EqualIgnoreCase("OK"))
         {
-            throw new QuestDbException($"CSV导入有{errors}个错误，响应: {responseContent}");
+            throw new QuestDbException($"CSV导入错误: {impResponse.status}");
         }
 
-        return new ImpResponse
-        {
-            Status = "OK",
-            TableName = tableName,
-            RowsImported = rowsImported
-        };
-    }
-
-    /// <summary>
-    /// 解析错误数量
-    /// </summary>
-    /// <param name="responseContent">响应内容</param>
-    /// <returns>错误数量</returns>
-    private static long ParseErrors(string responseContent)
-    {
-        if (string.IsNullOrWhiteSpace(responseContent))
-            return 0;
-
-        var lines = responseContent.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (var line in lines)
-        {
-            if (line.Contains("Errors", StringComparison.OrdinalIgnoreCase))
-            {
-                var parts = line.Split('|');
-                if (parts.Length >= 4)
-                {
-                    var value = parts[3].Trim();
-                    if (long.TryParse(value, out var errors))
-                    {
-                        return errors;
-                    }
-                }
-            }
-        }
-
-        return 0;
-    }
-
-    /// <summary>
-    /// 解析导入行数
-    /// </summary>
-    /// <param name="responseContent">响应内容</param>
-    /// <returns>导入行数</returns>
-    private static long ParseRowsImported(string responseContent)
-    {
-        if (string.IsNullOrWhiteSpace(responseContent))
-            return 0;
-
-        var lines = responseContent.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (var line in lines)
-        {
-            if (line.Contains("Rows imported", StringComparison.OrdinalIgnoreCase))
-            {
-                var parts = line.Split('|');
-                foreach (var part in parts)
-                {
-                    var trimmed = part.Trim();
-                    if (long.TryParse(trimmed, out var rows) && rows > 0)
-                    {
-                        return rows;
-                    }
-                }
-            }
-        }
-
-        return 0;
+        return impResponse;
     }
 
     /// <summary>

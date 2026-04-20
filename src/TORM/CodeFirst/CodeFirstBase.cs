@@ -29,6 +29,11 @@ public class CodeFirstBase : ICodeFirst
     protected IDbMaintenance DbMaintenance { get; }
 
     /// <summary>
+    /// 自定义表名覆盖（用于分表场景）
+    /// </summary>
+    protected string? _tableNameOverride;
+
+    /// <summary>
     /// 构造函数
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
@@ -39,6 +44,13 @@ public class CodeFirstBase : ICodeFirst
         Ado = ado;
         DbProvider = dbProvider;
         DbMaintenance = dbMaintenance;
+    }
+
+    /// <inheritdoc/>
+    public virtual ICodeFirst As(string tableName)
+    {
+        _tableNameOverride = tableName;
+        return this;
     }
 
     /// <inheritdoc/>
@@ -61,7 +73,8 @@ public class CodeFirstBase : ICodeFirst
     public virtual async Task InitTableAsync([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type, CancellationToken cancellationToken = default)
     {
         var entityInfo = EntityInfo.GetEntityInfo(type);
-        await InitTableAsync(entityInfo.TableName, entityInfo, cancellationToken).ConfigureAwait(false);
+        var tableName = _tableNameOverride ?? entityInfo.TableName;
+        await InitTableAsync(tableName, entityInfo, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

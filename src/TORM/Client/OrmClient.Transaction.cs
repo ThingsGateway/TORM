@@ -13,7 +13,7 @@ namespace TORM;
 /// <summary>
 /// OrmClient - 事务操作
 /// </summary>
-public sealed partial class OrmClient
+public partial class OrmClient
 {
     /// <summary>
     /// 使用事务执行操作，自动提交或回滚

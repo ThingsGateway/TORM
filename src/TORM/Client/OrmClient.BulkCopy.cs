@@ -13,7 +13,7 @@ namespace TORM;
 /// <summary>
 /// OrmClient - 大数据批量操作入口
 /// </summary>
-public sealed partial class OrmClient
+public partial class OrmClient
 {
     /// <summary>
     /// 大数据批量操作

@@ -22,6 +22,7 @@ namespace TORM;
 [JsonSerializable(typeof(ColumnInfo[]))]
 [JsonSerializable(typeof(ImpResponse))]
 [JsonSerializable(typeof(ImpResponse[]))]
+[JsonSerializable(typeof(List<ImpResponse>))]
 [JsonSerializable(typeof(SchemaItem))]
 [JsonSerializable(typeof(SchemaItem[]))]
 [JsonSerializable(typeof(List<SchemaItem>))]

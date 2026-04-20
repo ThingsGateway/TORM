@@ -95,11 +95,6 @@ public sealed class QuestDbTableAttribute : Attribute
     public bool SymbolIndex { get; set; } = true;
 
     /// <summary>
-    /// Symbol列的缓存容量，默认256
-    /// </summary>
-    public int SymbolCapacity { get; set; } = 256;
-
-    /// <summary>
     /// 是否使用O3（Out-of-Order）优化，默认true
     /// </summary>
     public bool O3 { get; set; } = true;
@@ -116,11 +111,6 @@ public sealed class QuestDbColumnAttribute : Attribute
     /// Symbol类型适合低基数字符串，查询性能更好
     /// </summary>
     public bool IsSymbol { get; set; }
-
-    /// <summary>
-    /// Symbol缓存容量，默认256
-    /// </summary>
-    public int SymbolCapacity { get; set; } = 256;
 
     /// <summary>
     /// 是否为Symbol创建索引，默认true

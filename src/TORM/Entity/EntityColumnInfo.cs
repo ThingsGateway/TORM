@@ -96,11 +96,6 @@ public sealed class EntityColumnInfo
     public bool QuestDbIsSymbol { get; init; }
 
     /// <summary>
-    /// Symbol缓存容量（仅QuestDB）
-    /// </summary>
-    public int QuestDbSymbolCapacity { get; init; } = 256;
-
-    /// <summary>
     /// Symbol是否创建索引（仅QuestDB）
     /// </summary>
     public bool QuestDbSymbolIndex { get; init; } = true;

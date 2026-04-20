@@ -73,17 +73,17 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     }
 
     /// <inheritdoc/>
-    public virtual async Task<int> DropSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, CancellationToken cancellationToken = default) where T : class
+    public virtual async Task<int> DropSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string asName, SplitTableType? splitTableType = null, CancellationToken cancellationToken = default) where T : class
     {
-        var entityInfo = EntityInfo.GetEntityInfo<T>();
-
-        if (entityInfo.SplitType == SplitTableType.None)
+        var entityInfo = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
+        var splitType = splitTableType ?? entityInfo.SplitType;
+        if (splitType == SplitTableType.None)
         {
             await DropTableAsync(entityInfo.TableName, cancellationToken).ConfigureAwait(false);
             return 1;
         }
 
-        var splitService = Ado.ConnectionConfig.SplitTableService ?? new DefaultSplitTableService(entityInfo.SplitType);
+        var splitService = Ado.ConnectionConfig.SplitTableService ?? new DefaultSplitTableService(splitType);
         var tableNames = SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, splitService);
         int droppedCount = 0;
 

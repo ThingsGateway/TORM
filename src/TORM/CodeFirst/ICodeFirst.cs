@@ -16,6 +16,13 @@ namespace TORM;
 public interface ICodeFirst
 {
     /// <summary>
+    /// 指定自定义表名（用于分表场景或动态表名）
+    /// </summary>
+    /// <param name="tableName">自定义表名</param>
+    /// <returns>返回新的ICodeFirst实例</returns>
+    ICodeFirst As(string tableName);
+
+    /// <summary>
     /// 初始化数据库（不存在则创建）
     /// </summary>
     Task InitDatabaseAsync(CancellationToken cancellationToken = default);

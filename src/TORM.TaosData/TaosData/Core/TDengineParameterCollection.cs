@@ -1,30 +1,20 @@
-//------------------------------------------------------------------------------
-//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
-//  此代码版权（除特别声明外的代码）归作者本人Diego所有
-//  源代码使用协议遵循本仓库的开源协议及附加协议
-//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
-//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
-//  使用文档：https://thingsgateway.cn/
-//  QQ群：605534569
-//------------------------------------------------------------------------------
-
 using System.Collections;
 using System.Data.Common;
 
-namespace TDengineAdo
+namespace TDengine.Data.Client
 {
     /// <summary>
-    /// TDengine参数集合
+    /// 表示 TDengine 参数集合。
     /// </summary>
     public class TDengineParameterCollection : DbParameterCollection
     {
         private readonly List<TDengineParameter> _parameters = new List<TDengineParameter>();
 
         /// <summary>
-        /// 添加参数
+        /// 将指定的参数对象添加到集合中。
         /// </summary>
-        /// <param name="value">参数值</param>
-        /// <returns>参数索引</returns>
+        /// <param name="value">要添加的参数对象。</param>
+        /// <returns>参数在集合中的索引。</returns>
         public override int Add(object value)
         {
             _parameters.Add((TDengineParameter)value);
@@ -32,7 +22,7 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 清空参数
+        /// 从集合中移除所有参数。
         /// </summary>
         public override void Clear()
         {
@@ -40,112 +30,112 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 是否包含指定参数
+        /// 确定集合中是否包含指定的参数对象。
         /// </summary>
-        /// <param name="value">参数值</param>
-        /// <returns>是否包含</returns>
+        /// <param name="value">要查找的参数对象。</param>
+        /// <returns>如果集合中包含该参数，则为 true；否则为 false。</returns>
         public override bool Contains(object value)
         {
             return _parameters.Contains((TDengineParameter)value);
         }
 
         /// <summary>
-        /// 获取参数索引
+        /// 返回指定参数对象在集合中的索引。
         /// </summary>
-        /// <param name="value">参数值</param>
-        /// <returns>索引</returns>
+        /// <param name="value">要查找的参数对象。</param>
+        /// <returns>参数在集合中的索引；如果未找到，则为 -1。</returns>
         public override int IndexOf(object value)
         {
             return _parameters.IndexOf((TDengineParameter)value);
         }
 
         /// <summary>
-        /// 插入参数
+        /// 将参数对象插入到集合中的指定位置。
         /// </summary>
-        /// <param name="index">索引位置</param>
-        /// <param name="value">参数值</param>
+        /// <param name="index">插入位置的索引。</param>
+        /// <param name="value">要插入的参数对象。</param>
         public override void Insert(int index, object value)
         {
             _parameters.Insert(index, (TDengineParameter)value);
         }
 
         /// <summary>
-        /// 移除参数
+        /// 从集合中移除指定的参数对象。
         /// </summary>
-        /// <param name="value">参数值</param>
+        /// <param name="value">要移除的参数对象。</param>
         public override void Remove(object value)
         {
             _parameters.Remove((TDengineParameter)value);
         }
 
         /// <summary>
-        /// 按索引移除参数
+        /// 从集合中移除指定索引位置的参数。
         /// </summary>
-        /// <param name="index">索引</param>
+        /// <param name="index">要移除的参数的索引。</param>
         public override void RemoveAt(int index)
         {
             _parameters.RemoveAt(index);
         }
 
         /// <summary>
-        /// 按名称移除参数
+        /// 从集合中移除指定名称的参数。
         /// </summary>
-        /// <param name="parameterName">参数名称</param>
+        /// <param name="parameterName">要移除的参数的名称。</param>
         public override void RemoveAt(string parameterName)
         {
             RemoveAt(GetIndex(parameterName));
         }
 
         /// <summary>
-        /// 设置参数
+        /// 设置指定索引位置的参数值。
         /// </summary>
-        /// <param name="index">索引</param>
-        /// <param name="value">参数值</param>
+        /// <param name="index">参数的索引。</param>
+        /// <param name="value">要设置的参数值。</param>
         protected override void SetParameter(int index, DbParameter value)
         {
             this[index] = (TDengineParameter)value;
         }
 
         /// <summary>
-        /// 设置参数
+        /// 设置指定名称的参数值。
         /// </summary>
-        /// <param name="parameterName">参数名称</param>
-        /// <param name="value">参数值</param>
+        /// <param name="parameterName">参数的名称。</param>
+        /// <param name="value">要设置的参数值。</param>
         protected override void SetParameter(string parameterName, DbParameter value)
         {
             SetParameter(GetIndex(parameterName), value);
         }
 
         /// <summary>
-        /// 参数数量
+        /// 获取集合中参数的数量。
         /// </summary>
         public override int Count => _parameters.Count;
 
         /// <summary>
-        /// 是否固定大小
+        /// 获取一个值，指示集合是否具有固定大小。
         /// </summary>
         public override bool IsFixedSize { get; }
 
         /// <summary>
-        /// 是否只读
+        /// 获取一个值，指示集合是否为只读。
         /// </summary>
         public override bool IsReadOnly { get; }
 
         /// <summary>
-        /// 是否同步
+        /// 获取一个值，指示对集合的访问是否同步。
         /// </summary>
         public override bool IsSynchronized { get; }
 
         /// <summary>
-        /// 同步根
+        /// 获取可用于同步对集合访问的对象。
         /// </summary>
         public override object SyncRoot => ((ICollection)_parameters).SyncRoot;
 
         /// <summary>
-        /// 按名称获取参数索引
+        /// 返回指定名称的参数在集合中的索引。
         /// </summary>
-        /// <param name="parameterName">参数名称</param>
-        /// <returns>索引</returns>
+        /// <param name="parameterName">要查找的参数名称。</param>
+        /// <returns>参数在集合中的索引；如果未找到，则为 -1。</returns>
         public override int IndexOf(string parameterName)
         {
             for (var index = 0; index < _parameters.Count; index++)
@@ -160,49 +150,49 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 是否包含指定名称的参数
+        /// 确定集合中是否包含指定名称的参数。
         /// </summary>
-        /// <param name="value">参数名称</param>
-        /// <returns>是否包含</returns>
+        /// <param name="value">要查找的参数名称。</param>
+        /// <returns>如果集合中包含该参数，则为 true；否则为 false。</returns>
         public override bool Contains(string value)
         {
             return IndexOf(value) != -1;
         }
 
         /// <summary>
-        /// 复制到数组
+        /// 将集合中的元素复制到数组中，从指定的数组索引开始。
         /// </summary>
-        /// <param name="array">目标数组</param>
-        /// <param name="index">起始索引</param>
+        /// <param name="array">要复制到的目标数组。</param>
+        /// <param name="index">数组中开始复制的索引。</param>
         public override void CopyTo(Array array, int index)
         {
             _parameters.CopyTo((TDengineParameter[])array, index);
         }
 
         /// <summary>
-        /// 获取枚举器
+        /// 返回循环访问集合的枚举器。
         /// </summary>
-        /// <returns>枚举器</returns>
+        /// <returns>可用于循环访问集合的枚举器。</returns>
         public override IEnumerator GetEnumerator()
         {
             return _parameters.GetEnumerator();
         }
 
         /// <summary>
-        /// 按索引获取参数
+        /// 返回指定索引位置的参数。
         /// </summary>
-        /// <param name="index">索引</param>
-        /// <returns>参数</returns>
+        /// <param name="index">参数的索引。</param>
+        /// <returns>指定索引位置的 <see cref="DbParameter"/>。</returns>
         protected override DbParameter GetParameter(int index)
         {
             return this[index];
         }
 
         /// <summary>
-        /// 按名称获取参数
+        /// 返回指定名称的参数。
         /// </summary>
-        /// <param name="parameterName">参数名称</param>
-        /// <returns>参数</returns>
+        /// <param name="parameterName">参数的名称。</param>
+        /// <returns>指定名称的 <see cref="DbParameter"/>。</returns>
         protected override DbParameter GetParameter(string parameterName)
         {
             var index = GetIndex(parameterName);
@@ -210,9 +200,9 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 添加参数数组
+        /// 将参数数组添加到集合末尾。
         /// </summary>
-        /// <param name="values">参数数组</param>
+        /// <param name="values">要添加的参数数组。</param>
         public override void AddRange(Array values)
         {
             List<TDengineParameter> result = new List<TDengineParameter>();
@@ -228,21 +218,16 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 索引器
+        /// 获取或设置指定索引位置的参数。
         /// </summary>
-        /// <param name="index">索引</param>
-        /// <returns>参数</returns>
+        /// <param name="index">参数的索引。</param>
+        /// <returns>指定索引位置的 <see cref="TDengineParameter"/>。</returns>
         public new virtual TDengineParameter this[int index]
         {
             get => _parameters[index];
             set => _parameters[index] = value;
         }
 
-        /// <summary>
-        /// 获取参数索引
-        /// </summary>
-        /// <param name="parameterName">参数名称</param>
-        /// <returns>索引</returns>
         private int GetIndex(string parameterName)
         {
             var index = IndexOf(parameterName);
@@ -257,10 +242,10 @@ namespace TDengineAdo
         private int _param_index = 0;
 
         /// <summary>
-        /// 添加带值的参数
+        /// 添加一个具有指定值的参数。
         /// </summary>
-        /// <param name="value">参数值</param>
-        /// <returns>参数</returns>
+        /// <param name="value">参数的值。</param>
+        /// <returns>新添加的 <see cref="TDengineParameter"/>。</returns>
         public virtual TDengineParameter AddWithValue(object value)
         {
             _param_index++;
@@ -270,10 +255,10 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 添加带标签的参数
+        /// 添加一个具有指定值的标签参数。
         /// </summary>
-        /// <param name="value">参数值</param>
-        /// <returns>参数</returns>
+        /// <param name="value">标签参数的值。</param>
+        /// <returns>新添加的 <see cref="TDengineParameter"/>。</returns>
         public virtual TDengineParameter AddWithTag(object value)
         {
             _param_index++;
@@ -283,10 +268,10 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 添加带表名的参数
+        /// 添加一个具有指定值的表名参数。
         /// </summary>
-        /// <param name="value">参数值</param>
-        /// <returns>参数</returns>
+        /// <param name="value">表名参数的值。</param>
+        /// <returns>新添加的 <see cref="TDengineParameter"/>。</returns>
         public virtual TDengineParameter AddWithTableName(object value)
         {
             _param_index++;
@@ -296,11 +281,11 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 添加带名称和值的参数
+        /// 添加一个具有指定名称和值的参数。
         /// </summary>
-        /// <param name="parameterName">参数名称</param>
-        /// <param name="value">参数值</param>
-        /// <returns>参数</returns>
+        /// <param name="parameterName">参数的名称。</param>
+        /// <param name="value">参数的值。</param>
+        /// <returns>新添加的 <see cref="TDengineParameter"/>。</returns>
         public virtual TDengineParameter AddWithValue(string parameterName, object value)
         {
             var parameter = new TDengineParameter(parameterName, value);

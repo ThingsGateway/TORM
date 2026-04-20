@@ -71,7 +71,7 @@ public interface IDbMaintenance
     /// <summary>
     /// 删除分表实体在指定时间范围内的所有分表
     /// </summary>
-    Task<int> DropSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, CancellationToken cancellationToken = default) where T : class;
+    Task<int> DropSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string asName, SplitTableType? splitTableType = null, CancellationToken cancellationToken = default) where T : class;
 
     /// <summary>
     /// 创建索引

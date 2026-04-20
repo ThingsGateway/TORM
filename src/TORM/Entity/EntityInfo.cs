@@ -106,11 +106,6 @@ public sealed class EntityInfo
     public bool QuestDbSymbolIndex { get; init; } = true;
 
     /// <summary>
-    /// QuestDB Symbol缓存容量
-    /// </summary>
-    public int QuestDbSymbolCapacity { get; init; } = 256;
-
-    /// <summary>
     /// QuestDB是否启用O3优化
     /// </summary>
     public bool QuestDbO3 { get; init; } = true;
@@ -144,7 +139,6 @@ public sealed class EntityInfo
             QuestDbTtl = QuestDbTtl,
             QuestDbEnableWal = QuestDbEnableWal,
             QuestDbSymbolIndex = QuestDbSymbolIndex,
-            QuestDbSymbolCapacity = QuestDbSymbolCapacity,
             QuestDbO3 = QuestDbO3,
         };
     }
@@ -240,7 +234,6 @@ public sealed class EntityInfo
                 IsOnlyIgnoreInsert = colAttr?.IsOnlyIgnoreInsert ?? false,
                 Ignore = colAttr?.Ignore ?? false,
                 QuestDbIsSymbol = questDbColAttr?.IsSymbol ?? false,
-                QuestDbSymbolCapacity = questDbColAttr?.SymbolCapacity ?? 256,
                 QuestDbSymbolIndex = questDbColAttr?.SymbolIndex ?? true,
                 QuestDbIsTimestamp = questDbColAttr?.IsTimestamp ?? false,
                 QuestDbCache = questDbColAttr?.Cache ?? true,
@@ -270,7 +263,6 @@ public sealed class EntityInfo
             QuestDbTtl = questDbTableAttr?.Ttl,
             QuestDbEnableWal = questDbTableAttr?.EnableWal ?? false,
             QuestDbSymbolIndex = questDbTableAttr?.SymbolIndex ?? true,
-            QuestDbSymbolCapacity = questDbTableAttr?.SymbolCapacity ?? 256,
             QuestDbO3 = questDbTableAttr?.O3 ?? true,
         };
     }

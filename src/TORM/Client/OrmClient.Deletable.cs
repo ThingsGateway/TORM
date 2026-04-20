@@ -13,7 +13,7 @@ namespace TORM;
 /// <summary>
 /// OrmClient - 删除操作入口
 /// </summary>
-public sealed partial class OrmClient
+public partial class OrmClient
 {
     /// <summary>
     /// 删除单个实体

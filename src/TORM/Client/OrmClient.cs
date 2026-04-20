@@ -13,7 +13,7 @@ namespace TORM;
 /// <summary>
 /// ORM客户端，提供数据库操作的统一入口
 /// </summary>
-public sealed partial class OrmClient : IAsyncDisposable, IDisposable
+public partial class OrmClient : IAsyncDisposable, IDisposable
 {
     private ICodeFirst? _codeFirst;
     private IDbMaintenance? _dbMaintenance;
@@ -46,7 +46,7 @@ public sealed partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// ADO操作
     /// </summary>
-    public IAdo Ado { get; }
+    public virtual IAdo Ado { get; }
 
     /// <summary>
     /// AOP拦截器
@@ -56,7 +56,7 @@ public sealed partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// CodeFirst，null表示当前数据库不支持
     /// </summary>
-    public ICodeFirst? CodeFirst => _codeFirst ??= (DbMaintenance != null ? DbProvider.CreateCodeFirst(Ado, DbMaintenance) : null);
+    public ICodeFirst? CodeFirst => _codeFirst ??= DbProvider.CreateCodeFirst(Ado, DbMaintenance!);
 
     /// <summary>
     /// 数据库维护，null表示当前数据库不支持
@@ -78,6 +78,13 @@ public sealed partial class OrmClient : IAsyncDisposable, IDisposable
     /// </summary>
     public IRowCountSplitTableService? RowCountSplitTableService { get; set; }
 
+    /// <summary>
+    /// 保护构造函数，禁止外部直接实例化，必须通过提供连接配置的构造函数创建实例
+    /// </summary>
+    protected OrmClient()
+    {
+
+    }
     /// <summary>
     /// 单库构造函数
     /// </summary>

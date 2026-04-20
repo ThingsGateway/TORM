@@ -15,19 +15,8 @@ using System.Data;
 namespace TORM;
 
 
-//------------------------------------------------------------------------------
-//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
-//  此代码版权（除特别声明外的代码）归作者本人Diego所有
-//  源代码使用协议遵循本仓库的开源协议及附加协议
-//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
-//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
-//  使用文档：https://thingsgateway.cn/
-//  QQ群：605534569
-//------------------------------------------------------------------------------
-
 using System.Data.Common;
-
-using TDengineAdo;
+using TDengine.Data.Client;
 
 /// <summary>
 /// TDengine数据库提供程序
@@ -75,7 +64,7 @@ public sealed class TDengineProvider
 /// <summary>
 /// TDengine ADO实现
 /// </summary>
-public class TaosDataAdo
+public class TaosDataAdo : IDisposable, IAsyncDisposable, IAdo
 {
     /// <summary>
     /// 数据库提供程序
@@ -85,10 +74,11 @@ public class TaosDataAdo
     /// <summary>
     /// 构造函数
     /// </summary>
-    /// <param name="config">连接配置</param>
-    public TaosDataAdo(ConnectionConfig config)
+    /// <param name="connectString">连接字符串</param>
+    public TaosDataAdo(string connectString)
     {
-        ConnectionConfig = config;
+        ConnectionString = connectString;
+        DbConnectionConfig = new() { ConnectionString = ConnectionString };
         DbProvider = new TDengineProvider();
     }
 
@@ -96,14 +86,21 @@ public class TaosDataAdo
     public AopProvider Aop { get; } = new();
 
     /// <inheritdoc/>
-    public ConnectionConfig ConnectionConfig { get; }
+    private string ConnectionString { get; }
 
     private DbConnection DbConnection { get; set; }
+    private ConnectionConfig DbConnectionConfig { get; set; }
+    /// <inheritdoc/>
+    public ConnectionConfig ConnectionConfig => DbConnectionConfig;
+
+    /// <inheritdoc/>
+    public DbTransaction? Transaction => null;
+
     /// <inheritdoc/>
     public virtual DbConnection CreateConnection()
     {
         if (DbConnection != null) return DbConnection;
-        DbConnection = DbProvider.CreateConnection(ConnectionConfig.ConnectionString);
+        DbConnection = DbProvider.CreateConnection(ConnectionString);
         return DbConnection;
     }
 
@@ -129,7 +126,6 @@ public class TaosDataAdo
             var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
             using var command = connection.CreateCommand();
             command.CommandText = sql;
-            command.CommandTimeout = ConnectionConfig.CommandTimeout;
             if (parameters != null)
             {
                 command.Parameters.AddRange(parameters);
@@ -144,7 +140,28 @@ public class TaosDataAdo
             throw;
         }
     }
-
+    /// <inheritdoc/>
+    public async Task<int> ExecuteNonQueryAsync(DbCommand? command, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
+    {
+        Aop.OnLogExecuting?.Invoke(command.CommandText, parameters);
+        var sw = ValueStopwatch.StartNew();
+        try
+        {
+            var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+            if (parameters != null)
+            {
+                command.Parameters.AddRange(parameters);
+            }
+            var result = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            Aop.OnLogExecuted?.Invoke(command.CommandText, parameters, sw.GetElapsedTime());
+            return result;
+        }
+        catch (Exception ex)
+        {
+            Aop.OnError?.Invoke(command.CommandText, parameters, ex);
+            throw;
+        }
+    }
     /// <inheritdoc/>
     public virtual async Task<DbDataReader> ExecuteReaderAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
@@ -155,7 +172,6 @@ public class TaosDataAdo
             var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
             var command = connection.CreateCommand();
             command.CommandText = sql;
-            command.CommandTimeout = ConnectionConfig.CommandTimeout;
             if (parameters != null)
             {
                 command.Parameters.AddRange(parameters);
@@ -181,7 +197,6 @@ public class TaosDataAdo
             var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
             using var command = connection.CreateCommand();
             command.CommandText = sql;
-            command.CommandTimeout = ConnectionConfig.CommandTimeout;
             if (parameters != null)
             {
                 command.Parameters.AddRange(parameters);
@@ -222,4 +237,23 @@ public class TaosDataAdo
 
         DbConnection?.Dispose();
     }
+    /// <inheritdoc/>
+    public Task BeginTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task CommitTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task RollbackTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
+
 }

@@ -1,61 +1,144 @@
-//------------------------------------------------------------------------------
-//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
-//  此代码版权（除特别声明外的代码）归作者本人Diego所有
-//  源代码使用协议遵循本仓库的开源协议及附加协议
-//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
-//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
-//  使用文档：https://thingsgateway.cn/
-//  QQ群：605534569
-//------------------------------------------------------------------------------
-
-using System.Data;
+﻿using System.Data;
 using System.Data.Common;
-using System.Text.RegularExpressions;
+using TDengine.Driver;
 
-namespace TDengineAdo
+namespace TDengine.Data.Client
 {
     /// <summary>
-    /// TDengine数据库命令实现
+    /// 表示 TDengine 数据库的 SQL 命令对象。
     /// </summary>
     public class TDengineCommand : DbCommand
     {
+        private readonly Lazy<TDengineParameterCollection> _parameters =
+            new Lazy<TDengineParameterCollection>(() => new TDengineParameterCollection());
+
         private TDengineConnection _connection;
+        private string _commandText;
 
         /// <summary>
-        /// 构造函数
+        /// 初始化 <see cref="TDengineCommand"/> 类的新实例。
         /// </summary>
-        /// <param name="connection">数据库连接</param>
+        public TDengineCommand()
+        {
+        }
+
+        /// <summary>
+        /// 使用指定的连接初始化 <see cref="TDengineCommand"/> 类的新实例。
+        /// </summary>
+        /// <param name="connection">要使用的 TDengine 连接。</param>
         public TDengineCommand(TDengineConnection connection)
         {
-            this.Connection = connection;
+            _connection = connection;
         }
 
         /// <summary>
-        /// 构造函数
+        /// 尝试取消 <see cref="TDengineCommand"/> 的执行。
         /// </summary>
-        /// <param name="commandText">命令文本</param>
-        /// <param name="connection">数据库连接</param>
-        public TDengineCommand(string commandText, TDengineConnection connection)
+        /// <exception cref="NotSupportedException">TDengine 不支持取消命令执行。</exception>
+        public override void Cancel()
         {
-            this.CommandText = commandText;
-            this.Connection = connection;
+            throw new NotSupportedException();
         }
 
         /// <summary>
-        /// 命令文本
+        /// 释放 <see cref="TDengineCommand"/> 使用的资源。
         /// </summary>
-#pragma warning disable CS8765 // 参数类型的为 Null 性与重写成员不匹配(可能是由于为 Null 性特性)。
-        public override string CommandText { get; set; }
-#pragma warning restore CS8765 // 参数类型的为 Null 性与重写成员不匹配(可能是由于为 Null 性特性)。
+        /// <param name="disposing">如果为 true，则释放托管和非托管资源；否则只释放非托管资源。</param>
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+        }
 
         /// <summary>
-        /// 命令超时时间
+        /// 对连接执行 SQL 语句并返回受影响的行数。
+        /// </summary>
+        /// <returns>受影响的行数。</returns>
+        /// <exception cref="InvalidOperationException">连接未打开或命令文本未设置。</exception>
+        public override int ExecuteNonQuery()
+        {
+            if (_connection?.State != ConnectionState.Open)
+            {
+                throw new InvalidOperationException($"CallRequiresOpenConnection{nameof(ExecuteNonQuery)}");
+            }
+
+            if (_commandText == null)
+            {
+                throw new InvalidOperationException($"CallRequiresSetCommandText{nameof(ExecuteNonQuery)}");
+            }
+
+            int result;
+            using (var rows = Query())
+            {
+                result = rows.AffectRows;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 执行查询，并返回结果集中第一行的第一列。
+        /// </summary>
+        /// <returns>结果集中第一行的第一列；如果结果集为空，则为 null。</returns>
+        /// <exception cref="InvalidOperationException">连接未打开或命令文本未设置。</exception>
+        public override object ExecuteScalar()
+        {
+            if (_connection?.State != ConnectionState.Open)
+            {
+                throw new InvalidOperationException($"CallRequiresOpenConnection{nameof(ExecuteScalar)}");
+            }
+
+            if (_commandText == null)
+            {
+                throw new InvalidOperationException($"CallRequiresSetCommandText{nameof(ExecuteScalar)}");
+            }
+
+            object result;
+            using (var rows = Query())
+            {
+                result = rows.Read() ? rows.GetValue(0) : null;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 在数据源上创建命令的准备版本。
+        /// </summary>
+        /// <exception cref="InvalidOperationException">连接未打开或命令文本未设置。</exception>
+        public override void Prepare()
+        {
+            if (_connection?.State != ConnectionState.Open)
+            {
+                throw new InvalidOperationException($"CallRequiresOpenConnection{nameof(Prepare)}");
+            }
+
+            if (string.IsNullOrEmpty(_commandText))
+            {
+                throw new InvalidOperationException($"CallRequiresSetCommandText{nameof(Prepare)}");
+            }
+        }
+
+        /// <summary>
+        /// 获取或设置要对数据源执行的 SQL 语句。
+        /// </summary>
+        public override string CommandText
+        {
+            get => _commandText;
+            set
+            {
+                _commandText = value;
+            }
+        }
+
+        /// <summary>
+        /// 获取或设置命令执行的超时时间（以秒为单位）。
         /// </summary>
         public override int CommandTimeout { get; set; }
 
         /// <summary>
-        /// 命令类型
+        /// 获取或设置命令类型。TDengine 仅支持 <see cref="CommandType.Text"/>。
         /// </summary>
+        /// <exception cref="ArgumentException">当设置非 <see cref="CommandType.Text"/> 的值时抛出。</exception>
         public override CommandType CommandType
         {
             get => CommandType.Text;
@@ -69,19 +152,14 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 设计时可见性
-        /// </summary>
-        public override bool DesignTimeVisible { get; set; }
-
-        /// <summary>
-        /// 更新行源
+        /// 获取或设置命令结果如何应用于 <see cref="DataRow"/>。
         /// </summary>
         public override UpdateRowSource UpdatedRowSource { get; set; }
 
         /// <summary>
-        /// 数据库连接
+        /// 获取或设置此命令使用的 <see cref="TDengineConnection"/>。
         /// </summary>
-        protected override DbConnection? DbConnection
+        protected override DbConnection DbConnection
         {
             get => _connection;
             set => _connection = value as TDengineConnection ??
@@ -89,205 +167,47 @@ namespace TDengineAdo
                                      $"The specified connection is not of type {nameof(TDengineConnection)}.");
         }
 
-        private TDengineParameterCollection _DbParameterCollection;
+        /// <summary>
+        /// 获取 <see cref="TDengineParameterCollection"/> 参数集合。
+        /// </summary>
+        protected override DbParameterCollection DbParameterCollection => _parameters.Value;
 
         /// <summary>
-        /// 参数集合
+        /// 获取或设置命令所在的事务。
         /// </summary>
-        protected override DbParameterCollection DbParameterCollection
-        {
-            get
-            {
-                if (_DbParameterCollection == null)
-                {
-                    _DbParameterCollection = new TDengineParameterCollection();
-                }
-                return _DbParameterCollection;
-            }
-        }
+        protected override DbTransaction DbTransaction { get; set; }
 
         /// <summary>
-        /// 数据库事务
+        /// 获取或设置一个值，指示命令对象是否应在设计时显示。
         /// </summary>
-        protected override DbTransaction? DbTransaction { get; set; }
+        public override bool DesignTimeVisible { get; set; }
 
         /// <summary>
-        /// 取消命令执行
+        /// 创建一个新的 <see cref="TDengineParameter"/> 实例。
         /// </summary>
-        public override void Cancel()
-        {
-        }
-
-        /// <summary>
-        /// 执行非查询命令
-        /// </summary>
-        /// <returns>影响的行数</returns>
-        public override int ExecuteNonQuery()
-        {
-            if (CommandText == null)
-            {
-                throw new InvalidOperationException($"CallRequiresSetCommandText{nameof(ExecuteNonQuery)}");
-            }
-            try
-            {
-                _connection.Open();
-
-                var sql = GetNoParameterSql(CommandText);
-                long res = _connection.connection.Exec(sql);
-
-                _connection.Close();
-                return res > int.MaxValue ? int.MaxValue : Convert.ToInt32(res);
-            }
-            catch
-            {
-                _connection.Close();
-                throw;
-            }
-        }
-
-        /// <summary>
-        /// 执行标量查询
-        /// </summary>
-        /// <returns>查询结果的第一行第一列</returns>
-        public override object ExecuteScalar()
-        {
-            if (CommandText == null)
-            {
-                throw new InvalidOperationException($"CallRequiresSetCommandText{nameof(ExecuteScalar)}");
-            }
-            try
-            {
-                _connection.Open();
-
-                var sql = GetNoParameterSql(CommandText);
-
-                var res = _connection.connection.Query(sql);
-                using (res)
-                {
-                    res.Read();
-
-                    _connection.Close();
-                    return res.GetValue(0);
-                }
-            }
-            catch
-            {
-                _connection.Close();
-                throw;
-            }
-        }
-
-
-        /// <summary>
-        /// 准备命令
-        /// </summary>
-        public override void Prepare()
-        {
-            if (_connection?.State != ConnectionState.Open)
-            {
-                throw new InvalidOperationException($"CallRequiresOpenConnection{nameof(Prepare)}");
-            }
-
-            if (string.IsNullOrEmpty(CommandText))
-            {
-                throw new InvalidOperationException($"CallRequiresSetCommandText{nameof(Prepare)}");
-            }
-        }
-
-        /// <summary>
-        /// 释放资源
-        /// </summary>
-        /// <param name="disposing">是否释放托管资源</param>
-        protected override void Dispose(bool disposing)
-        {
-            base.Dispose(disposing);
-        }
-
-        /// <summary>
-        /// 创建参数
-        /// </summary>
-        /// <returns>数据库参数</returns>
+        /// <returns>一个新的 <see cref="TDengineParameter"/> 对象。</returns>
         protected override DbParameter CreateDbParameter() => new TDengineParameter();
 
-
         /// <summary>
-        /// 执行数据读取器
+        /// 执行命令并返回 <see cref="DbDataReader"/>。
         /// </summary>
-        /// <param name="behavior">命令行为</param>
-        /// <returns>数据读取器</returns>
+        /// <param name="behavior">命令行为的描述。</param>
+        /// <returns>一个 <see cref="TDengineDataReader"/> 对象。</returns>
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
-            if (string.IsNullOrEmpty(CommandText))
-            {
-                throw new InvalidOperationException($"CallRequiresSetCommandText{nameof(Prepare)}");
-            }
-            try
-            {
-                _connection.Open();
-
-                var sql = GetNoParameterSql(CommandText);
-
-                var res = _connection.connection.Query(sql);
-                TDengineDataReader reader = new TDengineDataReader(res);
-
-                _connection.Close();
-                return reader;
-            }
-            catch
-            {
-                _connection.Close();
-                throw;
-            }
+            var rows = Query();
+            return new TDengineDataReader(rows);
         }
-
-        #region Helper 
 
         /// <summary>
-        /// 获取无参数SQL，将参数替换为实际值
+        /// 获取 <see cref="TDengineParameterCollection"/> 参数集合。
         /// </summary>
-        /// <param name="sql">原始SQL</param>
-        /// <returns>替换参数后的SQL</returns>
-        string GetNoParameterSql(string sql)
+        public new virtual TDengineParameterCollection Parameters => _parameters.Value;
+
+        private IRows Query()
         {
-            foreach (TDengineParameter item in this.Parameters.Cast<TDengineParameter>().OrderByDescending(it => it.parameterName.Length))
-            {
-                if (!item.parameterName.Contains('@'))
-                {
-                    item.parameterName = "@" + item.parameterName;
-                }
-                var value = item._value;
-                if (item._value == null || item._value == DBNull.Value)
-                {
-                    sql = Regex.Replace(sql, item.parameterName, "null", RegexOptions.IgnoreCase);
-                }
-                else if (item._value is DateTime)
-                {
-                    var dt = (DateTime)item._value;
-                    if (item.IsMicrosecond)
-                    {
-                        sql = Regex.Replace(sql, item.parameterName, Helper.DateTimeToLong16(dt).ObjectToString(), RegexOptions.IgnoreCase);
-                    }
-                    else if (item.IsNanosecond)
-                    {
-                        sql = Regex.Replace(sql, item.parameterName, Helper.DateTimeToLong19(dt).ObjectToString(), RegexOptions.IgnoreCase);
-                    }
-                    else
-                    {
-                        sql = Regex.Replace(sql, item.parameterName, Helper.ToUnixTimestamp(dt).ObjectToString(), RegexOptions.IgnoreCase);
-                    }
-                }
-                else if (!(item._value is string || item._value is object))
-                {
-                    sql = Regex.Replace(sql, item.parameterName, $"'{item._value}'", RegexOptions.IgnoreCase);
-                }
-                else
-                {
-                    sql = Regex.Replace(sql, item.parameterName, $"'{item._value.ObjectToString().Replace("'", "''")}'", RegexOptions.IgnoreCase);
-                }
-            }
-            return sql;
+            return _connection.Client.Query(_commandText);
         }
 
-        #endregion
     }
 }

@@ -13,7 +13,7 @@ namespace TORM;
 /// <summary>
 /// OrmClient - 插入或更新操作入口
 /// </summary>
-public sealed partial class OrmClient
+public partial class OrmClient
 {
     /// <summary>
     /// 插入或更新单个实体

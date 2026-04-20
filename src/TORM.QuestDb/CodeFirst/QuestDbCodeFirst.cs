@@ -20,12 +20,104 @@ public class QuestDbCodeFirst : ICodeFirst
     private readonly QuestDbClient _client;
 
     /// <summary>
+    /// 自定义表名覆盖（用于分表场景）
+    /// </summary>
+    private string? _tableNameOverride;
+
+    /// <summary>
+    /// 自定义TTL覆盖
+    /// </summary>
+    private string? _ttlOverride;
+
+    /// <summary>
+    /// 自定义分区类型覆盖
+    /// </summary>
+    private QuestDbPartitionBy? _partitionByOverride;
+
+    /// <summary>
+    /// 自定义分区列覆盖
+    /// </summary>
+    private string? _partitionColumnOverride;
+
+    /// <summary>
+    /// 自定义WAL覆盖
+    /// </summary>
+    private bool? _walOverride;
+
+    /// <summary>
+    /// 自定义O3覆盖
+    /// </summary>
+    private bool? _o3Override;
+
+    /// <summary>
     /// 构造函数
     /// </summary>
     public QuestDbCodeFirst(string connectionString)
     {
         var builder = new ConnectionStringBuilder(connectionString);
         _client = new QuestDbClient(builder);
+    }
+
+    /// <inheritdoc/>
+    public ICodeFirst As(string tableName)
+    {
+        _tableNameOverride = tableName;
+        return this;
+    }
+
+    /// <summary>
+    /// 设置TTL（数据保留时间）
+    /// </summary>
+    /// <param name="ttl">TTL值，如 "30d", "7d", "1h" 等</param>
+    /// <returns>返回当前实例以支持链式调用</returns>
+    public QuestDbCodeFirst WithTtl(string ttl)
+    {
+        _ttlOverride = ttl;
+        return this;
+    }
+
+    /// <summary>
+    /// 设置分区方式
+    /// </summary>
+    /// <param name="partitionBy">分区类型（Hour, Day, Month, Year）</param>
+    /// <returns>返回当前实例以支持链式调用</returns>
+    public QuestDbCodeFirst WithPartitionBy(QuestDbPartitionBy partitionBy)
+    {
+        _partitionByOverride = partitionBy;
+        return this;
+    }
+
+    /// <summary>
+    /// 设置分区列
+    /// </summary>
+    /// <param name="partitionColumn">分区列名</param>
+    /// <returns>返回当前实例以支持链式调用</returns>
+    public QuestDbCodeFirst WithPartitionColumn(string partitionColumn)
+    {
+        _partitionColumnOverride = partitionColumn;
+        return this;
+    }
+
+    /// <summary>
+    /// 设置是否启用WAL
+    /// </summary>
+    /// <param name="enable">是否启用WAL</param>
+    /// <returns>返回当前实例以支持链式调用</returns>
+    public QuestDbCodeFirst WithWal(bool enable = true)
+    {
+        _walOverride = enable;
+        return this;
+    }
+
+    /// <summary>
+    /// 设置是否启用O3
+    /// </summary>
+    /// <param name="enable">是否启用O3</param>
+    /// <returns>返回当前实例以支持链式调用</returns>
+    public QuestDbCodeFirst WithO3(bool enable = true)
+    {
+        _o3Override = enable;
+        return this;
     }
 
     /// <inheritdoc/>
@@ -38,14 +130,16 @@ public class QuestDbCodeFirst : ICodeFirst
     public Task InitTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(CancellationToken cancellationToken = default) where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
-        return InitTableAsync(entityInfo.TableName, entityInfo, cancellationToken);
+        var tableName = _tableNameOverride ?? entityInfo.TableName;
+        return InitTableAsync(tableName, entityInfo, cancellationToken);
     }
 
     /// <inheritdoc/>
     public Task InitTableAsync([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type, CancellationToken cancellationToken = default)
     {
         var entityInfo = EntityInfo.GetEntityInfo(type);
-        return InitTableAsync(entityInfo.TableName, entityInfo, cancellationToken);
+        var tableName = _tableNameOverride ?? entityInfo.TableName;
+        return InitTableAsync(tableName, entityInfo, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -76,7 +170,7 @@ public class QuestDbCodeFirst : ICodeFirst
     /// <summary>
     /// 构建CREATE TABLE SQL语句
     /// </summary>
-    private static string BuildCreateTableSql(string tableName, EntityInfo entityInfo)
+    private string BuildCreateTableSql(string tableName, EntityInfo entityInfo)
     {
         var columns = entityInfo.Columns;
         var columnDefs = new List<string>();
@@ -91,19 +185,16 @@ public class QuestDbCodeFirst : ICodeFirst
             {
                 colDef += " NOT NULL";
             }
-            else if (!col.IsNullable)
+            else if (!col.IsNullable && !col.QuestDbIsSymbol)
             {
                 colDef += " NOT NULL";
             }
 
             columnDefs.Add(colDef);
 
-            if (col.QuestDbIsTimestamp || col.PropertyType == typeof(DateTime) || col.PropertyType == typeof(DateTimeOffset))
+            if (col.QuestDbIsTimestamp)
             {
-                if (timestampColumn == null || col.QuestDbIsTimestamp)
-                {
-                    timestampColumn = col.ColumnName;
-                }
+                timestampColumn = col.ColumnName;
             }
         }
 
@@ -114,12 +205,13 @@ public class QuestDbCodeFirst : ICodeFirst
             sql += $" TIMESTAMP(\"{timestampColumn}\")";
         }
 
-        if (entityInfo.QuestDbPartitionBy != QuestDbPartitionBy.None)
+        var partitionBy = _partitionByOverride ?? entityInfo.QuestDbPartitionBy;
+        if (partitionBy != QuestDbPartitionBy.None)
         {
-            var partitionColumn = entityInfo.QuestDbPartitionColumn ?? timestampColumn;
+            var partitionColumn = _partitionColumnOverride ?? entityInfo.QuestDbPartitionColumn ?? timestampColumn;
             if (!string.IsNullOrEmpty(partitionColumn))
             {
-                var partitionStr = entityInfo.QuestDbPartitionBy switch
+                var partitionStr = partitionBy switch
                 {
                     QuestDbPartitionBy.Hour => "HOUR",
                     QuestDbPartitionBy.Day => "DAY",
@@ -131,17 +223,20 @@ public class QuestDbCodeFirst : ICodeFirst
             }
         }
 
-        if (!string.IsNullOrEmpty(entityInfo.QuestDbTtl))
+        var ttl = _ttlOverride ?? entityInfo.QuestDbTtl;
+        if (!string.IsNullOrEmpty(ttl))
         {
-            sql += $" TTL {entityInfo.QuestDbTtl}";
+            sql += $" TTL {ttl}";
         }
 
-        if (entityInfo.QuestDbEnableWal)
+        var enableWal = _walOverride ?? entityInfo.QuestDbEnableWal;
+        if (enableWal)
         {
             sql += " WAL";
         }
 
-        if (!entityInfo.QuestDbO3)
+        var enableO3 = _o3Override ?? entityInfo.QuestDbO3;
+        if (!enableO3)
         {
             sql += " DISABLE O3";
         }
@@ -161,8 +256,7 @@ public class QuestDbCodeFirst : ICodeFirst
 
         if (col.QuestDbIsSymbol && type == typeof(string))
         {
-            var symbolCapacity = col.QuestDbSymbolCapacity > 0 ? col.QuestDbSymbolCapacity : 256;
-            var symbolDef = $"SYMBOL({symbolCapacity})";
+            var symbolDef = "SYMBOL";
             if (col.QuestDbSymbolIndex)
             {
                 symbolDef += " INDEX";

@@ -20,12 +20,21 @@ namespace TORM;
 public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : BulkCopyProvider<T> where T : class
 {
     /// <summary>
+    /// 析构函数，确保QuestDbClient被正确释放
+    /// </summary>
+    ~QuestDbBulkCopyProvider()
+    {
+        QuestDbClient?.Dispose();
+    }
+
+    /// <summary>
     /// 构造函数
     /// </summary>
     public QuestDbBulkCopyProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
-        BatchSize = 10000;
+        BatchSize = 100000;
     }
+    private QuestDbClient QuestDbClient;
 
     /// <inheritdoc/>
     public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
@@ -35,12 +44,11 @@ public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcce
             return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
         }
 
-        var entityList = entities as IList<T> ?? entities.ToList();
-        if (entityList.Count == 0)
-            return 0;
+        var entityList = entities;
+
 
 #pragma warning disable CA2000 // 丢失范围之前释放对象
-        var client = GetClient();
+        var client = QuestDbClient ??= GetClient();
 #pragma warning restore CA2000 // 丢失范围之前释放对象
         if (client == null)
         {
@@ -51,7 +59,7 @@ public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcce
         var insertColumns = _entityInfo.Columns
             .Where(c => !c.IsIdentity)
             .ToList();
-
+        var timecol = _entityInfo.Columns.FirstOrDefault(c => c.QuestDbIsTimestamp);
         var schema = BuildSchema(insertColumns);
 
         int totalAffected = 0;
@@ -70,15 +78,11 @@ public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcce
 #pragma warning restore CA2000 // 丢失范围之前释放对象
 #pragma warning restore CA2007
 
-                var response = await client.ImportCsvStreamAsync(fileStream, tableName, schema, cancellationToken).ConfigureAwait(false);
+                var response = await client.ImportCsvStreamAsync(fileStream, tableName, schema, timecol?.ColumnName, cancellationToken).ConfigureAwait(false);
 
-                if (response.RowsImported > 0)
+                if (response.rowsImported > 0)
                 {
-                    totalAffected += (int)response.RowsImported;
-                }
-                else
-                {
-                    totalAffected += batch.Length;
+                    totalAffected += (int)response.rowsImported;
                 }
             }
             finally
@@ -148,7 +152,7 @@ public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcce
 
             if (dbType == "TIMESTAMP")
             {
-                item.Pattern = "yyyy-MM-dd HH:mm:ss.ffffff";
+                item.Pattern = "yyyy-MM-ddTHH:mm:ss.SSSUUU";
             }
 
             schemaItems.Add(item);
@@ -253,13 +257,13 @@ public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcce
         if (type == typeof(DateTime))
         {
             var dt = (DateTime)value;
-            return dt.ToString("yyyy-MM-dd HH:mm:ss.ffffff");
+            return dt.ToString("yyyy-MM-ddTHH:mm:ss.ffffff");
         }
 
         if (type == typeof(DateTimeOffset))
         {
             var dto = (DateTimeOffset)value;
-            return dto.ToString("yyyy-MM-dd HH:mm:ss.ffffff zzz", System.Globalization.CultureInfo.InvariantCulture);
+            return dto.ToString("yyyy-MM-ddTHH:mm:ss.ffffff", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         if (type == typeof(bool))

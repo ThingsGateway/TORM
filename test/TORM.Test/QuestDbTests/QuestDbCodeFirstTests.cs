@@ -47,7 +47,7 @@ public class QuestDbCodeFirstTests
         [OrmColumn(IsPrimaryKey = true)]
         public int Id { get; set; }
 
-        [QuestDbColumn(IsSymbol = true, SymbolCapacity = 128)]
+        [QuestDbColumn(IsSymbol = true)]
         public string? Tag { get; set; }
 
         public double Value { get; set; }
@@ -81,16 +81,16 @@ public class QuestDbCodeFirstTests
         public DateTime Timestamp { get; set; }
     }
 
-    [QuestDbTable("symbol_table", SymbolCapacity = 512, SymbolIndex = true)]
+    [QuestDbTable("symbol_table", SymbolIndex = true)]
     private class SymbolEntity
     {
         [OrmColumn(IsPrimaryKey = true)]
         public int Id { get; set; }
 
-        [QuestDbColumn(IsSymbol = true, SymbolCapacity = 256, SymbolIndex = true)]
+        [QuestDbColumn(IsSymbol = true, SymbolIndex = true)]
         public string? Tag { get; set; }
 
-        [QuestDbColumn(IsSymbol = true, SymbolCapacity = 128, SymbolIndex = false)]
+        [QuestDbColumn(IsSymbol = true, SymbolIndex = false)]
         public string? Category { get; set; }
 
         public double Value { get; set; }
@@ -181,11 +181,9 @@ public class QuestDbCodeFirstTests
         var categoryColumn = entityInfo.Columns.First(c => c.PropertyName == "Category");
 
         Assert.True(tagColumn.QuestDbIsSymbol);
-        Assert.Equal(256, tagColumn.QuestDbSymbolCapacity);
         Assert.True(tagColumn.QuestDbSymbolIndex);
 
         Assert.True(categoryColumn.QuestDbIsSymbol);
-        Assert.Equal(128, categoryColumn.QuestDbSymbolCapacity);
         Assert.False(categoryColumn.QuestDbSymbolIndex);
     }
 
@@ -213,7 +211,7 @@ public class QuestDbCodeFirstTests
         Assert.Contains("\"Name\" STRING", sql);
         Assert.Contains("\"Value\" DOUBLE", sql);
         Assert.Contains("\"Timestamp\" TIMESTAMP", sql);
-        Assert.Contains("TIMESTAMP(\"Timestamp\")", sql);
+        Assert.DoesNotContain("TIMESTAMP(\"Timestamp\")", sql);
     }
 
     [Fact]
@@ -262,9 +260,9 @@ public class QuestDbCodeFirstTests
         var entityInfo = EntityInfo.GetEntityInfo<SymbolEntity>();
         var sql = InvokeBuildCreateTableSql("symbol_table", entityInfo);
 
-        Assert.Contains("\"Tag\" SYMBOL(256) INDEX", sql);
-        Assert.Contains("\"Category\" SYMBOL(128)", sql);
-        Assert.DoesNotContain("\"Category\" SYMBOL(128) INDEX", sql);
+        Assert.Contains("\"Tag\" SYMBOL INDEX", sql);
+        Assert.Contains("\"Category\" SYMBOL", sql);
+        Assert.DoesNotContain("\"Category\" SYMBOL INDEX", sql);
     }
 
     [Fact]
@@ -291,8 +289,9 @@ public class QuestDbCodeFirstTests
 
     private static string InvokeBuildCreateTableSql(string tableName, EntityInfo entityInfo)
     {
-        var method = typeof(QuestDbCodeFirst).GetMethod("BuildCreateTableSql", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        return (string)method!.Invoke(null, new object[] { tableName, entityInfo })!;
+        var codeFirst = new QuestDbCodeFirst("host=localhost;port=9000");
+        var method = typeof(QuestDbCodeFirst).GetMethod("BuildCreateTableSql", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        return (string)method!.Invoke(codeFirst, new object[] { tableName, entityInfo })!;
     }
 
     #endregion

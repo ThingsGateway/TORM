@@ -15,7 +15,7 @@ namespace TORM;
 /// <summary>
 /// OrmClient - 分表操作入口
 /// </summary>
-public sealed partial class OrmClient
+public partial class OrmClient
 {
     private readonly ConcurrentDictionary<Type, object> _rowCountSplitServices = new();
 
@@ -25,10 +25,13 @@ public sealed partial class OrmClient
     internal ISplitTableService? GetSplitTableService<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
+        if (SplitTableService != null)
+            return SplitTableService;
+
         if (entityInfo.SplitType == SplitTableType.None)
             return null;
 
-        return SplitTableService ?? new DefaultSplitTableService(entityInfo.SplitType);
+        return new DefaultSplitTableService(entityInfo.SplitType);
     }
 
     /// <summary>

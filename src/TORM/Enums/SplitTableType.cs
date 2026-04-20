@@ -45,4 +45,9 @@ public enum SplitTableType
     /// 按年分表，后缀格式：_yyyy
     /// </summary>
     Year,
+
+    /// <summary>
+    /// 自定义服务分表，需实现 ISplitTableService 接口并注册
+    /// </summary>
+    Custom,
 }

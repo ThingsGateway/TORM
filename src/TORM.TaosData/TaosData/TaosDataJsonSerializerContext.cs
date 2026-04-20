@@ -8,8 +8,8 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 using System.Text.Json.Serialization;
+using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 
 namespace TDengine.Driver;
 
@@ -54,6 +54,6 @@ namespace TDengine.Driver;
 [JsonSerializable(typeof(WSTMQUnsubscribeReq))]
 [JsonSerializable(typeof(WSTMQUnsubscribeResp))]
 [JsonSerializable(typeof(WSTopicVgroupId))]
-internal partial class TaosDataJsonSerializerContext : JsonSerializerContext
+public partial class TaosDataJsonSerializerContext : JsonSerializerContext
 {
 }

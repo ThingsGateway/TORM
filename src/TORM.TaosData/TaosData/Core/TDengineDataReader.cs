@@ -1,22 +1,12 @@
-//------------------------------------------------------------------------------
-//  此代码版权声明为全文件覆盖，如有原作者特别声明，会在下方手动补充
-//  此代码版权（除特别声明外的代码）归作者本人Diego所有
-//  源代码使用协议遵循本仓库的开源协议及附加协议
-//  Gitee源代码仓库：https://gitee.com/diego2098/ThingsGateway
-//  Github源代码仓库：https://github.com/kimdiego2098/ThingsGateway
-//  使用文档：https://thingsgateway.cn/
-//  QQ群：605534569
-//------------------------------------------------------------------------------
-
 using System.Collections;
 using System.Data;
 using System.Data.Common;
 using TDengine.Driver;
 
-namespace TDengineAdo
+namespace TDengine.Data.Client
 {
     /// <summary>
-    /// TDengine数据读取器实现
+    /// 表示 TDengine 数据读取器。
     /// </summary>
     public class TDengineDataReader : DbDataReader
     {
@@ -24,9 +14,9 @@ namespace TDengineAdo
         private int _fieldCount;
 
         /// <summary>
-        /// 构造函数
+        /// 使用指定的行数据初始化 <see cref="TDengineDataReader"/> 类的新实例。
         /// </summary>
-        /// <param name="rows">数据行接口</param>
+        /// <param name="rows">行数据。</param>
         public TDengineDataReader(IRows rows)
         {
             _rows = rows;
@@ -34,9 +24,9 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 获取架构表
+        /// 返回一个 <see cref="DataTable"/>，描述 <see cref="TDengineDataReader"/> 的列元数据。
         /// </summary>
-        /// <returns>架构表</returns>
+        /// <returns>描述列元数据的 <see cref="DataTable"/>。</returns>
         [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "<Pending>")]
         public override DataTable GetSchemaTable()
         {
@@ -48,9 +38,7 @@ namespace TDengineAdo
                 var columnName = new DataColumn(SchemaTableColumn.ColumnName, typeof(string));
                 var columnOrdinal = new DataColumn(SchemaTableColumn.ColumnOrdinal, typeof(int));
                 var columnSize = new DataColumn(SchemaTableColumn.ColumnSize, typeof(int));
-#pragma warning disable IL2111 // Method with parameters or return value with `DynamicallyAccessedMembersAttribute` is accessed via reflection. Trimmer can't guarantee availability of the requirements of the method.
                 var dataType = new DataColumn(SchemaTableColumn.DataType, typeof(Type));
-#pragma warning restore IL2111 // Method with parameters or return value with `DynamicallyAccessedMembersAttribute` is accessed via reflection. Trimmer can't guarantee availability of the requirements of the method.
                 var dataTypeName = new DataColumn("DataTypeName", typeof(string));
                 var numericPrecision = new DataColumn(SchemaTableColumn.NumericPrecision, typeof(int));
                 var numericScale = new DataColumn(SchemaTableColumn.NumericScale, typeof(int));
@@ -83,243 +71,243 @@ namespace TDengineAdo
         }
 
         /// <summary>
-        /// 获取布尔值
+        /// 获取指定列的布尔值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>布尔值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的布尔值。</returns>
         public override bool GetBoolean(int ordinal) => _rows.GetBoolean(ordinal);
 
         /// <summary>
-        /// 获取字节值
+        /// 获取指定列的字节值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>字节值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的字节值。</returns>
         public override byte GetByte(int ordinal) => _rows.GetByte(ordinal);
 
         /// <summary>
-        /// 获取字节数组
+        /// 从指定列读取字节流。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <param name="dataOffset">数据偏移</param>
-        /// <param name="buffer">缓冲区</param>
-        /// <param name="bufferOffset">缓冲区偏移</param>
-        /// <param name="length">长度</param>
-        /// <returns>读取的字节数</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <param name="dataOffset">字段内开始读取操作的索引。</param>
+        /// <param name="buffer">要将字节流读入的缓冲区。</param>
+        /// <param name="bufferOffset">缓冲区中开始写入操作的索引。</param>
+        /// <param name="length">要读取的最大字节数。</param>
+        /// <returns>读取的实际字节数。</returns>
         public override long GetBytes(int ordinal, long dataOffset, byte[] buffer, int bufferOffset, int length) =>
             _rows.GetBytes(ordinal, dataOffset, buffer, bufferOffset, length);
 
         /// <summary>
-        /// 获取字符值
+        /// 获取指定列的字符值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>字符值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的字符值。</returns>
         public override char GetChar(int ordinal) => _rows.GetChar(ordinal);
 
         /// <summary>
-        /// 获取字符数组
+        /// 从指定列读取字符流。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <param name="dataOffset">数据偏移</param>
-        /// <param name="buffer">缓冲区</param>
-        /// <param name="bufferOffset">缓冲区偏移</param>
-        /// <param name="length">长度</param>
-        /// <returns>读取的字符数</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <param name="dataOffset">字段内开始读取操作的索引。</param>
+        /// <param name="buffer">要将字符流读入的缓冲区。</param>
+        /// <param name="bufferOffset">缓冲区中开始写入操作的索引。</param>
+        /// <param name="length">要读取的最大字符数。</param>
+        /// <returns>读取的实际字符数。</returns>
         public override long GetChars(int ordinal, long dataOffset, char[] buffer, int bufferOffset, int length) =>
             _rows.GetChars(ordinal, dataOffset, buffer, bufferOffset, length);
 
         /// <summary>
-        /// 获取数据类型名称
+        /// 获取指定列的数据类型名称。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>数据类型名称</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的数据类型名称。</returns>
         public override string GetDataTypeName(int ordinal) => _rows.GetDataTypeName(ordinal);
 
         /// <summary>
-        /// 获取日期时间值
+        /// 获取指定列的日期时间值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>日期时间值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的日期时间值。</returns>
         public override DateTime GetDateTime(int ordinal) => _rows.GetDateTime(ordinal);
 
         /// <summary>
-        /// 获取十进制值
+        /// 获取指定列的十进制值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>十进制值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的十进制值。</returns>
         public override decimal GetDecimal(int ordinal) => _rows.GetDecimal(ordinal);
 
         /// <summary>
-        /// 获取双精度浮点值
+        /// 获取指定列的双精度浮点数值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>双精度浮点值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的双精度浮点数值。</returns>
         public override double GetDouble(int ordinal) => _rows.GetDouble(ordinal);
 
         /// <summary>
-        /// 获取字段类型
+        /// 获取指定列的数据类型。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>字段类型</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的数据类型。</returns>
         [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)]
         public override Type GetFieldType(int ordinal) => _rows.GetFieldType(ordinal);
 
         /// <summary>
-        /// 获取单精度浮点值
+        /// 获取指定列的单精度浮点数值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>单精度浮点值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的单精度浮点数值。</returns>
         public override float GetFloat(int ordinal) => _rows.GetFloat(ordinal);
 
         /// <summary>
-        /// 获取GUID值
+        /// 获取指定列的全局唯一标识符 (GUID) 值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>GUID值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的 GUID 值。</returns>
         public override Guid GetGuid(int ordinal) => GetFieldValue<Guid>(ordinal);
 
         /// <summary>
-        /// 获取16位整数值
+        /// 获取指定列的 16 位有符号整数值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>16位整数值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的 16 位有符号整数值。</returns>
         public override short GetInt16(int ordinal) => _rows.GetInt16(ordinal);
 
         /// <summary>
-        /// 获取32位整数值
+        /// 获取指定列的 32 位有符号整数值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>32位整数值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的 32 位有符号整数值。</returns>
         public override int GetInt32(int ordinal) => _rows.GetInt32(ordinal);
 
         /// <summary>
-        /// 获取64位整数值
+        /// 获取指定列的 64 位有符号整数值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>64位整数值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的 64 位有符号整数值。</returns>
         public override long GetInt64(int ordinal) => _rows.GetInt64(ordinal);
 
         /// <summary>
-        /// 获取列名
+        /// 获取指定列的名称。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>列名</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的名称。</returns>
         public override string GetName(int ordinal) => _rows.GetName(ordinal);
 
         /// <summary>
-        /// 获取字段大小
+        /// 获取指定列的大小。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>字段大小</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的大小。</returns>
         public int GetFieldSize(int ordinal) => _rows.GetFieldSize(ordinal);
 
         /// <summary>
-        /// 获取列序号
+        /// 获取指定列名的列序号。
         /// </summary>
-        /// <param name="name">列名</param>
-        /// <returns>列序号</returns>
+        /// <param name="name">列的名称。</param>
+        /// <returns>列的从零开始的序号。</returns>
         public override int GetOrdinal(string name) => _rows.GetOrdinal(name);
 
         /// <summary>
-        /// 获取字符串值
+        /// 获取指定列的字符串值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>字符串值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的字符串值。</returns>
         public override string GetString(int ordinal) => _rows.GetString(ordinal);
 
         /// <summary>
-        /// 获取对象值
+        /// 获取指定列的值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>对象值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的值。</returns>
         public override object GetValue(int ordinal) => _rows.GetValue(ordinal);
 
         /// <summary>
-        /// 获取所有值
+        /// 获取当前行中的所有属性列。
         /// </summary>
-        /// <param name="values">值数组</param>
-        /// <returns>获取的值数量</returns>
+        /// <param name="values">要将属性列值复制到的对象数组。</param>
+        /// <returns>数组中实例的数量。</returns>
         public override int GetValues(object[] values) => _rows.GetValues(values);
 
         /// <summary>
-        /// 获取日期时间偏移值
+        /// 获取指定列的日期时间偏移值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>日期时间偏移值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的日期时间偏移值。</returns>
         public DateTimeOffset GetDateTimeOffset(int ordinal) => _rows.GetDateTimeOffset(ordinal);
 
         /// <summary>
-        /// 判断是否为DBNull
+        /// 获取一个值，指示列是否包含不存在或已丢失的值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>是否为DBNull</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>如果指定的列等于 <see cref="DBNull"/>，则为 true；否则为 false。</returns>
         public override bool IsDBNull(int ordinal) => _rows.IsDBNull(ordinal);
 
         /// <summary>
-        /// 字段数量
+        /// 获取当前行中的列数。
         /// </summary>
         public override int FieldCount => _fieldCount;
 
         /// <summary>
-        /// 索引器（按序号）
+        /// 获取指定列的值。
         /// </summary>
-        /// <param name="ordinal">列序号</param>
-        /// <returns>值</returns>
+        /// <param name="ordinal">列的从零开始的序号。</param>
+        /// <returns>指定列的值。</returns>
         public override object this[int ordinal] => GetValue(ordinal);
 
         /// <summary>
-        /// 索引器（按名称）
+        /// 获取指定列名的值。
         /// </summary>
-        /// <param name="name">列名</param>
-        /// <returns>值</returns>
+        /// <param name="name">列的名称。</param>
+        /// <returns>指定列的值。</returns>
         public override object this[string name] => GetValue(GetOrdinal(name));
 
         /// <summary>
-        /// 影响的行数
+        /// 获取 SQL 语句的执行所更改、插入或删除的行数。
         /// </summary>
         public override int RecordsAffected => _rows.AffectRows;
 
         /// <summary>
-        /// 是否有行
+        /// 获取一个值，指示数据读取器是否包含一行或多行。
         /// </summary>
         public override bool HasRows => _rows.HasRows;
 
         /// <summary>
-        /// 是否已关闭
+        /// 获取一个值，指示数据读取器是否已关闭。
         /// </summary>
         public override bool IsClosed => false;
 
         /// <summary>
-        /// 读取下一个结果
+        /// 将读取器推进到下一个结果。
         /// </summary>
-        /// <returns>是否有下一个结果</returns>
+        /// <returns>如果存在更多结果集，则为 true；否则为 false。</returns>
         public override bool NextResult() => false;
 
         /// <summary>
-        /// 读取下一行
+        /// 将读取器推进到下一条记录。
         /// </summary>
-        /// <returns>是否有下一行</returns>
+        /// <returns>如果存在更多行，则为 true；否则为 false。</returns>
         public override bool Read() => _rows.Read();
 
         /// <summary>
-        /// 深度
+        /// 获取一个值，指示当前行的嵌套深度。
         /// </summary>
         public override int Depth => 0;
 
         /// <summary>
-        /// 获取枚举器
+        /// 返回循环访问集合的枚举器。
         /// </summary>
-        /// <returns>枚举器</returns>
+        /// <returns>可用于循环访问集合的枚举器。</returns>
         public override IEnumerator GetEnumerator() => new DbEnumerator(this, closeReader: false);
 
         /// <summary>
-        /// 关闭读取器
+        /// 关闭 <see cref="TDengineDataReader"/>。
         /// </summary>
         public override void Close() => Dispose(true);
 
         /// <summary>
-        /// 释放资源
+        /// 释放 <see cref="TDengineDataReader"/> 使用的资源。
         /// </summary>
-        /// <param name="disposing">是否释放托管资源</param>
+        /// <param name="disposing">如果为 true，则释放托管和非托管资源；否则只释放非托管资源。</param>
         protected override void Dispose(bool disposing)
         {
             if (_rows == null) return;

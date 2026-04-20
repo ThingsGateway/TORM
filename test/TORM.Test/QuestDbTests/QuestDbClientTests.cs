@@ -31,18 +31,6 @@ public class QuestDbClientTests
     }
 
     [Fact]
-    public void ImpResponse_IsSuccess_ShouldReturnCorrectValue()
-    {
-        var successResponse = new ImpResponse { Status = "OK", Error = null };
-        var failedResponse = new ImpResponse { Status = "ERROR", Error = "Some error" };
-        var okWithError = new ImpResponse { Status = "OK", Error = "Some error" };
-
-        Assert.True(successResponse.IsSuccess);
-        Assert.False(failedResponse.IsSuccess);
-        Assert.False(okWithError.IsSuccess);
-    }
-
-    [Fact]
     public void ColumnInfo_ShouldSetProperties()
     {
         var columnInfo = new ColumnInfo
@@ -79,14 +67,14 @@ public class QuestDbClientTests
     {
         var response = new ImpResponse
         {
-            Status = "OK",
-            RowsImported = 1000,
-            TableName = "test_table"
+            status = "OK",
+            rowsImported = 1000,
+            location = "test_table"
         };
 
-        Assert.Equal("OK", response.Status);
-        Assert.Equal(1000, response.RowsImported);
-        Assert.Equal("test_table", response.TableName);
+        Assert.Equal("OK", response.status);
+        Assert.Equal(1000, response.rowsImported);
+        Assert.Equal("test_table", response.location);
     }
 
     [Fact]
