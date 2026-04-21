@@ -287,9 +287,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
         if (_rowCountSplitTableService != null && _splitTableService != null)
         {
-            var timeTables = _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue
-                ? _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value)
-                : [baseTableName];
+            var timeTables = await GetTimeTablesAsync(baseTableName, cancellationToken).ConfigureAwait(false);
 
             foreach (var timeTable in timeTables)
             {
@@ -304,7 +302,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         }
         else if (_splitTableService != null && _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue)
         {
-            var tables = _splitTableService.GetTableNames(baseTableName, _splitTableContext.StartTime.Value, _splitTableContext.EndTime.Value);
+            var tables = await GetTimeTablesAsync(baseTableName, cancellationToken).ConfigureAwait(false);
             result.AddRange(tables);
         }
         else
@@ -313,6 +311,59 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         }
 
         return result;
+    }
+
+    private async Task<IReadOnlyList<string>> GetTimeTablesAsync(string baseTableName, CancellationToken cancellationToken)
+    {
+        if (!_splitTableContext.StartTime.HasValue || !_splitTableContext.EndTime.HasValue)
+            return [baseTableName];
+
+        var startTime = _splitTableContext.StartTime.Value;
+        var endTime = _splitTableContext.EndTime.Value;
+
+        if (startTime == DateTime.MinValue)
+        {
+            return await GetExistingTablesByEndTimeAsync(baseTableName, endTime, cancellationToken).ConfigureAwait(false);
+        }
+
+        return _splitTableService!.GetTableNames(baseTableName, startTime, endTime);
+    }
+
+    private async Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, DateTime endTime, CancellationToken cancellationToken)
+    {
+        using var dbProvider = DbProviderFactory.Create(_ado.ConnectionConfig.DatabaseType);
+        var dbMaintenance = dbProvider.CreateDbMaintenance(_ado);
+
+        if (dbMaintenance == null)
+        {
+            return [baseTableName];
+        }
+
+        var pattern = $"{baseTableName}_%";
+        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
+
+        if (allTables.Count == 0)
+        {
+            return [baseTableName];
+        }
+
+        var result = new List<string>();
+        foreach (var tableName in allTables)
+        {
+            if (_splitTableService!.TryParseTableTime(tableName, baseTableName, out var tableTime) && tableTime.HasValue)
+            {
+                if (tableTime.Value <= endTime)
+                {
+                    result.Add(tableName);
+                }
+            }
+            else
+            {
+                result.Add(tableName);
+            }
+        }
+
+        return result.Count > 0 ? result : [baseTableName];
     }
     /// <summary>
     /// 将SQL和参数转换为可执行的SQL字符串和参数

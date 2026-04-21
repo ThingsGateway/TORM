@@ -1317,6 +1317,25 @@ public class CustomSplitTableServiceTests : OrmTestBase
             }
             return names;
         }
+
+        public bool TryParseTableTime(string tableName, string baseTableName, out DateTime? time)
+        {
+            time = null;
+            var prefix = $"{baseTableName}_custom_";
+            if (!tableName.StartsWith(prefix))
+                return false;
+
+            var suffix = tableName.AsSpan(prefix.Length);
+            if (suffix.Length != 8 || !int.TryParse(suffix, out var dateNum))
+                return false;
+
+            var year = dateNum / 10000;
+            var month = (dateNum % 10000) / 100;
+            var day = dateNum % 100;
+
+            time = new DateTime(year, month, day);
+            return true;
+        }
     }
 
     [Fact]
@@ -1663,6 +1682,183 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             await CleanupTestAsync(db, connectionString, "row_count_log_1", "row_count_log_2", "row_count_log_3");
             CleanupDbFile(connectionString);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Query_WithMinValueStartTime_ShouldQueryExistingTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Jan1", CreateTime = new DateTime(2024, 1, 1) },
+                new() { Id = 2, Message = "Jan2", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 3, Message = "Feb", CreateTime = new DateTime(2024, 2, 15) },
+                new() { Id = 4, Message = "Mar", CreateTime = new DateTime(2024, 3, 15) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var result = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(DateTime.MinValue, new DateTime(2024, 2, 28))
+                .ToListAsync();
+
+            Assert.Equal(3, result.Count);
+            Assert.DoesNotContain(result, x => x.Message == "Mar");
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401", "split_log_202402", "split_log_202403");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Delete_WithMinValueStartTime_ShouldDeleteFromExistingTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Jan", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 2, Message = "Feb", CreateTime = new DateTime(2024, 2, 15) },
+                new() { Id = 3, Message = "Mar", CreateTime = new DateTime(2024, 3, 15) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var deleted = await db.Deleteable<SplitLogEntity>()
+                .SplitByTime(DateTime.MinValue, new DateTime(2024, 2, 28))
+                .Where(x => true)
+                .ExecuteAsync();
+
+            Assert.Equal(2, deleted);
+
+            var remaining = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .ToListAsync();
+            Assert.Single(remaining);
+            Assert.Equal("Mar", remaining[0].Message);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401", "split_log_202402", "split_log_202403");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task SplitTable_Update_WithMinValueStartTime_ShouldUpdateExistingTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Jan", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 2, Message = "Feb", CreateTime = new DateTime(2024, 2, 15) },
+                new() { Id = 3, Message = "Mar", CreateTime = new DateTime(2024, 3, 15) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var updated = await db.Updateable<SplitLogEntity>()
+                .SplitByTime(DateTime.MinValue, new DateTime(2024, 2, 28))
+                .SetColumns(x => new SplitLogEntity { Message = "Updated" })
+                .Where(x => true)
+                .ExecuteAsync();
+
+            Assert.Equal(2, updated);
+
+            var result = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .OrderBy(x => x.Id)
+                .ToListAsync();
+            Assert.Equal(3, result.Count);
+            Assert.Equal("Updated", result[0].Message);
+            Assert.Equal("Updated", result[1].Message);
+            Assert.Equal("Mar", result[2].Message);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401", "split_log_202402", "split_log_202403");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task DropSplitTables_WithMinValueStartTime_ShouldDropExistingTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Jan", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 2, Message = "Feb", CreateTime = new DateTime(2024, 2, 15) },
+                new() { Id = 3, Message = "Mar", CreateTime = new DateTime(2024, 3, 15) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var dropped = await db.DbMaintenance.DropSplitTablesAsync<SplitLogEntity>(DateTime.MinValue, new DateTime(2024, 2, 28), null);
+
+            Assert.Equal(2, dropped);
+
+            var remaining = await db.Queryable<SplitLogEntity>()
+                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .ToListAsync();
+            Assert.Single(remaining);
+            Assert.Equal("Mar", remaining[0].Message);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202403");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task GetSplitTableNamesAsync_WithMinValueStartTime_ShouldReturnExistingTables(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            var entities = new List<SplitLogEntity>
+            {
+                new() { Id = 1, Message = "Jan", CreateTime = new DateTime(2024, 1, 15) },
+                new() { Id = 2, Message = "Feb", CreateTime = new DateTime(2024, 2, 15) },
+                new() { Id = 3, Message = "Mar", CreateTime = new DateTime(2024, 3, 15) },
+            };
+
+            await db.InsertableRange(entities).SplitTable().ExecuteAsync();
+
+            var tableNames = await db.GetSplitTableNamesAsync<SplitLogEntity>(DateTime.MinValue, new DateTime(2024, 2, 28));
+
+            Assert.Equal(2, tableNames.Count);
+            Assert.Contains("split_log_202401", tableNames);
+            Assert.Contains("split_log_202402", tableNames);
+            Assert.DoesNotContain("split_log_202403", tableNames);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "split_log_202401", "split_log_202402", "split_log_202403");
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Fact]
+    public async Task GetSplitTableNames_WithMinValueStartTime_ShouldThrow()
+    {
+        using var db = await CreateClient(DatabaseType.Sqlite, $"Data Source={Path.Combine(Path.GetTempPath(), $"test_{Guid.NewGuid():N}.db")}");
+        Assert.Throws<ArgumentException>(() => db.GetSplitTableNames<SplitLogEntity>(DateTime.MinValue, new DateTime(2024, 2, 28)));
     }
 }
 

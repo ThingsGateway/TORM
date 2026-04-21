@@ -67,9 +67,68 @@ public partial class OrmClient
     /// </summary>
     public IReadOnlyList<string> GetSplitTableNames<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string? asName = null) where T : class
     {
+        if (startTime == DateTime.MinValue)
+        {
+            throw new ArgumentException("startTime 为 DateTime.MinValue 时需要查询数据库获取现有表名，请使用 GetSplitTableNamesAsync 异步方法", nameof(startTime));
+        }
+
         var entityInfo = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
         var service = GetSplitTableService<T>()
             ?? throw new InvalidOperationException($"实体 {typeof(T).Name} 未配置时间分表");
         return SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, service);
+    }
+
+    /// <summary>
+    /// 获取时间范围内所有分表名（异步，支持 DateTime.MinValue 查询现有表）
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GetSplitTableNamesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string? asName = null, CancellationToken cancellationToken = default) where T : class
+    {
+        var entityInfo = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
+        var service = GetSplitTableService<T>()
+            ?? throw new InvalidOperationException($"实体 {typeof(T).Name} 未配置时间分表");
+
+        if (startTime == DateTime.MinValue)
+        {
+            return await GetExistingTablesByEndTimeAsync(entityInfo.TableName, service, endTime, cancellationToken).ConfigureAwait(false);
+        }
+
+        return SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, service);
+    }
+
+    private async Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, ISplitTableService splitService, DateTime endTime, CancellationToken cancellationToken)
+    {
+        var dbProvider = DbProviderFactory.Create(Ado.ConnectionConfig.DatabaseType);
+        var dbMaintenance = dbProvider.CreateDbMaintenance(Ado);
+
+        if (dbMaintenance == null)
+        {
+            return [baseTableName];
+        }
+
+        var pattern = $"{baseTableName}_%";
+        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
+
+        if (allTables.Count == 0)
+        {
+            return [baseTableName];
+        }
+
+        var result = new List<string>();
+        foreach (var tableName in allTables)
+        {
+            if (splitService.TryParseTableTime(tableName, baseTableName, out var tableTime) && tableTime.HasValue)
+            {
+                if (tableTime.Value <= endTime)
+                {
+                    result.Add(tableName);
+                }
+            }
+            else
+            {
+                result.Add(tableName);
+            }
+        }
+
+        return result.Count > 0 ? result : [baseTableName];
     }
 }

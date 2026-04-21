@@ -49,6 +49,93 @@ public sealed class DefaultSplitTableService : ISplitTableService
         return tables;
     }
 
+    /// <inheritdoc/>
+    public bool TryParseTableTime(string tableName, string baseTableName, out DateTime? time)
+    {
+        time = null;
+
+        var prefix = $"{baseTableName}_";
+        if (!tableName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var suffix = tableName.AsSpan(prefix.Length);
+        if (suffix.IsEmpty)
+            return false;
+
+        try
+        {
+            time = _splitType switch
+            {
+                SplitTableType.Day => ParseDaySuffix(suffix),
+                SplitTableType.Week => ParseWeekSuffix(suffix),
+                SplitTableType.Month => ParseMonthSuffix(suffix),
+                SplitTableType.Quarter => ParseQuarterSuffix(suffix),
+                SplitTableType.Year => ParseYearSuffix(suffix),
+                _ => null
+            };
+            return time.HasValue;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static DateTime? ParseDaySuffix(ReadOnlySpan<char> suffix)
+    {
+        if (suffix.Length != 8 || !int.TryParse(suffix, out var dateNum))
+            return null;
+
+        var year = dateNum / 10000;
+        var month = (dateNum % 10000) / 100;
+        var day = dateNum % 100;
+
+        return new DateTime(year, month, day);
+    }
+
+    private static DateTime? ParseWeekSuffix(ReadOnlySpan<char> suffix)
+    {
+        return ParseDaySuffix(suffix);
+    }
+
+    private static DateTime? ParseMonthSuffix(ReadOnlySpan<char> suffix)
+    {
+        if (suffix.Length != 6 || !int.TryParse(suffix, out var dateNum))
+            return null;
+
+        var year = dateNum / 100;
+        var month = dateNum % 100;
+
+        return new DateTime(year, month, 1);
+    }
+
+    private static DateTime? ParseQuarterSuffix(ReadOnlySpan<char> suffix)
+    {
+        if (suffix.Length != 6)
+            return null;
+
+        if (suffix[4] != 'Q')
+            return null;
+
+        var yearSpan = suffix.Slice(0, 4);
+        if (!int.TryParse(yearSpan, out var year))
+            return null;
+
+        var quarter = suffix[5] - '0';
+        if (quarter < 1 || quarter > 4)
+            return null;
+
+        return new DateTime(year, (quarter - 1) * 3 + 1, 1);
+    }
+
+    private static DateTime? ParseYearSuffix(ReadOnlySpan<char> suffix)
+    {
+        if (!int.TryParse(suffix, out var year))
+            return null;
+
+        return new DateTime(year, 1, 1);
+    }
+
     private string GetSuffix(DateTime dateTime)
     {
         return _splitType switch

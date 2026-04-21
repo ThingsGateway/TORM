@@ -1,4 +1,4 @@
-﻿using Xunit;
+using Xunit;
 using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
@@ -278,6 +278,25 @@ public class OrmSplitTableTests : OrmTestBase
                 current = current.AddDays(1);
             }
             return result;
+        }
+
+        public bool TryParseTableTime(string tableName, string baseTableName, out DateTime? time)
+        {
+            time = null;
+            var prefix = $"{baseTableName}_";
+            if (!tableName.StartsWith(prefix))
+                return false;
+
+            var suffix = tableName.AsSpan(prefix.Length);
+            if (suffix.Length != 8 || !int.TryParse(suffix, out var dateNum))
+                return false;
+
+            var year = dateNum / 10000;
+            var month = (dateNum % 10000) / 100;
+            var day = dateNum % 100;
+
+            time = new DateTime(year, month, day);
+            return true;
         }
     }
 

@@ -79,8 +79,6 @@ public class QuestDbBulkCopyTests
     public static IEnumerable<object[]> GetQuestDbConnectionStrings()
     {
         var questDbConn = Environment.GetEnvironmentVariable("ORM_TEST_QUESTDB");
-        if (string.IsNullOrEmpty(questDbConn))
-            yield break;
         yield return [questDbConn];
     }
 

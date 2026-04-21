@@ -31,4 +31,13 @@ public interface ISplitTableService
     /// <param name="endTime">结束时间</param>
     /// <returns>所有分表名</returns>
     IReadOnlyList<string> GetTableNames(string baseTableName, DateTime startTime, DateTime endTime);
+
+    /// <summary>
+    /// 从分表名解析时间
+    /// </summary>
+    /// <param name="tableName">分表名</param>
+    /// <param name="baseTableName">基础表名</param>
+    /// <param name="time">解析出的时间，如果解析失败则为 null</param>
+    /// <returns>是否成功解析</returns>
+    bool TryParseTableTime(string tableName, string baseTableName, out DateTime? time);
 }

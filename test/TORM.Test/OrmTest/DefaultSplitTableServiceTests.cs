@@ -448,6 +448,150 @@ public class DefaultSplitTableServiceTests
 
     #endregion
 
+    #region TryParseTableTime Tests
+
+    [Fact]
+    public void TryParseTableTime_Day_ValidTable_ReturnsTrue()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Day);
+        var result = service.TryParseTableTime("log_20240115", "log", out var time);
+
+        Assert.True(result);
+        Assert.Equal(new DateTime(2024, 1, 15), time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Day_InvalidFormat_ReturnsFalse()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Day);
+        var result = service.TryParseTableTime("log_202401", "log", out var time);
+
+        Assert.False(result);
+        Assert.Null(time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Month_ValidTable_ReturnsTrue()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Month);
+        var result = service.TryParseTableTime("log_202401", "log", out var time);
+
+        Assert.True(result);
+        Assert.Equal(new DateTime(2024, 1, 1), time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Month_InvalidFormat_ReturnsFalse()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Month);
+        var result = service.TryParseTableTime("log_20240115", "log", out var time);
+
+        Assert.False(result);
+        Assert.Null(time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Week_ValidTable_ReturnsTrue()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Week);
+        var result = service.TryParseTableTime("log_20240101", "log", out var time);
+
+        Assert.True(result);
+        Assert.Equal(new DateTime(2024, 1, 1), time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Quarter_ValidTable_ReturnsTrue()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Quarter);
+        var result = service.TryParseTableTime("log_2024Q1", "log", out var time);
+
+        Assert.True(result);
+        Assert.Equal(new DateTime(2024, 1, 1), time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Quarter_Q2_ReturnsCorrectTime()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Quarter);
+        var result = service.TryParseTableTime("log_2024Q2", "log", out var time);
+
+        Assert.True(result);
+        Assert.Equal(new DateTime(2024, 4, 1), time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Quarter_Q4_ReturnsCorrectTime()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Quarter);
+        var result = service.TryParseTableTime("log_2024Q4", "log", out var time);
+
+        Assert.True(result);
+        Assert.Equal(new DateTime(2024, 10, 1), time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Quarter_InvalidFormat_ReturnsFalse()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Quarter);
+        var result = service.TryParseTableTime("log_202401", "log", out var time);
+
+        Assert.False(result);
+        Assert.Null(time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Year_ValidTable_ReturnsTrue()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Year);
+        var result = service.TryParseTableTime("log_2024", "log", out var time);
+
+        Assert.True(result);
+        Assert.Equal(new DateTime(2024, 1, 1), time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_Year_InvalidFormat_ReturnsFalse()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Year);
+        var result = service.TryParseTableTime("log_202401", "log", out var time);
+
+        Assert.False(result);
+        Assert.Null(time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_WrongBaseTable_ReturnsFalse()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Month);
+        var result = service.TryParseTableTime("other_202401", "log", out var time);
+
+        Assert.False(result);
+        Assert.Null(time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_NoSuffix_ReturnsFalse()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.Month);
+        var result = service.TryParseTableTime("log_", "log", out var time);
+
+        Assert.False(result);
+        Assert.Null(time);
+    }
+
+    [Fact]
+    public void TryParseTableTime_None_ReturnsFalse()
+    {
+        var service = new DefaultSplitTableService(SplitTableType.None);
+        var result = service.TryParseTableTime("log", "log", out var time);
+
+        Assert.False(result);
+        Assert.Null(time);
+    }
+
+    #endregion
+
     #region Edge Cases
 
     [Fact]

@@ -84,9 +84,9 @@ public abstract class DbMaintenanceBase : IDbMaintenance
         }
 
         var splitService = Ado.ConnectionConfig.SplitTableService ?? new DefaultSplitTableService(splitType);
-        var tableNames = SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, splitService);
-        int droppedCount = 0;
+        var tableNames = await GetSplitTableNamesAsync(entityInfo, splitService, startTime, endTime, cancellationToken).ConfigureAwait(false);
 
+        int droppedCount = 0;
         foreach (var tableName in tableNames)
         {
             try
@@ -96,11 +96,61 @@ public abstract class DbMaintenanceBase : IDbMaintenance
             }
             catch
             {
-                // 表可能不存在，跳过
             }
         }
 
         return droppedCount;
+    }
+
+    private async Task<IReadOnlyList<string>> GetSplitTableNamesAsync(EntityInfo entityInfo, ISplitTableService splitService, DateTime startTime, DateTime endTime, CancellationToken cancellationToken)
+    {
+        if (startTime == DateTime.MinValue)
+        {
+            return await GetExistingTablesByEndTimeAsync(entityInfo.TableName, splitService, endTime, cancellationToken).ConfigureAwait(false);
+        }
+
+        return SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, splitService);
+    }
+
+    private async Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, ISplitTableService splitService, DateTime endTime, CancellationToken cancellationToken)
+    {
+        var dbMaintenance = CreateDbMaintenance(Ado);
+        if (dbMaintenance == null)
+        {
+            return [baseTableName];
+        }
+
+        var pattern = $"{baseTableName}_%";
+        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
+
+        if (allTables.Count == 0)
+        {
+            return [baseTableName];
+        }
+
+        var result = new List<string>();
+        foreach (var tableName in allTables)
+        {
+            if (splitService.TryParseTableTime(tableName, baseTableName, out var tableTime) && tableTime.HasValue)
+            {
+                if (tableTime.Value <= endTime)
+                {
+                    result.Add(tableName);
+                }
+            }
+            else
+            {
+                result.Add(tableName);
+            }
+        }
+
+        return result.Count > 0 ? result : [baseTableName];
+    }
+
+    private static IDbMaintenance? CreateDbMaintenance(IAdo ado)
+    {
+        var dbProvider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
+        return dbProvider.CreateDbMaintenance(ado);
     }
 
     /// <inheritdoc/>
