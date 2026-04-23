@@ -34,10 +34,11 @@ public class AdoProvider : IAdo
     {
         ConnectionConfig = config;
         DbProvider = dbProvider;
+        config.Aop ??= new AopProvider();
     }
 
     /// <inheritdoc/>
-    public AopProvider Aop { get; } = new();
+    public AopProvider Aop => ConnectionConfig.Aop!;
 
     /// <inheritdoc/>
     public ConnectionConfig ConnectionConfig { get; }

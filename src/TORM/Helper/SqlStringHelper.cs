@@ -29,10 +29,9 @@ namespace TORM
             if (parameters.Count == 0)
                 return sql;
 
-            // 参数字典
-            var dict = parameters;
-            foreach (var kvp in dict)
-                dict[kvp.Key] = FormatValue(kvp.Value);
+            var formattedValues = new Dictionary<string, string>(parameters.Count);
+            foreach (var kvp in parameters)
+                formattedValues[kvp.Key] = FormatValue(kvp.Value);
 
             using var sb = new ValueStringBuilder(sql.Length + parameters.Count * 8);
 
@@ -51,9 +50,9 @@ namespace TORM
 
                     var name = sql.Substring(start, i - start);
 
-                    if (dict.TryGetValue(name, out var value))
+                    if (formattedValues.TryGetValue(name, out var value))
                     {
-                        sb.Append(value.ObjectToString());
+                        sb.Append(value);
                         continue;
                     }
 

@@ -84,7 +84,7 @@ public interface IUpdateable<T> : IBatchSqlString where T : class
     /// </summary>
     /// <param name="startTime">开始时间（时间分表时可选）</param>
     /// <param name="endTime">结束时间（时间分表时可选）</param>
-    IUpdateable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null);
+    IUpdateable<T> Split(DateTime? startTime = null, DateTime? endTime = null);
 
     /// <summary>
     /// 执行更新，返回影响行数

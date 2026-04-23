@@ -49,7 +49,7 @@ public interface IDeleteable<T> : ISqlString where T : class
     /// </summary>
     /// <param name="startTime">开始时间（时间分表时可选）</param>
     /// <param name="endTime">结束时间（时间分表时可选）</param>
-    IDeleteable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null);
+    IDeleteable<T> Split(DateTime? startTime = null, DateTime? endTime = null);
 
     /// <summary>
     /// 执行删除，返回影响行数

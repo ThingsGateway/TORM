@@ -79,7 +79,7 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     }
 
     /// <inheritdoc/>
-    public IOrmQueryable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null)
+    public IOrmQueryable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
         _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
@@ -670,9 +670,17 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <inheritdoc/>
     public virtual async Task<List<T>> ToListAsync(CancellationToken cancellationToken = default)
     {
+        return await ToListAsync(null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 执行查询返回列表（支持传入缓存的分表名称）
+    /// </summary>
+    internal async Task<List<T>> ToListAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken = default)
+    {
         if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
         {
-            return await ToListWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+            return await ToListWithSplitTableAsync(cachedTableNames, cancellationToken).ConfigureAwait(false);
         }
 
         var result = new List<T>();
@@ -682,12 +690,15 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     }
 
     /// <summary>
-    /// 跨分表查询
+    /// 跨分表查询（优化版：支持传入缓存的分表名称，避免重复查询）
     /// </summary>
-    private async Task<List<T>> ToListWithSplitTableAsync(CancellationToken cancellationToken)
+    private async Task<List<T>> ToListWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
     {
-        var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
         var result = new List<T>();
+
+        var needPaging = _take.HasValue || _skip.HasValue;
+        var hasOrderBy = _orderByClauses.Count > 0;
 
         foreach (var tableName in tableNames)
         {
@@ -702,11 +713,22 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
                 queryable._orderByClauses.AddRange(_orderByClauses);
                 queryable._selectColumns = _selectColumns;
                 queryable._projectionMappings = _projectionMappings;
-                queryable._take = _take;
-                queryable._skip = _skip;
                 queryable._tableNameOverride = tableName;
                 queryable._useDistinct = _useDistinct;
                 queryable._aggregateFunction = _aggregateFunction;
+
+                if (needPaging && hasOrderBy)
+                {
+                    var skip = _skip ?? 0;
+                    var take = _take ?? int.MaxValue;
+                    queryable._skip = 0;
+                    queryable._take = skip + take;
+                }
+                else if (needPaging)
+                {
+                    queryable._skip = _skip;
+                    queryable._take = _take;
+                }
 
                 var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
                 result.AddRange(items);
@@ -716,7 +738,70 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
             }
         }
 
+        if (needPaging && hasOrderBy && result.Count > 0)
+        {
+            result = ApplyInMemorySortingAndPaging(result);
+        }
+
         return result;
+    }
+
+    /// <summary>
+    /// 在内存中应用排序和分页
+    /// </summary>
+    private List<T> ApplyInMemorySortingAndPaging(List<T> items)
+    {
+        if (_orderByClauses.Count == 0 || items.Count == 0)
+            return items;
+
+        IOrderedEnumerable<T>? orderedQuery = null;
+
+        for (int i = 0; i < _orderByClauses.Count; i++)
+        {
+            var orderByClause = _orderByClauses[i];
+            var parts = orderByClause.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var columnName = parts[0].Trim('"', '[', ']');
+            var isDescending = parts.Length > 1 && parts[1].Equals("DESC", StringComparison.OrdinalIgnoreCase);
+
+            var col = _entityInfo.Columns.FirstOrDefault(c =>
+                string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(c.PropertyName, columnName, StringComparison.OrdinalIgnoreCase));
+
+            if (col == null) continue;
+
+            var parameter = Expression.Parameter(typeof(T), "x");
+            var property = Expression.Property(parameter, col.PropertyInfo);
+            var lambda = Expression.Lambda<Func<T, object>>(Expression.Convert(property, typeof(object)), parameter);
+
+            if (i == 0)
+            {
+                orderedQuery = isDescending
+                    ? items.OrderByDescending(lambda.Compile())
+                    : items.OrderBy(lambda.Compile());
+            }
+            else if (orderedQuery != null)
+            {
+                orderedQuery = isDescending
+                    ? orderedQuery.ThenByDescending(lambda.Compile())
+                    : orderedQuery.ThenBy(lambda.Compile());
+            }
+        }
+
+        if (orderedQuery != null)
+        {
+            items = orderedQuery.ToList();
+        }
+
+        var skip = _skip ?? 0;
+        var take = _take ?? int.MaxValue;
+
+        if (skip > 0)
+            items = items.Skip(skip).ToList();
+
+        if (take < int.MaxValue)
+            items = items.Take(take).ToList();
+
+        return items;
     }
     /// <summary>
     /// 获取实际操作的表名（支持分表覆盖）
@@ -830,7 +915,13 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
         if (pageNumber < 1) pageNumber = 1;
         if (pageSize < 1) pageSize = 10;
 
-        var total = await CountAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string>? splitTableNames = null;
+        if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            splitTableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var total = await CountAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
 
         var oldSkip = _skip;
         var oldTake = _take;
@@ -839,7 +930,7 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
             _skip = (pageNumber - 1) * pageSize;
             _take = pageSize;
 
-            var records = await ToListAsync(cancellationToken).ConfigureAwait(false);
+            var records = await ToListAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
 
             var pages = (int)System.Math.Ceiling(total / (double)pageSize);
 
@@ -887,9 +978,17 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <inheritdoc/>
     public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
+        return await CountAsync(null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 统计数量（支持传入缓存的分表名称）
+    /// </summary>
+    internal async Task<int> CountAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken = default)
+    {
         if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
         {
-            return await CountWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
+            return await CountWithSplitTableAsync(cachedTableNames, cancellationToken).ConfigureAwait(false);
         }
 
         var (sql, parameters) = BuildSelectSql(countOnly: true);
@@ -899,33 +998,43 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     }
 
     /// <summary>
-    /// 跨分表统计数量
+    /// 跨分表统计数量（优化版：支持传入缓存的分表名称，避免重复查询）
     /// </summary>
-    private async Task<int> CountWithSplitTableAsync(CancellationToken cancellationToken)
+    private async Task<int> CountWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
     {
-        var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
-        int totalCount = 0;
+        var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var tableName in tableNames)
+        if (tableNames.Count == 1)
         {
-            try
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            queryable._whereClauses.AddRange(_whereClauses);
+            foreach (var param in _whereParameters)
             {
-                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                queryable._whereClauses.AddRange(_whereClauses);
-                foreach (var param in _whereParameters)
-                {
-                    queryable._whereParameters.Add(param.Key, param.Value);
-                }
-                queryable._tableNameOverride = tableName;
-
-                totalCount += await queryable.CountAsync(cancellationToken).ConfigureAwait(false);
+                queryable._whereParameters.Add(param.Key, param.Value);
             }
-            catch
-            {
-            }
+            queryable._tableNameOverride = tableNames[0];
+            return await queryable.CountAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return totalCount;
+        var sb = new StringBuilder();
+        sb.Append("SELECT SUM(cnt) FROM (");
+        for (int i = 0; i < tableNames.Count; i++)
+        {
+            if (i > 0) sb.Append(" UNION ALL ");
+            sb.Append("SELECT COUNT(*) AS cnt FROM ");
+            sb.Append(_dbProvider.QuoteName(tableNames[i]));
+
+            if (_whereClauses.Count > 0)
+            {
+                sb.Append(" WHERE ");
+                sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+            }
+        }
+        sb.Append(") AS t");
+
+        var (sql, parameters) = ToSqlString(sb.ToString(), _whereParameters);
+        var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        return Convert.ToInt32(result);
     }
 
     /// <inheritdoc/>

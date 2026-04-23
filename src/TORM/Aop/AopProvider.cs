@@ -36,12 +36,4 @@ public sealed class AopProvider
     /// SQL执行异常时触发
     /// </summary>
     public Action<string, DbParameter[]?, Exception>? OnError { get; set; }
-
-    internal void CopyTo(AopProvider target)
-    {
-        target.OnLogExecuting = OnLogExecuting;
-        target.OnDataExecuting = OnDataExecuting;
-        target.OnLogExecuted = OnLogExecuted;
-        target.OnError = OnError;
-    }
 }

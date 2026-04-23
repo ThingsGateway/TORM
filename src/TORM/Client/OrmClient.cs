@@ -51,7 +51,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// AOP拦截器
     /// </summary>
-    public AopProvider Aop => Ado.Aop;
+    public AopProvider Aop => ConnectionConfig.Aop!;
 
     /// <summary>
     /// CodeFirst，null表示当前数据库不支持
@@ -88,7 +88,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// 单库构造函数
     /// </summary>
-    public OrmClient(ConnectionConfig config)
+    public OrmClient(ConnectionConfig config, Action<OrmClient, ConnectionConfig>? action = null)
     {
         ConnectionConfig = config;
         DbProvider = DbProviderFactory.Create(config.DatabaseType);
@@ -101,12 +101,14 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
 
         if (config.ConfigId == null)
             config.ConfigId = "default";
+
+        action?.Invoke(this, config);
     }
 
     /// <summary>
     /// 多库构造函数，传入多个连接配置，自动按 ConfigId 路由
     /// </summary>
-    public OrmClient(List<ConnectionConfig> configs)
+    public OrmClient(List<ConnectionConfig> configs, Action<OrmClient, ConnectionConfig>? action = null)
     {
         if (configs == null || configs.Count == 0)
             throw new ArgumentException("至少需要一个连接配置", nameof(configs));
@@ -125,6 +127,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         if (primaryConfig.ConfigId == null)
             primaryConfig.ConfigId = "default";
 
+        action?.Invoke(this, primaryConfig);
         // 构建子客户端映射
         if (configs.Count > 1)
         {
@@ -135,6 +138,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
                 if (string.IsNullOrEmpty(cfg.ConfigId))
                     throw new ArgumentException($"多库场景下第 {i + 1} 个配置必须指定 ConfigId");
                 _configClients[cfg.ConfigId] = new OrmClient(cfg, isChild: true);
+                action?.Invoke(_configClients[cfg.ConfigId], cfg);
             }
         }
     }
@@ -164,13 +168,11 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <returns>对应的 OrmClient</returns>
     public OrmClient GetConnection(string configId)
     {
-        if (string.Equals(ConnectionConfig.ConfigId, configId, StringComparison.OrdinalIgnoreCase))
-            return this;
 
         if (_configClients != null && _configClients.TryGetValue(configId, out var client))
             return client;
 
-        throw new InvalidOperationException($"未找到 ConfigId 为 '{configId}' 的连接配置");
+        return this;
     }
 
     /// <summary>
@@ -199,36 +201,13 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
 
         if (_configClients != null)
         {
-            var allConfigs = new List<ConnectionConfig>(_allConfigs.Count);
-            allConfigs.AddRange(_allConfigs);
-            var result = new OrmClient(allConfigs);
+            var result = new OrmClient(_allConfigs);
             result.SplitTableService = SplitTableService;
             result.RowCountSplitTableService = RowCountSplitTableService;
-            CopyAopTo(result);
             return result;
         }
 
-        CopyAopTo(newClient);
         return newClient;
-    }
-
-    /// <summary>
-    /// 复制AOP配置到目标客户端
-    /// </summary>
-    private void CopyAopTo(OrmClient target)
-    {
-        Aop.CopyTo(target.Aop);
-
-        if (_configClients == null || target._configClients == null)
-            return;
-
-        foreach (var (configId, sourceClient) in _configClients)
-        {
-            if (target._configClients.TryGetValue(configId, out var targetClient))
-            {
-                sourceClient.CopyAopTo(targetClient);
-            }
-        }
     }
 
     /// <inheritdoc/>

@@ -49,4 +49,9 @@ public class ConnectionConfig
     /// 记录数分表服务，用于按记录数自动分表。为null时使用默认服务。
     /// </summary>
     public IRowCountSplitTableService? RowCountSplitTableService { get; set; }
+
+    /// <summary>
+    /// AOP拦截器配置。为null时自动创建默认实例。
+    /// </summary>
+    public AopProvider? Aop { get; set; }
 }

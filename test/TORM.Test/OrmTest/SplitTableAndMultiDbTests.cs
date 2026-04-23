@@ -657,7 +657,7 @@ public class RowCountSplitTableTests : OrmTestBase
             var result = await db.InsertableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(15, result);
 
-            var count = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
+            var count = await db.Queryable<RowCountLogEntity>().Split().CountAsync();
             Assert.Equal(15, count);
         }
         finally
@@ -685,7 +685,7 @@ public class RowCountSplitTableTests : OrmTestBase
 
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var result = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var result = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.Equal(25, result.Count);
         }
         finally
@@ -714,7 +714,7 @@ public class RowCountSplitTableTests : OrmTestBase
             var result = await db.BulkCopy<RowCountLogEntity>().SplitTable().BulkInsertAsync(entities);
             Assert.Equal(20, result);
 
-            var count = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
+            var count = await db.Queryable<RowCountLogEntity>().Split().CountAsync();
             Assert.Equal(20, count);
         }
         finally
@@ -750,7 +750,7 @@ public class RowCountSplitTableTests : OrmTestBase
             var result = await db.UpdateableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(5, result);
 
-            var all = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var all = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.All(all, x => Assert.StartsWith("Updated_", x.Message));
         }
         finally
@@ -778,13 +778,13 @@ public class RowCountSplitTableTests : OrmTestBase
 
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var countBefore = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
+            var countBefore = await db.Queryable<RowCountLogEntity>().Split().CountAsync();
             Assert.Equal(5, countBefore);
 
             var result = await db.DeleteableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(5, result);
 
-            var countAfter = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
+            var countAfter = await db.Queryable<RowCountLogEntity>().Split().CountAsync();
             Assert.Equal(0, countAfter);
         }
         finally
@@ -822,12 +822,12 @@ public class HybridSplitTableTests : OrmTestBase
             Assert.Equal(7, result);
 
             var janCount = await db.Queryable<HybridSplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .CountAsync();
             Assert.Equal(6, janCount);
 
             var febCount = await db.Queryable<HybridSplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 2, 1), new DateTime(2024, 2, 28))
+                .Split(new DateTime(2024, 2, 1), new DateTime(2024, 2, 28))
                 .CountAsync();
             Assert.Equal(1, febCount);
         }
@@ -857,7 +857,7 @@ public class HybridSplitTableTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             var result = await db.Queryable<HybridSplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 2, 28))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 2, 28))
                 .ToListAsync();
 
             Assert.Equal(2, result.Count);
@@ -893,7 +893,7 @@ public class HybridSplitTableTests : OrmTestBase
             Assert.Equal(8, result);
 
             var count = await db.Queryable<HybridSplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .CountAsync();
             Assert.Equal(8, count);
         }
@@ -920,14 +920,14 @@ public class HybridSplitTableTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             var countBefore = await db.Queryable<HybridSplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .CountAsync();
             Assert.Equal(1, countBefore);
 
             await db.DeleteableRange(entities).SplitTable().ExecuteAsync();
 
             var countAfter = await db.Queryable<HybridSplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .CountAsync();
             Assert.Equal(0, countAfter);
         }
@@ -962,17 +962,17 @@ public class TimeSplitTableTests : OrmTestBase
             Assert.Equal(3, result);
 
             var janCount = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .CountAsync();
             Assert.Equal(1, janCount);
 
             var febCount = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 2, 1), new DateTime(2024, 2, 28))
+                .Split(new DateTime(2024, 2, 1), new DateTime(2024, 2, 28))
                 .CountAsync();
             Assert.Equal(1, febCount);
 
             var marCount = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 3, 1), new DateTime(2024, 3, 31))
+                .Split(new DateTime(2024, 3, 1), new DateTime(2024, 3, 31))
                 .CountAsync();
             Assert.Equal(1, marCount);
         }
@@ -1000,7 +1000,7 @@ public class TimeSplitTableTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             var result = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .Where(x => x.Message.StartsWith("Test"))
                 .ToListAsync();
 
@@ -1033,7 +1033,7 @@ public class TimeSplitTableTests : OrmTestBase
             Assert.Equal(1, result);
 
             var updated = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .FirstAsync();
             Assert.Equal("Updated", updated.Message);
         }
@@ -1063,7 +1063,7 @@ public class TimeSplitTableTests : OrmTestBase
             Assert.Equal(1, result);
 
             var remaining = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 2, 28))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 2, 28))
                 .ToListAsync();
             Assert.Single(remaining);
             Assert.Equal("ToKeep", remaining[0].Message);
@@ -1095,7 +1095,7 @@ public class TimeSplitTableTests : OrmTestBase
             Assert.Equal(100, result);
 
             var count = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
                 .CountAsync();
             Assert.Equal(100, count);
         }
@@ -1130,7 +1130,7 @@ public class TimeGranularitySplitTableTests : OrmTestBase
             Assert.Equal(3, result);
 
             var count = await db.Queryable<SplitLogDayEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 3))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 3))
                 .CountAsync();
             Assert.Equal(3, count);
         }
@@ -1159,12 +1159,12 @@ public class TimeGranularitySplitTableTests : OrmTestBase
             Assert.Equal(3, result);
 
             var week1Count = await db.Queryable<SplitLogWeekEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 1, 7))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 7))
                 .CountAsync();
             Assert.Equal(2, week1Count);
 
             var week2Count = await db.Queryable<SplitLogWeekEntity>()
-                .SplitByTime(new DateTime(2024, 1, 8), new DateTime(2024, 1, 14))
+                .Split(new DateTime(2024, 1, 8), new DateTime(2024, 1, 14))
                 .CountAsync();
             Assert.Equal(1, week2Count);
         }
@@ -1194,17 +1194,17 @@ public class TimeGranularitySplitTableTests : OrmTestBase
             Assert.Equal(4, result);
 
             var q1Count = await db.Queryable<SplitLogQuarterEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
                 .CountAsync();
             Assert.Equal(2, q1Count);
 
             var q2Count = await db.Queryable<SplitLogQuarterEntity>()
-                .SplitByTime(new DateTime(2024, 4, 1), new DateTime(2024, 6, 30))
+                .Split(new DateTime(2024, 4, 1), new DateTime(2024, 6, 30))
                 .CountAsync();
             Assert.Equal(1, q2Count);
 
             var q4Count = await db.Queryable<SplitLogQuarterEntity>()
-                .SplitByTime(new DateTime(2024, 10, 1), new DateTime(2024, 12, 31))
+                .Split(new DateTime(2024, 10, 1), new DateTime(2024, 12, 31))
                 .CountAsync();
             Assert.Equal(1, q4Count);
         }
@@ -1233,17 +1233,17 @@ public class TimeGranularitySplitTableTests : OrmTestBase
             Assert.Equal(3, result);
 
             var year2023Count = await db.Queryable<SplitLogYearEntity>()
-                .SplitByTime(new DateTime(2023, 1, 1), new DateTime(2023, 12, 31))
+                .Split(new DateTime(2023, 1, 1), new DateTime(2023, 12, 31))
                 .CountAsync();
             Assert.Equal(1, year2023Count);
 
             var year2024Count = await db.Queryable<SplitLogYearEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 12, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 12, 31))
                 .CountAsync();
             Assert.Equal(1, year2024Count);
 
             var year2025Count = await db.Queryable<SplitLogYearEntity>()
-                .SplitByTime(new DateTime(2025, 1, 1), new DateTime(2025, 12, 31))
+                .Split(new DateTime(2025, 1, 1), new DateTime(2025, 12, 31))
                 .CountAsync();
             Assert.Equal(1, year2025Count);
         }
@@ -1455,7 +1455,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             var result2 = await db.InsertableRange(entities2).SplitTable().ExecuteAsync();
             Assert.Equal(5, result2);
 
-            var allCount = await db.Queryable<RowCountLogEntity>().SplitByTime().CountAsync();
+            var allCount = await db.Queryable<RowCountLogEntity>().Split().CountAsync();
             Assert.Equal(10, allCount);
         }
         finally
@@ -1488,7 +1488,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
                 allEntities.AddRange(entities);
             }
 
-            var result = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var result = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.Equal(15, result.Count);
 
             var ids = result.Select(x => x.Id).OrderBy(x => x).ToList();
@@ -1523,14 +1523,14 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
                 await db.InsertableRange(entities).SplitTable().ExecuteAsync();
             }
 
-            var allEntities = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var allEntities = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.Equal(15, allEntities.Count);
 
             var toDelete = allEntities.Where(x => x.Id <= 7).ToList();
             var deleteResult = await db.DeleteableRange(toDelete).SplitTable().ExecuteAsync();
             Assert.Equal(7, deleteResult);
 
-            var remaining = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var remaining = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.Equal(8, remaining.Count);
         }
         finally
@@ -1561,7 +1561,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
                 await db.InsertableRange(entities).SplitTable().ExecuteAsync();
             }
 
-            var allEntities = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var allEntities = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.Equal(10, allEntities.Count);
 
             foreach (var entity in allEntities)
@@ -1572,7 +1572,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             var updateResult = await db.UpdateableRange(allEntities).SplitTable().ExecuteAsync();
             Assert.Equal(10, updateResult);
 
-            var updated = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var updated = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.All(updated, x => Assert.StartsWith("Updated_", x.Message));
         }
         finally
@@ -1601,7 +1601,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             var result = await db.BulkCopy<RowCountLogEntity>().SplitTable().BulkInsertAsync(entities);
             Assert.Equal(25, result);
 
-            var all = await db.Queryable<RowCountLogEntity>().SplitByTime().ToListAsync();
+            var all = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
             Assert.Equal(25, all.Count);
         }
         finally
@@ -1633,7 +1633,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             }
 
             var special = await db.Queryable<RowCountLogEntity>()
-                .SplitByTime()
+                .Split()
                 .Where(x => x.Message.StartsWith("Special"))
                 .ToListAsync();
 
@@ -1667,7 +1667,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             var ordered = await db.Queryable<RowCountLogEntity>()
-                .SplitByTime()
+                .Split()
                 .OrderBy(x => x.Id)
                 .ToListAsync();
 
@@ -1702,7 +1702,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             var result = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(DateTime.MinValue, new DateTime(2024, 2, 28))
+                .Split(DateTime.MinValue, new DateTime(2024, 2, 28))
                 .ToListAsync();
 
             Assert.Equal(3, result.Count);
@@ -1732,14 +1732,14 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             var deleted = await db.Deleteable<SplitLogEntity>()
-                .SplitByTime(DateTime.MinValue, new DateTime(2024, 2, 28))
+                .Split(DateTime.MinValue, new DateTime(2024, 2, 28))
                 .Where(x => true)
                 .ExecuteAsync();
 
             Assert.Equal(2, deleted);
 
             var remaining = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
                 .ToListAsync();
             Assert.Single(remaining);
             Assert.Equal("Mar", remaining[0].Message);
@@ -1768,7 +1768,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             var updated = await db.Updateable<SplitLogEntity>()
-                .SplitByTime(DateTime.MinValue, new DateTime(2024, 2, 28))
+                .Split(DateTime.MinValue, new DateTime(2024, 2, 28))
                 .SetColumns(x => new SplitLogEntity { Message = "Updated" })
                 .Where(x => true)
                 .ExecuteAsync();
@@ -1776,7 +1776,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             Assert.Equal(2, updated);
 
             var result = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
                 .OrderBy(x => x.Id)
                 .ToListAsync();
             Assert.Equal(3, result.Count);
@@ -1812,7 +1812,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             Assert.Equal(2, dropped);
 
             var remaining = await db.Queryable<SplitLogEntity>()
-                .SplitByTime(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
+                .Split(new DateTime(2024, 1, 1), new DateTime(2024, 3, 31))
                 .ToListAsync();
             Assert.Single(remaining);
             Assert.Equal("Mar", remaining[0].Message);

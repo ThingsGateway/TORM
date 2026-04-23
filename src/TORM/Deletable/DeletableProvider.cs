@@ -88,7 +88,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IDeleteable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null)
+    public IDeleteable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
         _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;

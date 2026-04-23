@@ -107,7 +107,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> SplitByTime(DateTime? startTime = null, DateTime? endTime = null)
+    public IUpdateable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
         _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
