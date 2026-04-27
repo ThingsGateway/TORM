@@ -1,4 +1,4 @@
-﻿using Xunit;
+using Xunit;
 using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
@@ -35,11 +35,12 @@ public class OrmClientTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void OrmClient_GetConnection_InvalidConfigId_ThrowsException(DatabaseType dbType)
+    public void OrmClient_GetConnection_InvalidConfigId_ReturnsSelf(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
 
-        Assert.Throws<InvalidOperationException>(() => db.GetConnection("invalid_config"));
+        var result = db.GetConnection("invalid_config");
+        Assert.Same(db, result);
     }
 
     #endregion

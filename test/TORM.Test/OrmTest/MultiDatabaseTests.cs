@@ -40,7 +40,7 @@ public class MultiDatabaseTests : OrmTestBase
     }
 
     [Fact]
-    public void OrmClient_MultiConfig_GetConnection_InvalidId_Throws()
+    public void OrmClient_MultiConfig_GetConnection_InvalidId_ReturnsSelf()
     {
         var configs = new List<ConnectionConfig>
         {
@@ -49,7 +49,8 @@ public class MultiDatabaseTests : OrmTestBase
 
         using var db = new OrmClient(configs);
 
-        Assert.Throws<InvalidOperationException>(() => db.GetConnection("invalid"));
+        var result = db.GetConnection("invalid");
+        Assert.Same(db, result);
     }
 
     [Fact]

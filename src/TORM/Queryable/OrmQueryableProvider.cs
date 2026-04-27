@@ -19,7 +19,7 @@ namespace TORM;
 /// <summary>
 /// 查询操作实现
 /// </summary>
-public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IOrmQueryable<T> where T : class
+public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IOrmQueryable<T> where T : class
 {
     /// <summary>
     /// ADO操作对象
@@ -230,287 +230,6 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
         return new ProjectedQueryable<TTarget>(this);
     }
 
-    private class ProjectedQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TTarget> : IProjectedQueryable<TTarget>
-    {
-        private readonly OrmQueryableProvider<T> _source;
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
-        private readonly Type _targetType;
-
-        public ProjectedQueryable(OrmQueryableProvider<T> source)
-        {
-            _source = source;
-            _targetType = typeof(TTarget);
-        }
-
-        public IProjectedQueryable<TTarget> As(string tableName)
-        {
-            _source.As(tableName);
-            return this;
-        }
-
-        public IProjectedQueryable<TTarget> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters)
-        {
-            _source.Where(whereClause, parameters);
-            return this;
-        }
-
-
-        public IProjectedQueryable<TTarget> OrderBy(string orderByClause)
-        {
-            _source.OrderBy(orderByClause);
-            return this;
-        }
-
-        public IProjectedQueryable<TTarget> OrderBy(IEnumerable<string> sortFields)
-        {
-            _source.OrderBy(sortFields);
-            return this;
-        }
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
-        private Type castType;
-        public IProjectedQueryable<TTarget> Cast([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
-        {
-            castType = type;
-            return this;
-        }
-
-        public IProjectedQueryable<TTarget> OrderByDescending(string orderByClause)
-        {
-            _source.OrderByDescending(orderByClause);
-            return this;
-        }
-
-
-
-        public IProjectedQueryable<TTarget> Take(int count)
-        {
-            _source.Take(count);
-            return this;
-        }
-
-        public IProjectedQueryable<TTarget> Skip(int count)
-        {
-            _source.Skip(count);
-            return this;
-        }
-
-        public IProjectedQueryable<TTarget> Distinct()
-        {
-            _source.Distinct();
-            return this;
-        }
-
-        #region 聚合方法
-
-        public IProjectedQueryable<TResult> Sum<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TResult>()
-        {
-            _source._aggregateFunction = "SUM";
-            return new ProjectedQueryable<TResult>(_source);
-        }
-
-        public IProjectedQueryable<TResult> Avg<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TResult>()
-        {
-            _source._aggregateFunction = "AVG";
-            return new ProjectedQueryable<TResult>(_source);
-        }
-
-        public IProjectedQueryable<TResult> Max<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TResult>()
-        {
-            _source._aggregateFunction = "MAX";
-            return new ProjectedQueryable<TResult>(_source);
-        }
-
-        public IProjectedQueryable<TResult> Min<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TResult>()
-        {
-            _source._aggregateFunction = "MIN";
-            return new ProjectedQueryable<TResult>(_source);
-        }
-
-        public IProjectedQueryable<int> Count()
-        {
-            _source._aggregateFunction = "COUNT";
-            return new ProjectedQueryable<int>(_source);
-        }
-
-        #endregion
-
-        /// <inheritdoc/>
-        public (string Sql, Dictionary<string, object?> Parameters) ToSql()
-        {
-            return _source.BuildSelectSql();
-        }
-
-
-        public async Task<List<TTarget>> ToListAsync(CancellationToken cancellationToken = default)
-        {
-
-            var result = new List<TTarget>();
-
-            using DbDataReader reader = await ToDatas(result, cancellationToken).ConfigureAwait(false);
-
-            return result;
-        }
-
-        public async Task<HashSet<TTarget>> ToHashSetAsync(CancellationToken cancellationToken = default)
-        {
-            var result = new HashSet<TTarget>();
-
-            using DbDataReader reader = await ToDatas(result, cancellationToken).ConfigureAwait(false);
-
-            return result;
-        }
-        /// <summary>
-        /// 分页查询，返回带总数的分页结果
-        /// </summary>
-        public async Task<PagedList<TTarget>> ToPageListAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default)
-        {
-            if (pageNumber < 1) pageNumber = 1;
-            if (pageSize < 1) pageSize = 10;
-
-            var total = await _source.CountAsync(cancellationToken).ConfigureAwait(false);
-
-            var oldSkip = _source._skip;
-            var oldTake = _source._take;
-            try
-            {
-                _source._skip = (pageNumber - 1) * pageSize;
-                _source._take = pageSize;
-
-                var records = await ToListAsync(cancellationToken).ConfigureAwait(false);
-
-                var pages = (int)System.Math.Ceiling(total / (double)pageSize);
-
-                return new PagedList<TTarget>
-                {
-                    Current = pageNumber,
-                    Records = records,
-                    Size = pageSize,
-                    Total = total,
-                    Pages = pages,
-                    HasPrevPages = pageNumber > 1,
-                    HasNextPages = pageNumber * pageSize < total
-                };
-            }
-            finally
-            {
-                _source._skip = oldSkip;
-                _source._take = oldTake;
-            }
-        }
-        private async Task<DbDataReader> ToDatas(ICollection<TTarget> result, CancellationToken cancellationToken)
-        {
-            var (sql, parameters) = _source.BuildSelectSql();
-            var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
-            var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            if (_source._selectColumns?.Count == 1 && _source._projectionMappings == null)
-            {
-                // 直接返回单列值
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    var entity = reader.GetValue(0)!;
-                    var targetType = castType ?? _targetType;
-                    if (targetType != null && entity.GetType() != targetType)
-                        entity = entity.ChangeTypeEx(targetType);
-                    result.Add((TTarget)entity!);
-                }
-                return reader;
-            }
-            else
-            {
-                // 为 TTarget 生成 columnMap
-                var targetEntityInfo = EntityInfo.GetEntityInfo<TTarget>();
-                Dictionary<string, EntityColumnInfo> columnMap;
-
-                if (_source._projectionMappings != null)
-                {
-                    // 使用投影映射中的目标属性名来构建 columnMap
-                    // SQL 中已经使用了别名，所以数据库返回的列名是目标属性名
-                    columnMap = targetEntityInfo.Columns
-                        .Where(c => _source._projectionMappings.Any(m => m.TargetProperty.Equals(c.PropertyName, StringComparison.OrdinalIgnoreCase)))
-                        .ToDictionary(c => c.PropertyName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else if (_source._selectColumns != null)
-                {
-                    columnMap = targetEntityInfo.Columns
-                    .Where(c => _source._selectColumns.Contains(c.PropertyName))
-                    .ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else
-                {
-                    columnMap = targetEntityInfo.ColumnNameKeys;
-                }
-
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    var entity = Activator.CreateInstance<TTarget>();
-                    _source.ReadEntity(reader, entity, columnMap);  // 仍然调用 ReadEntity
-                    result.Add(entity);
-                }
-            }
-
-            return reader;
-        }
-
-        public async Task<TTarget?> FirstAsync(CancellationToken cancellationToken = default)
-        {
-            _source._take = 1;
-            return (await ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
-        }
-
-        public virtual async IAsyncEnumerable<TTarget> ToAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            var (sql, parameters) = _source.BuildSelectSql();
-            var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
-            using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            if (_source._selectColumns?.Count == 1 && _source._projectionMappings == null)
-            {
-                // 直接返回单列值
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    var entity = reader.GetValue(0)!;
-                    var targetType = castType ?? _targetType;
-                    if (targetType != null && entity.GetType() != targetType)
-                        entity = entity.ChangeTypeEx(targetType);
-                    yield return (TTarget)entity;
-                }
-            }
-            else
-            {
-                // 为 TTarget 生成 columnMap
-                var targetEntityInfo = EntityInfo.GetEntityInfo<TTarget>();
-                Dictionary<string, EntityColumnInfo> columnMap;
-
-                if (_source._projectionMappings != null)
-                {
-                    // 使用投影映射中的目标属性名来构建 columnMap
-                    // SQL 中已经使用了别名，所以数据库返回的列名是目标属性名
-                    columnMap = targetEntityInfo.Columns
-                        .Where(c => _source._projectionMappings.Any(m => m.TargetProperty.Equals(c.PropertyName, StringComparison.OrdinalIgnoreCase)))
-                        .ToDictionary(c => c.PropertyName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else if (_source._selectColumns != null)
-                {
-                    columnMap = targetEntityInfo.Columns
-                    .Where(c => _source._selectColumns.Contains(c.PropertyName))
-                    .ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else
-                {
-                    columnMap = targetEntityInfo.ColumnNameKeys;
-                }
-
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    var entity = Activator.CreateInstance<TTarget>();
-                    _source.ReadEntity(reader, entity, columnMap);  // 仍然调用 ReadEntity
-                    yield return entity;
-                }
-            }
-
-
-        }
-
-    }
 
     /// <inheritdoc/>
     public IOrmQueryable<T> Take(int count)
@@ -695,40 +414,41 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     private async Task<List<T>> ToListWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
     {
         var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
-        var result = new List<T>();
+
+        if (tableNames.Count == 0)
+            return [];
+
+        if (tableNames.Count == 1)
+        {
+            try
+            {
+                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                CopyQueryState(queryable);
+                queryable._tableNameOverride = tableNames[0];
+                return await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                return [];
+            }
+        }
 
         var needPaging = _take.HasValue || _skip.HasValue;
         var hasOrderBy = _orderByClauses.Count > 0;
 
+        if (needPaging || hasOrderBy)
+        {
+            return await ToListWithUnionAllAsync(tableNames, cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = new List<T>();
         foreach (var tableName in tableNames)
         {
             try
             {
                 var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                queryable._whereClauses.AddRange(_whereClauses);
-                foreach (var param in _whereParameters)
-                {
-                    queryable._whereParameters.Add(param.Key, param.Value);
-                }
-                queryable._orderByClauses.AddRange(_orderByClauses);
-                queryable._selectColumns = _selectColumns;
-                queryable._projectionMappings = _projectionMappings;
+                CopyQueryState(queryable);
                 queryable._tableNameOverride = tableName;
-                queryable._useDistinct = _useDistinct;
-                queryable._aggregateFunction = _aggregateFunction;
-
-                if (needPaging && hasOrderBy)
-                {
-                    var skip = _skip ?? 0;
-                    var take = _take ?? int.MaxValue;
-                    queryable._skip = 0;
-                    queryable._take = skip + take;
-                }
-                else if (needPaging)
-                {
-                    queryable._skip = _skip;
-                    queryable._take = _take;
-                }
 
                 var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
                 result.AddRange(items);
@@ -738,12 +458,170 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
             }
         }
 
-        if (needPaging && hasOrderBy && result.Count > 0)
+        return result;
+    }
+
+    private void CopyQueryState(OrmQueryableProvider<T> target)
+    {
+        target._whereClauses.AddRange(_whereClauses);
+        foreach (var param in _whereParameters)
         {
-            result = ApplyInMemorySortingAndPaging(result);
+            target._whereParameters.Add(param.Key, param.Value);
+        }
+        target._orderByClauses.AddRange(_orderByClauses);
+        target._selectColumns = _selectColumns != null ? new HashSet<string>(_selectColumns, StringComparer.OrdinalIgnoreCase) : null;
+        target._projectionMappings = _projectionMappings != null ? new List<ProjectionMapping>(_projectionMappings) : null;
+        target._useDistinct = _useDistinct;
+        target._aggregateFunction = _aggregateFunction;
+        target._take = _take;
+        target._skip = _skip;
+        target.whereIndex = whereIndex;
+    }
+
+    private async Task<List<T>> ToListWithUnionAllAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken)
+    {
+        var unionSql = BuildUnionAllSql(tableNames, out var parameters);
+
+        var result = new List<T>();
+        try
+        {
+            using var reader = await ToDatasWithSql(unionSql, parameters, result, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+        return result;
+    }
+
+    private string BuildUnionAllSql(IReadOnlyList<string> tableNames, out Dictionary<string, object?> parameters)
+    {
+        var sb = new StringBuilder(4096);
+        parameters = new Dictionary<string, object?>();
+
+        int? take = _take;
+        int? skip = _skip;
+        var orderByClause = _orderByClauses.Count > 0 ? string.Join(", ", _orderByClauses) : null;
+
+        var needPaging = _take.HasValue || _skip.HasValue;
+
+        if (needPaging)
+        {
+            sb.Append("SELECT * FROM (");
         }
 
-        return result;
+        for (int i = 0; i < tableNames.Count; i++)
+        {
+            if (i > 0)
+                sb.Append(" UNION ALL ");
+
+            sb.Append("SELECT ");
+
+            if (_useDistinct)
+                sb.Append("DISTINCT ");
+
+            AppendSelectColumns(sb);
+
+            sb.Append(" FROM ");
+            sb.Append(_dbProvider.QuoteName(tableNames[i]));
+
+            if (_whereClauses.Count > 0)
+            {
+                sb.Append(" WHERE ");
+                for (int j = 0; j < _whereClauses.Count; j++)
+                {
+                    if (j > 0) sb.Append(" AND ");
+                    sb.Append('(');
+                    sb.Append(_whereClauses[j]);
+                    sb.Append(')');
+                }
+            }
+        }
+
+        if (needPaging)
+        {
+            sb.Append(") AS _union_result ");
+            _dbProvider.SqlBuilder.AppendPageSql(sb, take, skip, orderByClause);
+        }
+        else if (orderByClause != null)
+        {
+            sb.Append(" ORDER BY ");
+            sb.Append(orderByClause);
+        }
+
+        foreach (var param in _whereParameters)
+        {
+            parameters[param.Key] = param.Value;
+        }
+
+        return sb.ToString();
+    }
+
+    private void AppendSelectColumns(StringBuilder sb)
+    {
+        if (_projectionMappings != null && _projectionMappings.Count > 0)
+        {
+            for (int i = 0; i < _projectionMappings.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                var mapping = _projectionMappings[i];
+                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(mapping.SourceProperty, StringComparison.OrdinalIgnoreCase));
+                if (col != null)
+                {
+                    sb.Append(_dbProvider.QuoteName(col.ColumnName));
+                    if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
+                    {
+                        sb.Append(" AS ");
+                        sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
+                    }
+                }
+            }
+        }
+        else if (_selectColumns != null)
+        {
+            var cols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
+            for (int i = 0; i < cols.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(_dbProvider.QuoteName(cols[i].ColumnName));
+            }
+        }
+        else
+        {
+            for (int i = 0; i < _entityInfo.Columns.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(_dbProvider.QuoteName(_entityInfo.Columns[i].ColumnName));
+            }
+        }
+    }
+
+    private async Task<DbDataReader> ToDatasWithSql(string sql, Dictionary<string, object?> parameters, List<T> result, CancellationToken cancellationToken)
+    {
+        var dbParameters = new List<DbParameter>();
+        foreach (var kvp in parameters)
+        {
+            dbParameters.Add(_ado.CreateParameter(kvp.Key, kvp.Value ?? DBNull.Value));
+        }
+
+        var reader = await _ado.ExecuteReaderAsync(sql, dbParameters.ToArray(), cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var columnMap = _entityInfo.ColumnNameKeys;
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var entity = Activator.CreateInstance<T>();
+                ReadEntity(reader, entity, columnMap);
+                result.Add(entity);
+            }
+        }
+        catch
+        {
+            await reader.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return reader;
     }
 
     /// <summary>
@@ -901,8 +779,51 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// </summary>
     public virtual async Task<HashSet<T>> ToHashSetAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await ToHashSetWithSplitTableAsync(null, cancellationToken).ConfigureAwait(false);
+        }
+
         var result = new HashSet<T>();
         using var reader = await ToDatas(result, cancellationToken).ConfigureAwait(false);
+
+        return result;
+    }
+
+    private async Task<HashSet<T>> ToHashSetWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
+    {
+        var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+
+        if (tableNames.Count == 0)
+            return [];
+
+        if (tableNames.Count == 1)
+        {
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableNames[0];
+            return await queryable.ToHashSetAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = new HashSet<T>();
+        foreach (var tableName in tableNames)
+        {
+            try
+            {
+                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                CopyQueryState(queryable);
+                queryable._tableNameOverride = tableName;
+
+                var items = await queryable.ToHashSetAsync(cancellationToken).ConfigureAwait(false);
+                foreach (var item in items)
+                {
+                    result.Add(item);
+                }
+            }
+            catch
+            {
+            }
+        }
 
         return result;
     }
@@ -1040,6 +961,11 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <inheritdoc/>
     public virtual async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            return await AnyWithSplitTableAsync(null, cancellationToken).ConfigureAwait(false);
+        }
+
         var oldTake = _take;
         try
         {
@@ -1053,6 +979,30 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
         {
             _take = oldTake;
         }
+    }
+
+    private async Task<bool> AnyWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
+    {
+        var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var tableName in tableNames)
+        {
+            try
+            {
+                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                CopyQueryState(queryable);
+                queryable._tableNameOverride = tableName;
+
+                var hasAny = await queryable.AnyAsync(cancellationToken).ConfigureAwait(false);
+                if (hasAny)
+                    return true;
+            }
+            catch
+            {
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc/>
@@ -1098,6 +1048,15 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <inheritdoc/>
     public virtual async IAsyncEnumerable<T> ToAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
+        {
+            await foreach (var item in ToAsyncEnumerableWithSplitTableAsync(null, cancellationToken).ConfigureAwait(false))
+            {
+                yield return item;
+            }
+            yield break;
+        }
+
         var (sql, parameters) = BuildSelectSql();
         var (sql1, parameters1) = ToSqlString(sql, parameters);
 
@@ -1109,6 +1068,38 @@ public class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
             var entity = Activator.CreateInstance<T>();
             ReadEntity(reader, entity, columnMap);
             yield return entity;
+        }
+    }
+
+    private async IAsyncEnumerable<T> ToAsyncEnumerableWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+
+        if (tableNames.Count == 0)
+            yield break;
+
+        if (tableNames.Count == 1)
+        {
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableNames[0];
+            await foreach (var item in queryable.ToAsyncEnumerable(cancellationToken).ConfigureAwait(false))
+            {
+                yield return item;
+            }
+            yield break;
+        }
+
+        foreach (var tableName in tableNames)
+        {
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableName;
+
+            await foreach (var item in queryable.ToAsyncEnumerable(cancellationToken).ConfigureAwait(false))
+            {
+                yield return item;
+            }
         }
     }
 

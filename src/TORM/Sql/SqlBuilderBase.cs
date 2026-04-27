@@ -193,6 +193,10 @@ public abstract class SqlBuilderBase : ISqlBuilder
         {
             sb.Append($" LIMIT {take.Value}");
         }
+        else if (skip.HasValue)
+        {
+            sb.Append($" LIMIT {int.MaxValue}");
+        }
         if (skip.HasValue)
         {
             sb.Append($" OFFSET {skip.Value}");
