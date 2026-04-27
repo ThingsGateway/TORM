@@ -79,7 +79,7 @@ public class QuestDbBulkCopyTests
     public static IEnumerable<object[]> GetQuestDbConnectionStrings()
     {
         var questDbConn = Environment.GetEnvironmentVariable("ORM_TEST_QUESTDB");
-        yield return [questDbConn];
+        yield return [questDbConn!];
     }
 
     private static async Task<OrmClient> CreateClient(string connectionString)
