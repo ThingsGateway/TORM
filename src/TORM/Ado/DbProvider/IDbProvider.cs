@@ -79,6 +79,22 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     IAdo CreateAdo(ConnectionConfig config) => new AdoProvider(config, this);
 
     /// <summary>
+    /// 可选清空池等资源，ADO实例在Dispose时会调用此方法，默认不做任何操作
+    /// </summary>
+    /// <param name="ado"></param>
+    /// <returns></returns>
+    ValueTask AdoCleanAsync(IAdo ado)
+    {
+        AdoClean(ado);
+        return ValueTask.CompletedTask;
+    }
+    /// <summary>
+    /// 可选清空池等资源，ADO实例在Dispose时会调用此方法，默认不做任何操作
+    /// </summary>
+    /// <param name="ado"></param>
+    /// <returns></returns>
+    void AdoClean(IAdo ado);
+    /// <summary>
     /// 创建CodeFirst实例，null表示不支持
     /// </summary>
     ICodeFirst? CreateCodeFirst(IAdo ado, IDbMaintenance dbMaintenance) => null;

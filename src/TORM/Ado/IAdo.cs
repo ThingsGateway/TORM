@@ -63,6 +63,11 @@ public interface IAdo : IAsyncDisposable, IDisposable
     DbTransaction? Transaction { get; }
 
     /// <summary>
+    /// 当前数据库连接，可能未打开
+    /// </summary>
+    DbConnection DbConnection { get; }
+
+    /// <summary>
     /// 开始事务
     /// </summary>
     Task BeginTransactionAsync(CancellationToken cancellationToken = default);

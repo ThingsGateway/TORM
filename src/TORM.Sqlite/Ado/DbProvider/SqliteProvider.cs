@@ -80,6 +80,20 @@ public sealed class SqliteProvider : IDbProvider
         => new SqliteCodeFirst(ado, this, dbMaintenance);
 
     /// <inheritdoc/>
+    public void AdoClean(IAdo ado)
+    {
+        try
+        {
+            if (ado.DbConnection is SqliteConnection sqliteConnection)
+                Microsoft.Data.Sqlite.SqliteConnection.ClearPool(sqliteConnection);
+        }
+        catch
+        {
+
+        }
+    }
+
+    /// <inheritdoc/>
     public IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
         => new SqliteBulkCopyProvider<T>(ado, this);
 

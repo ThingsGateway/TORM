@@ -80,6 +80,8 @@ public sealed class PostgreSqlProvider : IDbProvider
         => new PostgreSqlCodeFirst(ado, this, dbMaintenance);
 
     /// <inheritdoc/>
+    public void AdoClean(IAdo ado) { }
+    /// <inheritdoc/>
     public IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
         => new PostgreSqlBulkCopyProvider<T>(ado, this);
 

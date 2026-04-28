@@ -68,6 +68,8 @@ public sealed class QuestDbProvider : IDbProvider
     }
 
     /// <inheritdoc/>
+    public void AdoClean(IAdo ado) { }
+    /// <inheritdoc/>
     public IInsertable<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities) where T : class
     {
         throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");

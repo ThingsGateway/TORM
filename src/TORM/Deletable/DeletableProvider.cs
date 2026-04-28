@@ -392,7 +392,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <inheritdoc/>
     public (string Sql, Dictionary<string, object?> Parameters) ToSql()
     {
-        var parameters = new Dictionary<string, object?>();
+        var parameters = new Dictionary<string, object?>(_inPrimaryKeyValues?.Length ?? 1);
         using var sb = new ValueStringBuilder();
 
         var tableName = _dbProvider.QuoteName(GetTableName());

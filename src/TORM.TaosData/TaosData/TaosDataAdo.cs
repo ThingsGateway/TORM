@@ -88,14 +88,16 @@ public class TaosDataAdo : IDisposable, IAsyncDisposable, IAdo
     /// <inheritdoc/>
     private string ConnectionString { get; }
 
-    private DbConnection DbConnection { get; set; }
+    /// <inheritdoc/>
+    public DbConnection DbConnection { get; private set; }
     private ConnectionConfig DbConnectionConfig { get; set; }
     /// <inheritdoc/>
     public ConnectionConfig ConnectionConfig => DbConnectionConfig;
 
     /// <inheritdoc/>
     public DbTransaction? Transaction => null;
-
+    /// <inheritdoc/>
+    public void AdoClean(IAdo ado) { }
     /// <inheritdoc/>
     public virtual DbConnection CreateConnection()
     {

@@ -76,6 +76,9 @@ public sealed class MySqlProvider : IDbProvider
         => new MySqlDbMaintenance(ado, this);
 
     /// <inheritdoc/>
+    public void AdoClean(IAdo ado) { }
+
+    /// <inheritdoc/>
     public ICodeFirst CreateCodeFirst(IAdo ado, IDbMaintenance dbMaintenance)
         => new MySqlCodeFirst(ado, this, dbMaintenance);
 

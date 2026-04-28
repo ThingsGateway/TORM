@@ -46,7 +46,9 @@ public class AdoProvider : IAdo
     /// <inheritdoc/>
     public DbTransaction? Transaction => _transaction;
 
-    private DbConnection DbConnection { get; set; }
+    /// <inheritdoc/>
+    public DbConnection DbConnection { get; private set; }
+
     /// <inheritdoc/>
     public virtual DbConnection CreateConnection()
     {
@@ -236,6 +238,7 @@ public class AdoProvider : IAdo
         if (DbConnection != null)
         {
             await DbConnection.DisposeAsync().ConfigureAwait(false);
+            await DbProvider.AdoCleanAsync(this).ConfigureAwait(false);
         }
     }
 
@@ -247,6 +250,7 @@ public class AdoProvider : IAdo
         if (DbConnection != null)
         {
             DbConnection.Dispose();
+            DbProvider.AdoClean(this);
         }
     }
 }
