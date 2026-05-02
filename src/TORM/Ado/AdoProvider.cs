@@ -233,7 +233,6 @@ public class AdoProvider : IAdo
         if (_transaction != null)
         {
             await _transaction.DisposeAsync().ConfigureAwait(false);
-            _transaction = null;
         }
         if (DbConnection != null)
         {
@@ -246,11 +245,7 @@ public class AdoProvider : IAdo
     public virtual void Dispose()
     {
         _transaction?.Dispose();
-        _transaction = null;
-        if (DbConnection != null)
-        {
-            DbConnection.Dispose();
-            DbProvider.AdoClean(this);
-        }
+        DbConnection?.Dispose();
+        DbProvider?.AdoClean(this);
     }
 }
