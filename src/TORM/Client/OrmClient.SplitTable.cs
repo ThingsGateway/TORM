@@ -22,7 +22,7 @@ public partial class OrmClient
     /// <summary>
     /// 获取实体对应的时间分表服务
     /// </summary>
-    internal ISplitTableService? GetSplitTableService<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
+    public ISplitTableService? GetSplitTableService<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
         if (SplitTableService != null)
@@ -37,7 +37,7 @@ public partial class OrmClient
     /// <summary>
     /// 获取实体对应的记录数分表服务
     /// </summary>
-    internal IRowCountSplitTableService? GetRowCountSplitTableService<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
+    public IRowCountSplitTableService? GetRowCountSplitTableService<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
         if (entityInfo.MaxRowCount <= 0)
