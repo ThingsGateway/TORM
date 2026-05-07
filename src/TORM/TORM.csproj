@@ -24,8 +24,12 @@
 	</PropertyGroup>
 
 
-	<ItemGroup>
+	<ItemGroup Condition="'$(Configuration)' == 'Release' OR  ! $([System.String]::Copy('$(SolutionName)').StartsWith('ThingsGatewayRuntimeAll'))">
 		<PackageReference Include="TUtility" Version="$(TUtilityVersion)" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(Configuration)' == 'Debug' AND  $([System.String]::Copy('$(SolutionName)').StartsWith('ThingsGatewayRuntimeAll'))">
+		<ProjectReference Include="..\..\..\TUtility\src\TUtility\TUtility.csproj" />
 	</ItemGroup>
 
 	<!-- 编译时引用分析器（不加入运行时引用） -->
