@@ -912,6 +912,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
             eventArgs.Reset(entity, column, GetTableName(), dataExecutingType, value);
             _ado.Aop.OnDataExecuting?.Invoke(eventArgs);
             value = eventArgs.Value;
+            eventArgs.Reset(default, default, default, default, default);
             DataExecutingEventArgsPool.TryPut(eventArgs);
         }
         var type = column.PropertyType;
