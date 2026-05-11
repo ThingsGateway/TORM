@@ -43,6 +43,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     private string? _tableNameOverride;
     private bool _useDistinct;
     private string? _aggregateFunction;
+    private bool _explicitPaging;
+    private int? _explicitTake;
+    private int? _explicitSkip;
     private SplitTableContext _splitTableContext = SplitTableContext.Disabled;
     private ISplitTableService? _splitTableService;
     private IRowCountSplitTableService? _rowCountSplitTableService;
@@ -235,6 +238,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     public IOrmQueryable<T> Take(int count)
     {
         _take = count;
+        _explicitTake = count;
+        _explicitPaging = true;
         return this;
     }
 
@@ -242,6 +247,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     public IOrmQueryable<T> Skip(int count)
     {
         _skip = count;
+        _explicitSkip = count;
+        _explicitPaging = true;
         return this;
     }
 
@@ -378,6 +385,84 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 sb.Append(" ORDER BY ");
                 sb.Append(orderByResult);
             }
+        }
+        else if (_aggregateFunction != null && _explicitPaging)
+        {
+            var innerSb = new StringBuilder(256);
+            innerSb.Append("SELECT ");
+            if (_useDistinct)
+                innerSb.Append("DISTINCT ");
+
+            if (_selectColumns?.Count == 1)
+            {
+                var columnName = _selectColumns.First();
+                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
+                if (col != null)
+                {
+                    innerSb.Append(_dbProvider.QuoteName(col.ColumnName));
+                }
+            }
+            else
+            {
+                innerSb.Append('*');
+            }
+
+            innerSb.Append(" FROM ");
+            innerSb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+
+            if (_whereClauses.Count > 0)
+            {
+                innerSb.Append(" WHERE ");
+                innerSb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+            }
+
+            string? orderByResult = null;
+            if (_orderByClauses.Count > 0)
+            {
+                orderByResult = string.Join(", ", _orderByClauses);
+            }
+
+            if (_explicitTake.HasValue || _explicitSkip.HasValue)
+            {
+                _dbProvider.SqlBuilder.AppendPageSql(innerSb, _explicitTake, _explicitSkip, orderByResult);
+            }
+            else if (!string.IsNullOrEmpty(orderByResult))
+            {
+                innerSb.Append(" ORDER BY ");
+                innerSb.Append(orderByResult);
+            }
+
+            sb.Clear();
+            sb.Append("SELECT ");
+            sb.Append(_aggregateFunction);
+            sb.Append('(');
+            if (_aggregateFunction == "COUNT")
+            {
+                sb.Append('*');
+            }
+            else if (_selectColumns?.Count == 1)
+            {
+                var columnName = _selectColumns.First();
+                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
+                if (col != null)
+                {
+                    if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
+                    {
+                        sb.Append(_dbProvider.GetCastToDoubleExpression(_dbProvider.QuoteName(col.ColumnName)));
+                    }
+                    else
+                    {
+                        sb.Append(_dbProvider.QuoteName(col.ColumnName));
+                    }
+                }
+            }
+            else
+            {
+                sb.Append('*');
+            }
+            sb.Append(") FROM (");
+            sb.Append(innerSb);
+            sb.Append(") t");
         }
 
         return (sb.ToString(), _whereParameters);

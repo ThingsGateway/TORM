@@ -187,7 +187,7 @@ public partial class OrmQueryableProvider<T> where T : class
             var (sql, parameters) = _source.BuildSelectSql();
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            if (_source._selectColumns?.Count == 1 && _source._projectionMappings == null)
+            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._aggregateFunction != null))
             {
                 // 直接返回单列值
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -247,7 +247,7 @@ public partial class OrmQueryableProvider<T> where T : class
             var (sql, parameters) = _source.BuildSelectSql();
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            if (_source._selectColumns?.Count == 1 && _source._projectionMappings == null)
+            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._aggregateFunction != null))
             {
                 // 直接返回单列值
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
