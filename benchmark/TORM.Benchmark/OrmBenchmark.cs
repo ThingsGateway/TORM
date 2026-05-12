@@ -273,14 +273,14 @@ public class OrmBenchmark
     [BenchmarkCategory("UpdateBatch_1000")]
     public async Task TORM_UpdateBatch_1000()
     {
-        await _ormClient.UpdateableRange(_users1000).ExecuteAsync().ConfigureAwait(false);
+        await _ormClient.UpdatableRange(_users1000).ExecuteAsync().ConfigureAwait(false);
     }
 
     [Benchmark]
     [BenchmarkCategory("UpdateBatch_1000")]
     public async Task SqlSugar_UpdateBatch_1000()
     {
-        await _sqlSugarClient.Updateable(_users1000).ExecuteCommandAsync().ConfigureAwait(false);
+        await _sqlSugarClient.Updatable(_users1000).ExecuteCommandAsync().ConfigureAwait(false);
     }
 
     [Benchmark]
@@ -329,14 +329,14 @@ public class OrmBenchmark
     [BenchmarkCategory("SaveBatch_1000")]
     public Task TORM_SaveBatchUpsert_1000()
     {
-        return _ormClient.Saveable<TestUser>(_users1000).ExecuteAsync();
+        return _ormClient.Savable<TestUser>(_users1000).ExecuteAsync();
     }
 
     [Benchmark]
     [BenchmarkCategory("SaveBatch_1000")]
     public Task TORM_SaveBatch_1000()
     {
-        return _ormClient.Saveable<TestUser>(_users1000).UseLegacyMode().ExecuteAsync();
+        return _ormClient.Savable<TestUser>(_users1000).UseLegacyMode().ExecuteAsync();
     }
 
     [Benchmark]

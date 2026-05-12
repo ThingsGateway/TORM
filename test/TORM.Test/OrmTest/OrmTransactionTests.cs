@@ -76,7 +76,7 @@ public class OrmTransactionTests : OrmTestBase
                 var user = CreateTestUser(2);
                 await db.Insertable(user).ExecuteAsync();
                 user.Name = "UpdatedName";
-                await db.Updateable(user).ExecuteAsync();
+                await db.Updatable(user).ExecuteAsync();
 
                 // 删除
                 await db.Deletable<TestUser>().Where(x => x.Id == 2).ExecuteAsync();
@@ -249,24 +249,24 @@ public class OrmTransactionTests : OrmTestBase
 
     #endregion
 
-    #region Transaction with Saveable and BulkCopy
+    #region Transaction with Savable and BulkCopy
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Transaction_UseTranAsync_WithSaveable_CommitsSuccessfully(DatabaseType dbType, string connectionString)
+    public async Task Transaction_UseTranAsync_WithSavable_CommitsSuccessfully(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await db.UseTranAsync(async () =>
             {
-                var entity = new TestSaveableEntity { Id = 1, Name = "transaction_test", Score = 90 };
-                await db.Saveable(entity).ExecuteAsync();
+                var entity = new TestSavableEntity { Id = 1, Name = "transaction_test", Score = 90 };
+                await db.Savable(entity).ExecuteAsync();
             });
 
-            var result = await db.Queryable<TestSaveableEntity>().FirstAsync();
+            var result = await db.Queryable<TestSavableEntity>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("transaction_test", result.Name);
         }
@@ -283,19 +283,19 @@ public class OrmTransactionTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await db.UseTranAsync(async () =>
             {
-                var entities = new List<TestSaveableEntity>
+                var entities = new List<TestSavableEntity>
                 {
                     new() { Id = 1, Name = "bulk1", Score = 90 },
                     new() { Id = 2, Name = "bulk2", Score = 80 }
                 };
-                await db.BulkCopy<TestSaveableEntity>().BulkInsertAsync(entities);
+                await db.BulkCopy<TestSavableEntity>().BulkInsertAsync(entities);
             });
 
-            var count = await db.Queryable<TestSaveableEntity>().CountAsync();
+            var count = await db.Queryable<TestSavableEntity>().CountAsync();
             Assert.Equal(2, count);
         }
         finally
@@ -308,8 +308,8 @@ public class OrmTransactionTests : OrmTestBase
 
     #region Test Models
 
-    [OrmTable(TableName = "TestSaveableEntity")]
-    public class TestSaveableEntity
+    [OrmTable(TableName = "TestSavableEntity")]
+    public class TestSavableEntity
     {
         [OrmColumn(IsPrimaryKey = true)]
         public int Id { get; set; }

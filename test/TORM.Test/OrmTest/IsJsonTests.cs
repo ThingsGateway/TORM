@@ -82,11 +82,11 @@ public class IsJsonTests : OrmTestBase
 
     #endregion
 
-    #region IsJson Updateable
+    #region IsJson Updatable
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void IsJson_Updateable_ToSqlString_SerializesJsonParams(DatabaseType dbType)
+    public void IsJson_Updatable_ToSqlString_SerializesJsonParams(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var entity = new TestJsonEntity
@@ -96,7 +96,7 @@ public class IsJsonTests : OrmTestBase
             Payload = new JsonPayload { Key = "k2", Value = 99 },
             Tags = [10, 20]
         };
-        var (sql, parameters) = db.Updateable(entity).ToSql();
+        var (sql, parameters) = db.Updatable(entity).ToSql();
         Assert.Contains(db.DbProvider.QuoteName("Payload"), sql);
 
         var payloadParam = parameters.FirstOrDefault(p => p.Key.Contains("Payload"));
@@ -200,7 +200,7 @@ public class IsJsonTests : OrmTestBase
             entity.Name = "modified";
             entity.Payload = new JsonPayload { Key = "b", Value = 2 };
             entity.Tags = [2, 3];
-            await db.Updateable(entity).ExecuteAsync();
+            await db.Updatable(entity).ExecuteAsync();
 
             var result = await db.Queryable<TestJsonEntity>().FirstAsync();
             Assert.NotNull(result);

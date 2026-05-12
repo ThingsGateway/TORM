@@ -370,7 +370,7 @@ public class CodeFirstTests : OrmTestBase
             inserted.UpdateTime = updateTime;
             inserted.Description = "UpdatedDesc";
 
-            await db.Updateable(inserted).ExecuteAsync();
+            await db.Updatable(inserted).ExecuteAsync();
 
             var updatedList = await db.Queryable<CfIgnoreTest>().ToListAsync();
             Assert.Single(updatedList);

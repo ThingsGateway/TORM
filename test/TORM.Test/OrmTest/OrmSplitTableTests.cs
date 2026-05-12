@@ -83,7 +83,7 @@ public class OrmSplitTableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
+    public async Task Updatable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -94,7 +94,7 @@ public class OrmSplitTableTests : OrmTestBase
             await db.Insertable(user).ExecuteAsync();
 
             user.Name = "UpdatedName";
-            await db.Updateable(user)
+            await db.Updatable(user)
                 .As("test_user")
                 .ExecuteAsync();
 
@@ -136,19 +136,19 @@ public class OrmSplitTableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
+    public async Task Savable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entity = new TestSaveableEntity { Id = 1, Name = "split_test", Score = 90 };
-            await db.Saveable(entity)
-                .As("TestSaveableEntity") // 使用实体的默认表名
+            var entity = new TestSavableEntity { Id = 1, Name = "split_test", Score = 90 };
+            await db.Savable(entity)
+                .As("TestSavableEntity") // 使用实体的默认表名
                 .ExecuteAsync();
 
-            var result = await db.Queryable<TestSaveableEntity>().FirstAsync();
+            var result = await db.Queryable<TestSavableEntity>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("split_test", result.Name);
         }
@@ -165,19 +165,19 @@ public class OrmSplitTableTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entities = new List<TestSaveableEntity>
+            var entities = new List<TestSavableEntity>
             {
                 new() { Id = 1, Name = "bulk_split1", Score = 90 },
                 new() { Id = 2, Name = "bulk_split2", Score = 80 }
             };
 
-            await db.BulkCopy<TestSaveableEntity>()
-                .As("TestSaveableEntity") // 使用实体的默认表名
+            await db.BulkCopy<TestSavableEntity>()
+                .As("TestSavableEntity") // 使用实体的默认表名
                 .BulkInsertAsync(entities);
 
-            var count = await db.Queryable<TestSaveableEntity>().CountAsync();
+            var count = await db.Queryable<TestSavableEntity>().CountAsync();
             Assert.Equal(2, count);
         }
         finally
@@ -248,8 +248,8 @@ public class OrmSplitTableTests : OrmTestBase
 
     #region Test Models and Classes
 
-    [OrmTable(TableName = "TestSaveableEntity")]
-    public class TestSaveableEntity
+    [OrmTable(TableName = "TestSavableEntity")]
+    public class TestSavableEntity
     {
         [OrmColumn(IsPrimaryKey = true)]
         public int Id { get; set; }

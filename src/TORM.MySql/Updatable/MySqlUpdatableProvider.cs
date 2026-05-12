@@ -13,8 +13,8 @@ namespace TORM;
 /// <summary>
 /// MySQL更新操作
 /// </summary>
-public class MySqlUpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>
-    : UpdateableProvider<T> where T : class
+public class MySqlUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>
+    : UpdatableProvider<T> where T : class
 {
     /// <summary>
     /// 构造函数
@@ -22,5 +22,5 @@ public class MySqlUpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public MySqlUpdateableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
+    public MySqlUpdatableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
 }

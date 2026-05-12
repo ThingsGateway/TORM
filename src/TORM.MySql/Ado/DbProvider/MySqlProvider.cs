@@ -60,16 +60,16 @@ public sealed class MySqlProvider : IDbProvider
         => new MySqlInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISaveable<T> CreateSaveable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
-        => new MySqlSaveableProvider<T>(ado, this, entities);
+    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+        => new MySqlSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
         => new MySqlDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdateable<T> CreateUpdateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
-        => new MySqlUpdateableProvider<T>(ado, this, entities);
+    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+        => new MySqlUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDbMaintenance CreateDbMaintenance(IAdo ado)

@@ -125,14 +125,14 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// <summary>
     /// 创建更新操作
     /// </summary>
-    IUpdateable<T> CreateUpdateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
-        => new UpdateableProvider<T>(ado, this, entities);
+    IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+        => new UpdatableProvider<T>(ado, this, entities);
 
     /// <summary>
     /// 创建插入或更新操作
     /// </summary>
-    ISaveable<T> CreateSaveable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
-        => new SaveableProvider<T>(ado, this, entities);
+    ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+        => new SavableProvider<T>(ado, this, entities);
 
     /// <summary>
     /// 创建大数据批量操作

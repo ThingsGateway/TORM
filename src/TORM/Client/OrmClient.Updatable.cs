@@ -18,40 +18,40 @@ public partial class OrmClient
     /// <summary>
     /// 更新单个实体
     /// </summary>
-    public IUpdateable<T> Updateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
+    public IUpdatable<T> Updatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
     {
         var client = GetClientForEntity<T>();
-        var updateable = client.DbProvider.CreateUpdateable<T>(client.Ado, [entity]);
-        if (updateable is UpdateableProvider<T> provider)
+        var updatable = client.DbProvider.CreateUpdatable<T>(client.Ado, [entity]);
+        if (updatable is UpdatableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return updateable;
+        return updatable;
     }
     /// <summary>
     /// 更新单个实体
     /// </summary>
-    public IUpdateable<T> Updateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
+    public IUpdatable<T> Updatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
-        var updateable = client.DbProvider.CreateUpdateable<T>(client.Ado, null);
-        if (updateable is UpdateableProvider<T> provider)
+        var updatable = client.DbProvider.CreateUpdatable<T>(client.Ado, null);
+        if (updatable is UpdatableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return updateable;
+        return updatable;
     }
     /// <summary>
     /// 更新多个实体
     /// </summary>
-    public IUpdateable<T> UpdateableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
+    public IUpdatable<T> UpdatableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
     {
         var client = GetClientForEntity<T>();
-        var updateable = client.DbProvider.CreateUpdateable<T>(client.Ado, entities);
-        if (updateable is UpdateableProvider<T> provider)
+        var updatable = client.DbProvider.CreateUpdatable<T>(client.Ado, entities);
+        if (updatable is UpdatableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return updateable;
+        return updatable;
     }
 }

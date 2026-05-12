@@ -87,7 +87,7 @@ public class OrmOtherTests : OrmTestBase
             }
         };
 
-        var (_, parameters) = db.Updateable(user).ToSql();
+        var (_, parameters) = db.Updatable(user).ToSql();
         var nameParam = parameters.First(p => p.Key.Contains("user_name"));
 
         Assert.Equal("update_modified", user.Name);
@@ -177,11 +177,11 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_ToSqlString_PerDatabase(DatabaseType dbType)
+    public void Updatable_ToSqlString_PerDatabase(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = CreateTestUser();
-        var (sql, _) = db.Updateable(user).ToSql();
+        var (sql, _) = db.Updatable(user).ToSql();
         Assert.Contains("UPDATE", sql);
         Assert.Contains("SET", sql);
         Assert.Contains("WHERE", sql);
@@ -238,11 +238,11 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_CompositePK_ToSqlString(DatabaseType dbType)
+    public void Updatable_CompositePK_ToSqlString(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var order = new TestOrder { OrderId = 1, ProductId = 100, OrderName = "Updated", Amount = 19.99m };
-        var (sql, _) = db.Updateable(order).ToSql();
+        var (sql, _) = db.Updatable(order).ToSql();
         Assert.Contains("UPDATE", sql);
         Assert.Contains("SET", sql);
         Assert.Contains("WHERE", sql);
@@ -333,11 +333,11 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_FullChain_UpdateColumns_Where_Expression(DatabaseType dbType)
+    public void Updatable_FullChain_UpdateColumns_Where_Expression(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = CreateTestUser();
-        var (sql, _) = db.Updateable(user)
+        var (sql, _) = db.Updatable(user)
             .UpdateColumns(x => new { x.Name, x.Score })
             .Where(x => x.Age > 20)
             .ToSql();
@@ -396,12 +396,12 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_EnumAsString_True_StoresString(DatabaseType dbType)
+    public void Updatable_EnumAsString_True_StoresString(DatabaseType dbType)
     {
         using var db = new OrmClient(new ConnectionConfig { DatabaseType = dbType, EnumAsString = true });
         var user = CreateTestUser();
         user.Status = TestStatus.Deleted;
-        var (_, parameters) = db.Updateable(user).ToSql();
+        var (_, parameters) = db.Updatable(user).ToSql();
         var statusParam = parameters.FirstOrDefault(p => p.Key.Contains("Status"));
         Assert.Equal("Deleted", statusParam.Value);
     }
@@ -436,11 +436,11 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_MappedColumnName(DatabaseType dbType)
+    public void Updatable_MappedColumnName(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = CreateTestUser();
-        var (sql, _) = db.Updateable(user).ToSql();
+        var (sql, _) = db.Updatable(user).ToSql();
         Assert.Contains(db.DbProvider.QuoteName("user_name"), sql);
     }
 

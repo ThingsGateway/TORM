@@ -60,16 +60,16 @@ public sealed class PostgreSqlProvider : IDbProvider
         => new PostgreSqlInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISaveable<T> CreateSaveable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
-        => new PostgreSqlSaveableProvider<T>(ado, this, entities);
+    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+        => new PostgreSqlSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
         => new PostgreSqlDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdateable<T> CreateUpdateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
-        => new PostgreSqlUpdateableProvider<T>(ado, this, entities);
+    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+        => new PostgreSqlUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDbMaintenance CreateDbMaintenance(IAdo ado)

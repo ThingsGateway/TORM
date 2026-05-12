@@ -16,7 +16,7 @@ namespace TORM;
 /// <summary>
 /// 插入或更新操作实现，先查询数据库判断记录是否存在，再分别执行INSERT和UPDATE
 /// </summary>
-public class SaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : ISaveable<T> where T : class
+public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : ISavable<T> where T : class
 {
     /// <summary>
     /// ADO操作对象
@@ -70,7 +70,7 @@ public class SaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMem
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public SaveableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities)
+    public SavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -79,68 +79,68 @@ public class SaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMem
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> UpdateColumns(params string[] columns)
+    public ISavable<T> UpdateColumns(params string[] columns)
     {
         _updateColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> UpdateColumns(Expression<Func<T, object>> expression)
+    public ISavable<T> UpdateColumns(Expression<Func<T, object>> expression)
     {
         _updateColumns = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> IgnoreColumns(params string[] columns)
+    public ISavable<T> IgnoreColumns(params string[] columns)
     {
         _ignoreColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> IgnoreColumns(Expression<Func<T, object>> expression)
+    public ISavable<T> IgnoreColumns(Expression<Func<T, object>> expression)
     {
         _ignoreColumns = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> WhereColumns(params string[] columns)
+    public ISavable<T> WhereColumns(params string[] columns)
     {
         _whereColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
     /// <inheritdoc/>
-    public ISaveable<T> WhereColumns(HashSet<string> columns)
+    public ISavable<T> WhereColumns(HashSet<string> columns)
     {
         _whereColumnNames = columns;
         return this;
     }
     /// <inheritdoc/>
-    public ISaveable<T> WhereColumns(Expression<Func<T, object>> expression)
+    public ISavable<T> WhereColumns(Expression<Func<T, object>> expression)
     {
         _whereColumnNames = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> As(string tableName)
+    public ISavable<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> BatchSize(int batchSize)
+    public ISavable<T> BatchSize(int batchSize)
     {
         _batchSize = batchSize > 0 ? batchSize : null;
         return this;
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> UseLegacyMode()
+    public ISavable<T> UseLegacyMode()
     {
         _useLegacyMode = true;
         return this;
@@ -267,17 +267,17 @@ public class SaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMem
 
             if (toUpdate.Count > 0)
             {
-                var updateable = _dbProvider.CreateUpdateable<T>(_ado, toUpdate);
+                var updatable = _dbProvider.CreateUpdatable<T>(_ado, toUpdate);
                 if (_updateColumns != null)
-                    updateable.UpdateColumns(_updateColumns.ToArray());
+                    updatable.UpdateColumns(_updateColumns.ToArray());
                 if (_ignoreColumns != null)
-                    updateable.IgnoreColumns(_ignoreColumns.ToArray());
+                    updatable.IgnoreColumns(_ignoreColumns.ToArray());
                 if (_whereColumnNames != null)
-                    updateable.WhereColumns(_whereColumnNames.ToArray());
+                    updatable.WhereColumns(_whereColumnNames.ToArray());
                 if (_tableNameOverride != null)
-                    updateable.As(_tableNameOverride);
-                updateable.BatchSize(_batchSize ?? 0);
-                totalAffected += await updateable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+                    updatable.As(_tableNameOverride);
+                updatable.BatchSize(_batchSize ?? 0);
+                totalAffected += await updatable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
             }
 
             if (ownTransaction)

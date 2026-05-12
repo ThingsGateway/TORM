@@ -13,14 +13,14 @@ using System.Data.Common;
 namespace TORM;
 
 /// <summary>
-/// MySQL插入或更新操作，使用 ON DUPLICATE KEY UPDATE 语法
+/// SqlServer插入或更新操作，使用 MERGE INTO 语法
 /// </summary>
-public class MySqlSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SaveableProvider<T> where T : class
+public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SavableProvider<T> where T : class
 {
     /// <summary>
     /// 构造函数
     /// </summary>
-    public MySqlSaveableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public SqlServerSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
@@ -35,12 +35,11 @@ public class MySqlSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         var updateColumns = GetUpdateColumns(insertColumns);
         var conflictColumns = GetWhereColumns();
         var effectiveEntityInfo = GetEffectiveEntityInfo();
-        var batchSize = _batchSize ?? 500;
+        var batchSize = _batchSize ?? 100;
 
         int totalAffected = 0;
-        var entityList = _entities;
 
-        foreach (var batch in entityList.Chunk(batchSize))
+        foreach (var batch in _entities.Chunk(batchSize))
         {
             var sql = _dbProvider.SqlBuilder.BuildUpsert(effectiveEntityInfo, insertColumns, updateColumns, conflictColumns, batch.Length);
             var dbParameters = new DbParameter[batch.Length * insertColumns.Length];
@@ -61,5 +60,33 @@ public class MySqlSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         }
 
         return totalAffected;
+    }
+
+    /// <summary>
+    /// 检查是否可以使用原生UPSERT
+    /// </summary>
+    protected override bool CanUseNativeUpsert()
+    {
+        if (_useLegacyMode)
+            return false;
+
+        var whereColumns = GetWhereColumns();
+        foreach (var col in whereColumns)
+        {
+            if (col.IsIdentity)
+                return false;
+
+            if (col.IsPrimaryKey)
+                continue;
+
+            var hasUniqueIndex = _entityInfo.Indexes?.Any(idx =>
+                idx.IsUnique &&
+                idx.Columns.Count == 1 &&
+                idx.Columns.Contains(col.ColumnName)) == true;
+
+            if (!hasUniqueIndex)
+                return false;
+        }
+        return true;
     }
 }

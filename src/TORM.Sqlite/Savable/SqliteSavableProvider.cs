@@ -15,12 +15,12 @@ namespace TORM;
 /// <summary>
 /// SQLite插入或更新操作，优化性能：复用command/SQL/参数
 /// </summary>
-public class SqliteSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SaveableProvider<T> where T : class
+public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SavableProvider<T> where T : class
 {
     /// <summary>
     /// 构造函数
     /// </summary>
-    public SqliteSaveableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public SqliteSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)

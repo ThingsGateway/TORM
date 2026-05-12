@@ -268,13 +268,13 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// </summary>
     private async Task<int> ExecuteOnTableAsync(IEnumerable<T>? entities, string tableName, CancellationToken cancellationToken)
     {
-        var Deletable = new DeletableProvider<T>(_ado, _dbProvider, entities);
-        Deletable._whereClause = _whereClause;
-        Deletable._whereParameters = _whereParameters;
-        Deletable._inPrimaryKeyValues = _inPrimaryKeyValues;
-        Deletable._tableNameOverride = tableName;
+        var deletable = new DeletableProvider<T>(_ado, _dbProvider, entities);
+        deletable._whereClause = _whereClause;
+        deletable._whereParameters = _whereParameters;
+        deletable._inPrimaryKeyValues = _inPrimaryKeyValues;
+        deletable._tableNameOverride = tableName;
 
-        return await Deletable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        return await deletable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

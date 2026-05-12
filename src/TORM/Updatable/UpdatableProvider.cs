@@ -18,7 +18,7 @@ namespace TORM;
 /// <summary>
 /// 更新操作实现
 /// </summary>
-public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IUpdateable<T> where T : class
+public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IUpdatable<T> where T : class
 {
     /// <summary>
     /// ADO接口
@@ -65,7 +65,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <param name="ado">ADO接口</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public UpdateableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities)
+    public UpdatableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -76,7 +76,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <summary>
     /// 设置分表服务（内部使用）
     /// </summary>
-    internal UpdateableProvider<T> WithSplitTableServices(
+    internal UpdatableProvider<T> WithSplitTableServices(
         ISplitTableService? splitTableService,
         IRowCountSplitTableService? rowCountSplitTableService)
     {
@@ -86,28 +86,28 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> As(string tableName)
+    public IUpdatable<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> BatchSize(int batchSize)
+    public IUpdatable<T> BatchSize(int batchSize)
     {
         _batchSize = batchSize > 0 ? batchSize : null;
         return this;
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> SplitTable()
+    public IUpdatable<T> SplitTable()
     {
         _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
+    public IUpdatable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
         _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
@@ -123,35 +123,35 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     protected string GetTableName() => _tableNameOverride ?? _entityInfo.TableName;
 
     /// <inheritdoc/>
-    public IUpdateable<T> UpdateColumns(params string[] columns)
+    public IUpdatable<T> UpdateColumns(params string[] columns)
     {
         _updateColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> UpdateColumns(Expression<Func<T, object>> expression)
+    public IUpdatable<T> UpdateColumns(Expression<Func<T, object>> expression)
     {
         _updateColumns = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> IgnoreColumns(params string[] columns)
+    public IUpdatable<T> IgnoreColumns(params string[] columns)
     {
         _ignoreColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> IgnoreColumns(Expression<Func<T, object>> expression)
+    public IUpdatable<T> IgnoreColumns(Expression<Func<T, object>> expression)
     {
         _ignoreColumns = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> WhereColumns(params string[] columns)
+    public IUpdatable<T> WhereColumns(params string[] columns)
     {
         _whereColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         _customWhereClause = null;
@@ -160,7 +160,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> WhereColumns(Expression<Func<T, object>> expression)
+    public IUpdatable<T> WhereColumns(Expression<Func<T, object>> expression)
     {
         _whereColumnNames = ExpressionHelper.ExtractPropertyNames(expression);
         _customWhereClause = null;
@@ -169,7 +169,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> WhereByPrimaryKey()
+    public IUpdatable<T> WhereByPrimaryKey()
     {
         _whereColumnNames = null;
         _customWhereClause = null;
@@ -178,7 +178,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> Where(string whereClause)
+    public IUpdatable<T> Where(string whereClause)
     {
         _whereColumnNames = null;
         _customWhereClause = whereClause;
@@ -188,7 +188,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     private int whereIndex = 0;
     /// <inheritdoc/>
-    public IUpdateable<T> Where(Expression<Func<T, bool>> expression)
+    public IUpdatable<T> Where(Expression<Func<T, bool>> expression)
     {
         var visitor = new ExpressionToSqlVisitor(_entityInfo, _dbProvider);
         var (sql, parameters) = visitor.Resolve(expression, ref whereIndex);
@@ -372,19 +372,19 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// </summary>
     private async Task<int> ExecuteOnTableAsync(IEnumerable<T>? entities, string tableName, CancellationToken cancellationToken)
     {
-        var updateable = new UpdateableProvider<T>(_ado, _dbProvider, entities);
-        updateable._updateColumns = _updateColumns;
-        updateable._ignoreColumns = _ignoreColumns;
-        updateable._whereColumnNames = _whereColumnNames;
-        updateable._customWhereClause = _customWhereClause;
-        updateable._customWhereParams = _customWhereParams;
-        updateable._batchSize = _batchSize;
-        updateable._setColumnValueGetters = _setColumnValueGetters;
-        updateable._setColumnSqlExpressions = _setColumnSqlExpressions;
-        updateable._setColumnSqlParams = _setColumnSqlParams;
-        updateable._tableNameOverride = tableName;
+        var updatable = new UpdatableProvider<T>(_ado, _dbProvider, entities);
+        updatable._updateColumns = _updateColumns;
+        updatable._ignoreColumns = _ignoreColumns;
+        updatable._whereColumnNames = _whereColumnNames;
+        updatable._customWhereClause = _customWhereClause;
+        updatable._customWhereParams = _customWhereParams;
+        updatable._batchSize = _batchSize;
+        updatable._setColumnValueGetters = _setColumnValueGetters;
+        updatable._setColumnSqlExpressions = _setColumnSqlExpressions;
+        updatable._setColumnSqlParams = _setColumnSqlParams;
+        updatable._tableNameOverride = tableName;
 
-        return await updateable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        return await updatable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -743,7 +743,7 @@ public class UpdateableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// 直接设置更新值（支持匿名对象、实体或表达式计算）
     /// </summary>
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "类型来自表达式树中已知的静态类型")]
-    public IUpdateable<T> SetColumns(Expression<Func<T, T>> columns)
+    public IUpdatable<T> SetColumns(Expression<Func<T, T>> columns)
     {
         ArgumentNullException.ThrowIfNull(columns);
         _updateColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

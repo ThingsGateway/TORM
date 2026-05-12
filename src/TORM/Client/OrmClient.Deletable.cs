@@ -21,12 +21,12 @@ public partial class OrmClient
     public IDeletable<T> Deletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
     {
         var client = GetClientForEntity<T>();
-        var Deletable = client.DbProvider.CreateDeletable<T>(client.Ado, [entity]);
-        if (Deletable is DeletableProvider<T> provider)
+        var deletable = client.DbProvider.CreateDeletable<T>(client.Ado, [entity]);
+        if (deletable is DeletableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return Deletable;
+        return deletable;
     }
 
     /// <summary>
@@ -35,12 +35,12 @@ public partial class OrmClient
     public IDeletable<T> DeletableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
     {
         var client = GetClientForEntity<T>();
-        var Deletable = client.DbProvider.CreateDeletable<T>(client.Ado, entities);
-        if (Deletable is DeletableProvider<T> provider)
+        var deletable = client.DbProvider.CreateDeletable<T>(client.Ado, entities);
+        if (deletable is DeletableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return Deletable;
+        return deletable;
     }
 
     /// <summary>
@@ -49,11 +49,11 @@ public partial class OrmClient
     public IDeletable<T> Deletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
-        var Deletable = client.DbProvider.CreateDeletable<T>(client.Ado);
-        if (Deletable is DeletableProvider<T> provider)
+        var deletable = client.DbProvider.CreateDeletable<T>(client.Ado);
+        if (deletable is DeletableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return Deletable;
+        return deletable;
     }
 }

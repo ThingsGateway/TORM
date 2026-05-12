@@ -3,13 +3,13 @@ using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
 
-public class OrmUpdateableExecutionTests : OrmTestBase
+public class OrmUpdatableExecutionTests : OrmTestBase
 {
     #region ExecuteAsync
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_UpdatesSingleEntityByPrimaryKey(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_UpdatesSingleEntityByPrimaryKey(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -21,7 +21,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
             user.Name = "UpdatedAlice";
             user.Age = 26;
-            var affected = await db.Updateable(user).ExecuteAsync();
+            var affected = await db.Updatable(user).ExecuteAsync();
 
             Assert.Equal(1, affected);
 
@@ -38,7 +38,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_UpdatesMultipleEntities(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_UpdatesMultipleEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -53,7 +53,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
                 user.IsActive = false;
             }
 
-            var affected = await db.UpdateableRange(users).ExecuteAsync();
+            var affected = await db.UpdatableRange(users).ExecuteAsync();
 
             Assert.Equal(3, affected);
 
@@ -68,7 +68,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_WithUpdateColumns_UpdatesOnlySpecifiedColumns(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_WithUpdateColumns_UpdatesOnlySpecifiedColumns(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -80,7 +80,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
             user.Name = "PartialUpdate";
             user.Age = 99;
-            var affected = await db.Updateable(user)
+            var affected = await db.Updatable(user)
                 .UpdateColumns("Name")
                 .ExecuteAsync();
 
@@ -99,7 +99,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_WithIgnoreColumns_IgnoresSpecifiedColumns(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_WithIgnoreColumns_IgnoresSpecifiedColumns(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -111,7 +111,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
             user.Name = "IgnoreUpdate";
             user.Score = 999;
-            var affected = await db.Updateable(user)
+            var affected = await db.Updatable(user)
                 .IgnoreColumns("Score")
                 .ExecuteAsync();
 
@@ -130,7 +130,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_WithWhereCondition_UpdatesMatchingEntities(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_WithWhereCondition_UpdatesMatchingEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -140,7 +140,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.Updateable<TestUser>()
+            var affected = await db.Updatable<TestUser>()
                 .SetColumns(x => new TestUser { IsActive = false })
                 .Where(x => x.Age > 30)
                 .ExecuteAsync();
@@ -166,7 +166,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_WithWhereColumns_UsesCustomWhereColumns(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_WithWhereColumns_UsesCustomWhereColumns(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -177,7 +177,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             await db.Insertable(user).ExecuteAsync();
 
             var newUser = new TestUser { Name = "Alice", Age = 30 };
-            var affected = await db.Updateable(newUser)
+            var affected = await db.Updatable(newUser)
                 .WhereColumns("Name")
                 .ExecuteAsync();
 
@@ -195,7 +195,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_WithWhereByPrimaryKey_OverridesCustomWhere(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_WithWhereByPrimaryKey_OverridesCustomWhere(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -205,7 +205,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            var affected = await db.Updateable(user)
+            var affected = await db.Updatable(user)
                 .Where("1=0")
                 .WhereByPrimaryKey()
                 .ExecuteAsync();
@@ -224,7 +224,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_SetColumns_WithAnonymousType_UpdatesSpecifiedColumns(DatabaseType dbType, string connectionString)
+    public async Task Updatable_SetColumns_WithAnonymousType_UpdatesSpecifiedColumns(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -237,7 +237,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             user.Name = "SetColumnsTest";
             user.Score = 95.5;
 
-            var affected = await db.Updateable(user)
+            var affected = await db.Updatable(user)
                 .UpdateColumns("Name", "Score")
                 .ExecuteAsync();
 
@@ -257,7 +257,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_SetColumns_WithEntityType_UpdatesAllColumnsExceptPrimaryKey(DatabaseType dbType, string connectionString)
+    public async Task Updatable_SetColumns_WithEntityType_UpdatesAllColumnsExceptPrimaryKey(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -267,7 +267,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            var affected = await db.Updateable<TestUser>()
+            var affected = await db.Updatable<TestUser>()
                 .SetColumns(x => new TestUser { Name = "FullUpdate", Age = 30, Score = 85.0 })
                 .Where(x => x.Id == 1)
                 .ExecuteAsync();
@@ -288,11 +288,11 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     #endregion
 
-    #region Updateable with As method (table name override)
+    #region Updatable with As method (table name override)
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
+    public async Task Updatable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -303,7 +303,7 @@ public class OrmUpdateableExecutionTests : OrmTestBase
             await db.Insertable(user).ExecuteAsync();
 
             user.Name = "TableNameOverride";
-            var affected = await db.Updateable(user)
+            var affected = await db.Updatable(user)
                 .As("test_user")
                 .ExecuteAsync();
 
@@ -321,18 +321,18 @@ public class OrmUpdateableExecutionTests : OrmTestBase
 
     #endregion
 
-    #region Updateable with Empty List
+    #region Updatable with Empty List
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Updateable_ExecuteAsync_EmptyList_ReturnsZero(DatabaseType dbType, string connectionString)
+    public async Task Updatable_ExecuteAsync_EmptyList_ReturnsZero(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
             await db.CodeFirst!.InitTableAsync<TestUser>();
 
-            var affected = await db.UpdateableRange(Array.Empty<TestUser>()).ExecuteAsync();
+            var affected = await db.UpdatableRange(Array.Empty<TestUser>()).ExecuteAsync();
 
             Assert.True(affected <= 0);
         }

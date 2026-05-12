@@ -98,8 +98,8 @@ public class CfCustomType
     public string? Remark { get; set; }
 }
 
-[OrmTable(TableName = "TestSaveableEntity")]
-public class TestSaveableEntityPascalCase
+[OrmTable(TableName = "TestSavableEntity")]
+public class TestSavableEntityPascalCase
 {
     [OrmColumn(IsPrimaryKey = true)]
     public int Id { get; set; }
@@ -173,11 +173,11 @@ public abstract class OrmTestBase
             await db.DbMaintenance.DropTableAsync<TestUser>();
             await db.DbMaintenance.DropTableAsync<TestOrder>();
             await db.DbMaintenance.DropTableAsync<TestJsonEntity>();
-            await db.DbMaintenance.DropTableAsync<TestSaveableEntity>();
-            await db.DbMaintenance.DropTableAsync<TestSaveableIdentity>();
-            await db.DbMaintenance.DropTableAsync<TestSaveableUniqueEntity>();
-            await db.DbMaintenance.DropTableAsync<TestSaveableNullableEntity>();
-            await db.DbMaintenance.DropTableAsync<TestSaveableEntityPascalCase>();
+            await db.DbMaintenance.DropTableAsync<TestSavableEntity>();
+            await db.DbMaintenance.DropTableAsync<TestSavableIdentity>();
+            await db.DbMaintenance.DropTableAsync<TestSavableUniqueEntity>();
+            await db.DbMaintenance.DropTableAsync<TestSavableNullableEntity>();
+            await db.DbMaintenance.DropTableAsync<TestSavableEntityPascalCase>();
             await db.DbMaintenance.DropTableAsync<SplitLogEntity>();
             await db.DbMaintenance.DropTableAsync<SplitLogWeekEntity>();
             await db.DbMaintenance.DropTableAsync<SplitLogQuarterEntity>();

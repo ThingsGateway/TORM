@@ -60,16 +60,16 @@ public sealed class SqlServerProvider : IDbProvider
         => new SqlServerInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISaveable<T> CreateSaveable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
-        => new SqlServerSaveableProvider<T>(ado, this, entities);
+    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+        => new SqlServerSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
         => new SqlServerDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdateable<T> CreateUpdateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
-        => new SqlServerUpdateableProvider<T>(ado, this, entities);
+    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+        => new SqlServerUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDbMaintenance CreateDbMaintenance(IAdo ado)

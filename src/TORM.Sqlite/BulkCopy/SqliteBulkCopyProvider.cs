@@ -11,7 +11,7 @@
 namespace TORM;
 
 /// <summary>
-/// SQLite 大数据批量操作，直接使用 Insertable/Updateable/Saveable 实现
+/// SQLite 大数据批量操作，直接使用 Insertable/Updatable/Savable 实现
 /// </summary>
 public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : BulkCopyProvider<T> where T : class
 {
@@ -49,22 +49,22 @@ public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <inheritdoc/>
     public override Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        var updateable = _dbProvider.CreateUpdateable<T>(_ado, entities);
+        var updatable = _dbProvider.CreateUpdatable<T>(_ado, entities);
         if (_tableNameOverride != null)
-            updateable.As(_tableNameOverride);
+            updatable.As(_tableNameOverride);
         if (_whereColumnNames != null)
-            updateable.WhereColumns(_whereColumnNames.ToArray());
-        return updateable.ExecuteAsync(cancellationToken);
+            updatable.WhereColumns(_whereColumnNames.ToArray());
+        return updatable.ExecuteAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
     public override Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        var saveable = _dbProvider.CreateSaveable<T>(_ado, entities);
+        var savable = _dbProvider.CreateSavable<T>(_ado, entities);
         if (_tableNameOverride != null)
-            saveable.As(_tableNameOverride);
+            savable.As(_tableNameOverride);
         if (_whereColumnNames != null)
-            saveable.WhereColumns(_whereColumnNames);
-        return saveable.ExecuteAsync(cancellationToken);
+            savable.WhereColumns(_whereColumnNames);
+        return savable.ExecuteAsync(cancellationToken);
     }
 }

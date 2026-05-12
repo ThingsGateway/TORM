@@ -8,21 +8,19 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-using Npgsql;
-using NpgsqlTypes;
 using System.Data.Common;
 
 namespace TORM;
 
 /// <summary>
-/// PostgreSQL插入或更新操作，使用 ON CONFLICT DO UPDATE 语法
+/// MySQL插入或更新操作，使用 ON DUPLICATE KEY UPDATE 语法
 /// </summary>
-public class PostgreSqlSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SaveableProvider<T> where T : class
+public class MySqlSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SavableProvider<T> where T : class
 {
     /// <summary>
     /// 构造函数
     /// </summary>
-    public PostgreSqlSaveableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public MySqlSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
@@ -55,7 +53,7 @@ public class PostgreSqlSaveableProvider<[DynamicallyAccessedMembers(DynamicallyA
                 {
                     var column = insertColumns[col];
                     var value = GetConvertedValue(entity, column);
-                    dbParameters[paramIndex++] = CreateParameter($"@{column.ColumnName}_{row}", value, column);
+                    dbParameters[paramIndex++] = _dbProvider.CreateParameter($"@{column.ColumnName}_{row}", value ?? DBNull.Value);
                 }
             }
 
@@ -63,22 +61,5 @@ public class PostgreSqlSaveableProvider<[DynamicallyAccessedMembers(DynamicallyA
         }
 
         return totalAffected;
-    }
-
-    /// <summary>
-    /// 创建PostgreSQL参数
-    /// </summary>
-    /// <param name="parameterName">参数名</param>
-    /// <param name="value">参数值</param>
-    /// <param name="column">列信息</param>
-    /// <returns>DbParameter</returns>
-    private static DbParameter CreateParameter(string parameterName, object? value, EntityColumnInfo column)
-    {
-        var param = new NpgsqlParameter(parameterName, value ?? DBNull.Value);
-        if (column.IsJson)
-        {
-            param.NpgsqlDbType = NpgsqlDbType.Jsonb;
-        }
-        return param;
     }
 }

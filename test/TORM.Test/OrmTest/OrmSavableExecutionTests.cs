@@ -3,25 +3,25 @@ using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
 
-public class OrmSaveableExecutionTests : OrmTestBase
+public class OrmSavableExecutionTests : OrmTestBase
 {
     #region SplitAsync
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_SplitAsync_SplitsEntitiesCorrectly(DatabaseType dbType, string connectionString)
+    public async Task Savable_SplitAsync_SplitsEntitiesCorrectly(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // 插入一些初始数据
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
-            await db.Insertable(new TestSaveableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
 
             // 准备要保存的实体列表（包含已存在和不存在的）
-            var entities = new List<TestSaveableEntity>
+            var entities = new List<TestSavableEntity>
             {
                 new() { Id = 1, Name = "alice_updated", Score = 95 }, // 已存在，应该更新
                 new() { Id = 2, Name = "bob_updated", Score = 85 }, // 已存在，应该更新
@@ -29,7 +29,7 @@ public class OrmSaveableExecutionTests : OrmTestBase
                 new() { Id = 4, Name = "david", Score = 60 }, // 不存在，应该插入
             };
 
-            var (toInsert, toUpdate) = await db.Saveable(entities).SplitAsync();
+            var (toInsert, toUpdate) = await db.Savable(entities).SplitAsync();
 
             Assert.Equal(2, toInsert.Count);
             Assert.Equal(2, toUpdate.Count);
@@ -50,14 +50,14 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_SplitAsync_EmptyList_ReturnsEmptyLists(DatabaseType dbType, string connectionString)
+    public async Task Savable_SplitAsync_EmptyList_ReturnsEmptyLists(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var (toInsert, toUpdate) = await db.Saveable(new List<TestSaveableEntity>()).SplitAsync();
+            var (toInsert, toUpdate) = await db.Savable(new List<TestSavableEntity>()).SplitAsync();
 
             Assert.Empty(toInsert);
             Assert.Empty(toUpdate);
@@ -70,20 +70,20 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_SplitAsync_AllNewEntities_ReturnsAllToInsert(DatabaseType dbType, string connectionString)
+    public async Task Savable_SplitAsync_AllNewEntities_ReturnsAllToInsert(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entities = new List<TestSaveableEntity>
+            var entities = new List<TestSavableEntity>
             {
                 new() { Id = 1, Name = "new1", Score = 90 },
                 new() { Id = 2, Name = "new2", Score = 80 }
             };
 
-            var (toInsert, toUpdate) = await db.Saveable(entities).SplitAsync();
+            var (toInsert, toUpdate) = await db.Savable(entities).SplitAsync();
 
             Assert.Equal(2, toInsert.Count);
             Assert.Empty(toUpdate);
@@ -96,24 +96,24 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_SplitAsync_AllExistingEntities_ReturnsAllToUpdate(DatabaseType dbType, string connectionString)
+    public async Task Savable_SplitAsync_AllExistingEntities_ReturnsAllToUpdate(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // 插入初始数据
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "existing1", Score = 90 }).ExecuteAsync();
-            await db.Insertable(new TestSaveableEntity { Id = 2, Name = "existing2", Score = 80 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "existing1", Score = 90 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 2, Name = "existing2", Score = 80 }).ExecuteAsync();
 
-            var entities = new List<TestSaveableEntity>
+            var entities = new List<TestSavableEntity>
             {
                 new() { Id = 1, Name = "updated1", Score = 95 },
                 new() { Id = 2, Name = "updated2", Score = 85 }
             };
 
-            var (toInsert, toUpdate) = await db.Saveable(entities).SplitAsync();
+            var (toInsert, toUpdate) = await db.Savable(entities).SplitAsync();
 
             Assert.Empty(toInsert);
             Assert.Equal(2, toUpdate.Count);
@@ -126,24 +126,24 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_SplitAsync_WithWhereColumns_SplitsByCustomColumns(DatabaseType dbType, string connectionString)
+    public async Task Savable_SplitAsync_WithWhereColumns_SplitsByCustomColumns(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // 插入初始数据
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
 
             // 使用Name列作为匹配条件
-            var entities = new List<TestSaveableEntity>
+            var entities = new List<TestSavableEntity>
             {
                 new() { Id = 99, Name = "alice", Score = 95 }, // 应该更新（Name匹配）
                 new() { Id = 2, Name = "bob", Score = 80 } // 应该插入（Name不匹配）
             };
 
-            var (toInsert, toUpdate) = await db.Saveable(entities)
+            var (toInsert, toUpdate) = await db.Savable(entities)
                 .WhereColumns("Name")
                 .SplitAsync();
 
@@ -165,19 +165,19 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_ExecuteAsync_InsertsNewEntities(DatabaseType dbType, string connectionString)
+    public async Task Savable_ExecuteAsync_InsertsNewEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entity = new TestSaveableEntity { Id = 1, Name = "new_entity", Score = 90 };
-            var affected = await db.Saveable(entity).ExecuteAsync();
+            var entity = new TestSavableEntity { Id = 1, Name = "new_entity", Score = 90 };
+            var affected = await db.Savable(entity).ExecuteAsync();
 
             Assert.True(affected > 0);
 
-            var result = await db.Queryable<TestSaveableEntity>().FirstAsync();
+            var result = await db.Queryable<TestSavableEntity>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("new_entity", result.Name);
             Assert.Equal(90, result.Score);
@@ -190,23 +190,23 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_ExecuteAsync_UpdatesExistingEntities(DatabaseType dbType, string connectionString)
+    public async Task Savable_ExecuteAsync_UpdatesExistingEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // 插入初始数据
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "original", Score = 80 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "original", Score = 80 }).ExecuteAsync();
 
             // 更新实体
-            var entity = new TestSaveableEntity { Id = 1, Name = "updated", Score = 95 };
-            var affected = await db.Saveable(entity).ExecuteAsync();
+            var entity = new TestSavableEntity { Id = 1, Name = "updated", Score = 95 };
+            var affected = await db.Savable(entity).ExecuteAsync();
 
             Assert.True(affected > 0);
 
-            var result = await db.Queryable<TestSaveableEntity>().FirstAsync();
+            var result = await db.Queryable<TestSavableEntity>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("updated", result.Name);
             Assert.Equal(95, result.Score);
@@ -219,30 +219,30 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_ExecuteAsync_BulkUpsert_InsertsAndUpdates(DatabaseType dbType, string connectionString)
+    public async Task Savable_ExecuteAsync_BulkUpsert_InsertsAndUpdates(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // 插入初始数据
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
-            await db.Insertable(new TestSaveableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
 
             // 准备要保存的实体列表（包含已存在和不存在的）
-            var entities = new List<TestSaveableEntity>
+            var entities = new List<TestSavableEntity>
             {
                 new() { Id = 1, Name = "alice_updated", Score = 95 }, // 更新
                 new() { Id = 2, Name = "bob_updated", Score = 85 }, // 更新
                 new() { Id = 3, Name = "charlie", Score = 70 }, // 插入
             };
 
-            var affected = await db.Saveable(entities).ExecuteAsync();
+            var affected = await db.Savable(entities).ExecuteAsync();
 
             Assert.True(affected > 0);
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Equal(3, results.Count);
 
             // 验证更新
@@ -267,25 +267,25 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_ExecuteAsync_WithUpdateColumns_UpdatesOnlySpecifiedColumns(DatabaseType dbType, string connectionString)
+    public async Task Savable_ExecuteAsync_WithUpdateColumns_UpdatesOnlySpecifiedColumns(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // 插入初始数据
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "original", Score = 100 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "original", Score = 100 }).ExecuteAsync();
 
             // 只更新Score列
-            var entity = new TestSaveableEntity { Id = 1, Name = "should_not_change", Score = 95 };
-            var affected = await db.Saveable(entity)
+            var entity = new TestSavableEntity { Id = 1, Name = "should_not_change", Score = 95 };
+            var affected = await db.Savable(entity)
                 .UpdateColumns("Score")
                 .ExecuteAsync();
 
             Assert.True(affected > 0);
 
-            var result = await db.Queryable<TestSaveableEntity>().FirstAsync();
+            var result = await db.Queryable<TestSavableEntity>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("original", result.Name); // Name保持不变
             Assert.Equal(95, result.Score); // Score被更新
@@ -298,23 +298,23 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_ExecuteAsync_WithIgnoreColumns_IgnoresSpecifiedColumns(DatabaseType dbType, string connectionString)
+    public async Task Savable_ExecuteAsync_WithIgnoreColumns_IgnoresSpecifiedColumns(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableNullableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableNullableEntity>();
 
-            await db.Insertable(new TestSaveableNullableEntity { Id = 1, Name = "original", Score = 100 }).ExecuteAsync();
+            await db.Insertable(new TestSavableNullableEntity { Id = 1, Name = "original", Score = 100 }).ExecuteAsync();
 
-            var entity = new TestSaveableNullableEntity { Id = 1, Name = "updated_name", Score = 0 };
-            var affected = await db.Saveable(entity)
+            var entity = new TestSavableNullableEntity { Id = 1, Name = "updated_name", Score = 0 };
+            var affected = await db.Savable(entity)
                 .IgnoreColumns("Score")
                 .ExecuteAsync();
 
             Assert.True(affected > 0);
 
-            var result = await db.Queryable<TestSaveableNullableEntity>().FirstAsync();
+            var result = await db.Queryable<TestSavableNullableEntity>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("updated_name", result.Name);
             Assert.Equal(100, result.Score);
@@ -327,25 +327,25 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     #endregion
 
-    #region Saveable with As method (table name override)
+    #region Savable with As method (table name override)
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Saveable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
+    public async Task Savable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entity = new TestSaveableEntity { Id = 1, Name = "table_override", Score = 90 };
-            var affected = await db.Saveable(entity)
-                .As("TestSaveableEntity") // 使用实体的默认表名
+            var entity = new TestSavableEntity { Id = 1, Name = "table_override", Score = 90 };
+            var affected = await db.Savable(entity)
+                .As("TestSavableEntity") // 使用实体的默认表名
                 .ExecuteAsync();
 
             Assert.True(affected > 0);
 
-            var result = await db.Queryable<TestSaveableEntity>().FirstAsync();
+            var result = await db.Queryable<TestSavableEntity>().FirstAsync();
             Assert.NotNull(result);
             Assert.Equal("table_override", result.Name);
         }
@@ -359,8 +359,8 @@ public class OrmSaveableExecutionTests : OrmTestBase
 
     #region Test Models
 
-    [OrmTable(TableName = "TestSaveableEntity")]
-    public class TestSaveableEntity
+    [OrmTable(TableName = "TestSavableEntity")]
+    public class TestSavableEntity
     {
         [OrmColumn(IsPrimaryKey = true)]
         public int Id { get; set; }

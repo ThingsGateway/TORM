@@ -377,7 +377,7 @@ public class OrmClientTests : OrmTestBase
 
             // Update
             result.Name = "UpdatedAlice";
-            await db.Updateable(result).ExecuteAsync();
+            await db.Updatable(result).ExecuteAsync();
 
             // Verify Update
             var updated = await db.Queryable<TestUser>().FirstAsync();

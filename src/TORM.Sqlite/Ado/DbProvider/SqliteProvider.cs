@@ -60,16 +60,16 @@ public sealed class SqliteProvider : IDbProvider
         => new SqliteInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISaveable<T> CreateSaveable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
-        => new SqliteSaveableProvider<T>(ado, this, entities);
+    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+        => new SqliteSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
         => new SqliteDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdateable<T> CreateUpdateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
-        => new SqliteUpdateableProvider<T>(ado, this, entities);
+    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+        => new SqliteUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IDbMaintenance CreateDbMaintenance(IAdo ado)

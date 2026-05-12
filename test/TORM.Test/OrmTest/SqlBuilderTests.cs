@@ -301,7 +301,7 @@ public class SqlBuilderTests : OrmTestBase
     public void SqlBuilder_BuildUpsert_MySql_ContainsOnDuplicateKeyUpdate()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.MySql);
-        var entityInfo = EntityInfo.GetEntityInfo<TestSaveableEntity>();
+        var entityInfo = EntityInfo.GetEntityInfo<TestSavableEntity>();
         var columns = entityInfo.Columns.ToList();
         var sql = db.DbProvider.SqlBuilder.BuildUpsert(entityInfo, columns, null, null, 1);
 
@@ -313,7 +313,7 @@ public class SqlBuilderTests : OrmTestBase
     public void SqlBuilder_BuildUpsert_MySql_BatchContainsMultipleValues()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.MySql);
-        var entityInfo = EntityInfo.GetEntityInfo<TestSaveableEntity>();
+        var entityInfo = EntityInfo.GetEntityInfo<TestSavableEntity>();
         var columns = entityInfo.Columns.ToList();
         var sql = db.DbProvider.SqlBuilder.BuildUpsert(entityInfo, columns, null, null, 3);
 
@@ -328,7 +328,7 @@ public class SqlBuilderTests : OrmTestBase
     public void SqlBuilder_BuildUpsert_PostgreSql_ContainsOnConflictDoUpdate()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.PostgreSql);
-        var entityInfo = EntityInfo.GetEntityInfo<TestSaveableEntity>();
+        var entityInfo = EntityInfo.GetEntityInfo<TestSavableEntity>();
         var columns = entityInfo.Columns.ToList();
         var pkColumns = columns.Where(c => c.IsPrimaryKey).ToList();
         var sql = db.DbProvider.SqlBuilder.BuildUpsert(entityInfo, columns, null, pkColumns, 1);
@@ -342,7 +342,7 @@ public class SqlBuilderTests : OrmTestBase
     public void SqlBuilder_BuildUpsert_Sqlite_ContainsOnConflictDoUpdate()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.Sqlite);
-        var entityInfo = EntityInfo.GetEntityInfo<TestSaveableEntity>();
+        var entityInfo = EntityInfo.GetEntityInfo<TestSavableEntity>();
         var columns = entityInfo.Columns.ToList();
         var pkColumns = columns.Where(c => c.IsPrimaryKey).ToList();
         var sql = db.DbProvider.SqlBuilder.BuildUpsert(entityInfo, columns, null, pkColumns, 1);
@@ -356,7 +356,7 @@ public class SqlBuilderTests : OrmTestBase
     public void SqlBuilder_BuildUpsert_SqlServer_ContainsMergeInto()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.SqlServer);
-        var entityInfo = EntityInfo.GetEntityInfo<TestSaveableEntity>();
+        var entityInfo = EntityInfo.GetEntityInfo<TestSavableEntity>();
         var columns = entityInfo.Columns.ToList();
         var pkColumns = columns.Where(c => c.IsPrimaryKey).ToList();
         var sql = db.DbProvider.SqlBuilder.BuildUpsert(entityInfo, columns, null, pkColumns, 1);
@@ -370,7 +370,7 @@ public class SqlBuilderTests : OrmTestBase
     public void SqlBuilder_BuildUpsert_SqlServer_BatchContainsMultipleRows()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.SqlServer);
-        var entityInfo = EntityInfo.GetEntityInfo<TestSaveableEntity>();
+        var entityInfo = EntityInfo.GetEntityInfo<TestSavableEntity>();
         var columns = entityInfo.Columns.ToList();
         var pkColumns = columns.Where(c => c.IsPrimaryKey).ToList();
         var sql = db.DbProvider.SqlBuilder.BuildUpsert(entityInfo, columns, null, pkColumns, 3);
@@ -385,7 +385,7 @@ public class SqlBuilderTests : OrmTestBase
     public void SqlBuilder_BuildUpsert_WithUpdateColumns_OnlyUpdatesSpecifiedColumns()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.MySql);
-        var entityInfo = EntityInfo.GetEntityInfo<TestSaveableEntity>();
+        var entityInfo = EntityInfo.GetEntityInfo<TestSavableEntity>();
         var columns = entityInfo.Columns.ToList();
         var updateColumns = columns.Where(c => c.PropertyName == "Score").ToList();
         var sql = db.DbProvider.SqlBuilder.BuildUpsert(entityInfo, columns, updateColumns, null, 1);

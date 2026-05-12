@@ -296,7 +296,7 @@ var list = await ormClient.SplitQueryableAsync<Log>(
 await ormClient.SplitInsertableAsync(logs);
 
 // 分表更新
-await ormClient.SplitUpdateableAsync(logs, update => update.Set(l => l.Message, "updated"));
+await ormClient.SplitUpdatableAsync(logs, update => update.Set(l => l.Message, "updated"));
 
 // 分表删除
 await ormClient.SplitDeletableAsync(logs);
@@ -363,9 +363,9 @@ TORM/
 │   ├── CodeFirst/               # Code First
 │   ├── Queryable/               # 查询提供器
 │   ├── Insertable/              # 插入提供器
-│   ├── Updateable/              # 更新提供器
+│   ├── Updatable/              # 更新提供器
 │   ├── Deletable/               # 删除提供器
-│   ├── Saveable/                # 保存提供器
+│   ├── Savable/                # 保存提供器
 │   ├── SplitTable/              # 分表支持
 │   ├── Sql/                     # SQL 构建
 │   └── TaosData/                # TDengine 支持

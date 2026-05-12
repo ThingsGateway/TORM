@@ -21,8 +21,8 @@ public class TestJsonEntity
     public List<int>? Tags { get; set; }
 }
 
-[OrmTable(TableName = "test_saveable")]
-public class TestSaveableEntity
+[OrmTable(TableName = "test_Savable")]
+public class TestSavableEntity
 {
     [OrmColumn(IsPrimaryKey = true)]
     public int Id { get; set; }
@@ -32,8 +32,8 @@ public class TestSaveableEntity
     public int Score { get; set; }
 }
 
-[OrmTable(TableName = "test_saveable_identity")]
-public class TestSaveableIdentity
+[OrmTable(TableName = "test_Savable_identity")]
+public class TestSavableIdentity
 {
     [OrmColumn(IsPrimaryKey = true, IsIdentity = true)]
     public int Id { get; set; }
@@ -43,8 +43,8 @@ public class TestSaveableIdentity
     public int Score { get; set; }
 }
 
-[OrmTable(TableName = "test_saveable_unique")]
-public class TestSaveableUniqueEntity
+[OrmTable(TableName = "test_Savable_unique")]
+public class TestSavableUniqueEntity
 {
     [OrmColumn(IsPrimaryKey = true)]
     public int Id { get; set; }
@@ -57,8 +57,8 @@ public class TestSaveableUniqueEntity
     public int Score { get; set; }
 }
 
-[OrmTable(TableName = "test_saveable_nullable")]
-public class TestSaveableNullableEntity
+[OrmTable(TableName = "test_Savable_nullable")]
+public class TestSavableNullableEntity
 {
     [OrmColumn(IsPrimaryKey = true)]
     public int Id { get; set; }

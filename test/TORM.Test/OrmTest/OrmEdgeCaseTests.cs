@@ -182,46 +182,46 @@ public class OrmEdgeCaseTests : OrmTestBase
 
     #endregion
 
-    #region Updateable Edge Cases
+    #region Updatable Edge Cases
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_EmptyList_ReturnsEmptySqlList(DatabaseType dbType)
+    public void Updatable_EmptyList_ReturnsEmptySqlList(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var list = db.UpdateableRange(Array.Empty<TestUser>()).ToSqlList();
+        var list = db.UpdatableRange(Array.Empty<TestUser>()).ToSqlList();
 
         Assert.Empty(list);
     }
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_WithAllNullProperties_HandlesGracefully(DatabaseType dbType)
+    public void Updatable_WithAllNullProperties_HandlesGracefully(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = new TestUser { Id = 1 };
-        var (sql, parameters) = db.Updateable(user).ToSql();
+        var (sql, parameters) = db.Updatable(user).ToSql();
 
         Assert.Contains("UPDATE", sql);
     }
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_WithSpecialCharacters_HandlesGracefully(DatabaseType dbType)
+    public void Updatable_WithSpecialCharacters_HandlesGracefully(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = new TestUser { Id = 1, Name = "Test'; DROP TABLE --" };
-        var (sql, parameters) = db.Updateable(user).ToSql();
+        var (sql, parameters) = db.Updatable(user).ToSql();
 
         Assert.Contains("UPDATE", sql);
     }
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Updateable_SetColumnsWithEmptyExpression_HandlesGracefully(DatabaseType dbType)
+    public void Updatable_SetColumnsWithEmptyExpression_HandlesGracefully(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Updateable<TestUser>()
+        var (sql, _) = db.Updatable<TestUser>()
             .SetColumns(x => new TestUser { })
             .Where(x => x.Id == 1)
             .ToSql();
@@ -262,16 +262,16 @@ public class OrmEdgeCaseTests : OrmTestBase
 
     #endregion
 
-    #region Saveable Edge Cases
+    #region Savable Edge Cases
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Saveable_WithValidEntity_GeneratesSql(DatabaseType dbType)
+    public void Savable_WithValidEntity_GeneratesSql(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = CreateTestUser();
-        var saveable = db.Saveable(user);
-        Assert.NotNull(saveable);
+        var savable = db.Savable(user);
+        Assert.NotNull(savable);
     }
 
     #endregion
@@ -422,14 +422,14 @@ public class OrmEdgeCaseTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void UpdateableRange_LargeBatch_GeneratesCorrectSql(DatabaseType dbType)
+    public void UpdatableRange_LargeBatch_GeneratesCorrectSql(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var users = Enumerable.Range(1, 100)
             .Select(i => new TestUser { Id = i, Name = $"User{i}", Age = i % 100, Score = i, IsActive = true, CreateTime = DateTime.UtcNow })
             .ToList();
 
-        var list = db.UpdateableRange(users).BatchSize(10).ToSqlList();
+        var list = db.UpdatableRange(users).BatchSize(10).ToSqlList();
 
         Assert.NotEmpty(list);
     }

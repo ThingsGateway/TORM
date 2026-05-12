@@ -233,12 +233,12 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     public virtual async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
 
-        var saveable = _dbProvider.CreateSaveable(_ado, entities);
+        var savable = _dbProvider.CreateSavable(_ado, entities);
         if (_tableNameOverride != null)
-            saveable.As(_tableNameOverride);
+            savable.As(_tableNameOverride);
         if (_whereColumnNames != null)
-            saveable.WhereColumns(_whereColumnNames);
-        var (toInsert, toUpdate) = await saveable.SplitAsync(cancellationToken).ConfigureAwait(false);
+            savable.WhereColumns(_whereColumnNames);
+        var (toInsert, toUpdate) = await savable.SplitAsync(cancellationToken).ConfigureAwait(false);
 
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)

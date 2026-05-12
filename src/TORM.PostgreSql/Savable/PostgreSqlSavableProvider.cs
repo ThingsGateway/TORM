@@ -8,19 +8,21 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using Npgsql;
+using NpgsqlTypes;
 using System.Data.Common;
 
 namespace TORM;
 
 /// <summary>
-/// SqlServer插入或更新操作，使用 MERGE INTO 语法
+/// PostgreSQL插入或更新操作，使用 ON CONFLICT DO UPDATE 语法
 /// </summary>
-public class SqlServerSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SaveableProvider<T> where T : class
+public class PostgreSqlSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : SavableProvider<T> where T : class
 {
     /// <summary>
     /// 构造函数
     /// </summary>
-    public SqlServerSaveableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public PostgreSqlSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
@@ -35,11 +37,12 @@ public class SqlServerSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAc
         var updateColumns = GetUpdateColumns(insertColumns);
         var conflictColumns = GetWhereColumns();
         var effectiveEntityInfo = GetEffectiveEntityInfo();
-        var batchSize = _batchSize ?? 100;
+        var batchSize = _batchSize ?? 500;
 
         int totalAffected = 0;
+        var entityList = _entities;
 
-        foreach (var batch in _entities.Chunk(batchSize))
+        foreach (var batch in entityList.Chunk(batchSize))
         {
             var sql = _dbProvider.SqlBuilder.BuildUpsert(effectiveEntityInfo, insertColumns, updateColumns, conflictColumns, batch.Length);
             var dbParameters = new DbParameter[batch.Length * insertColumns.Length];
@@ -52,7 +55,7 @@ public class SqlServerSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAc
                 {
                     var column = insertColumns[col];
                     var value = GetConvertedValue(entity, column);
-                    dbParameters[paramIndex++] = _dbProvider.CreateParameter($"@{column.ColumnName}_{row}", value ?? DBNull.Value);
+                    dbParameters[paramIndex++] = CreateParameter($"@{column.ColumnName}_{row}", value, column);
                 }
             }
 
@@ -63,30 +66,19 @@ public class SqlServerSaveableProvider<[DynamicallyAccessedMembers(DynamicallyAc
     }
 
     /// <summary>
-    /// 检查是否可以使用原生UPSERT
+    /// 创建PostgreSQL参数
     /// </summary>
-    protected override bool CanUseNativeUpsert()
+    /// <param name="parameterName">参数名</param>
+    /// <param name="value">参数值</param>
+    /// <param name="column">列信息</param>
+    /// <returns>DbParameter</returns>
+    private static DbParameter CreateParameter(string parameterName, object? value, EntityColumnInfo column)
     {
-        if (_useLegacyMode)
-            return false;
-
-        var whereColumns = GetWhereColumns();
-        foreach (var col in whereColumns)
+        var param = new NpgsqlParameter(parameterName, value ?? DBNull.Value);
+        if (column.IsJson)
         {
-            if (col.IsIdentity)
-                return false;
-
-            if (col.IsPrimaryKey)
-                continue;
-
-            var hasUniqueIndex = _entityInfo.Indexes?.Any(idx =>
-                idx.IsUnique &&
-                idx.Columns.Count == 1 &&
-                idx.Columns.Contains(col.ColumnName)) == true;
-
-            if (!hasUniqueIndex)
-                return false;
+            param.NpgsqlDbType = NpgsqlDbType.Jsonb;
         }
-        return true;
+        return param;
     }
 }

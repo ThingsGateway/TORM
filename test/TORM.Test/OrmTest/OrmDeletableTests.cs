@@ -119,10 +119,10 @@ public class OrmDeletableTests : OrmTestBase
     public void Deletable_SetUseParameterized_True_GeneratesParameters(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var Deletable = db.Deletable<TestUser>().Where(x => x.Age > 20);
-        Deletable.SetUseParameterized(true);
+        var deletable = db.Deletable<TestUser>().Where(x => x.Age > 20);
+        deletable.SetUseParameterized(true);
 
-        var (sql, parameters) = Deletable.ToSql();
+        var (sql, parameters) = deletable.ToSql();
 
         Assert.Contains("DELETE FROM", sql);
         Assert.NotEmpty(parameters);
@@ -133,10 +133,10 @@ public class OrmDeletableTests : OrmTestBase
     public void Deletable_SetUseParameterized_False_InlineValues(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var Deletable = db.Deletable<TestUser>().Where(x => x.Age > 20);
-        Deletable.SetUseParameterized(false);
-        var data = Deletable.ToSql();
-        var (sql, parameters) = Deletable.ToSqlString(data.Sql, data.Parameters);
+        var deletable = db.Deletable<TestUser>().Where(x => x.Age > 20);
+        deletable.SetUseParameterized(false);
+        var data = deletable.ToSql();
+        var (sql, parameters) = deletable.ToSqlString(data.Sql, data.Parameters);
 
         Assert.Contains("DELETE FROM", sql);
         Assert.Empty(parameters);

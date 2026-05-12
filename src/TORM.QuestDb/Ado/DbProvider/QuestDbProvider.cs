@@ -76,13 +76,13 @@ public sealed class QuestDbProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public IUpdateable<T> CreateUpdateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
     {
         throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");
     }
 
     /// <inheritdoc/>
-    public ISaveable<T> CreateSaveable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
     {
         throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");
     }

@@ -14,15 +14,15 @@ public class TransactionTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await db.UseTranAsync(async () =>
             {
-                await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
-                await db.Insertable(new TestSaveableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
+                await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+                await db.Insertable(new TestSavableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
             });
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Equal(2, results.Count);
         }
         finally
@@ -42,13 +42,13 @@ public class TransactionTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await db.Ado.BeginTransactionAsync();
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
             await db.Ado.RollbackTransactionAsync();
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Empty(results);
         }
         finally
@@ -68,18 +68,18 @@ public class TransactionTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             {
                 await db.UseTranAsync(async () =>
                 {
-                    await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+                    await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
                     throw new InvalidOperationException("test error");
                 });
             });
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Empty(results);
         }
         finally
@@ -99,16 +99,16 @@ public class TransactionTests : OrmTestBase
         try
         {
             using var db = await CreateClient(dbType, connectionString);
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             var result = await db.UseTranAsync(async () =>
             {
-                await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+                await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
                 return 42;
             });
 
             Assert.Equal(42, result);
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Single(results);
         }
         finally
@@ -128,7 +128,7 @@ public class TransactionTests : OrmTestBase
         using var db = await CreateClient(DatabaseType.Sqlite, $"Data Source={dbPath}");
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
             await db.Ado.BeginTransactionAsync();
 
             await Assert.ThrowsAsync<InvalidOperationException>(
@@ -162,28 +162,28 @@ public class TransactionTests : OrmTestBase
 
     #endregion
 
-    #region Transaction with Saveable
+    #region Transaction with Savable
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Transaction_Saveable_CommitPersists(DatabaseType dbType, string connectionString)
+    public async Task Transaction_Savable_CommitPersists(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await db.UseTranAsync(async () =>
             {
-                var entities = new List<TestSaveableEntity>
+                var entities = new List<TestSavableEntity>
                 {
                     new() { Id = 1, Name = "alice", Score = 90 },
                     new() { Id = 2, Name = "bob", Score = 80 },
                 };
-                await db.Saveable(entities).ExecuteAsync();
+                await db.Savable(entities).ExecuteAsync();
             });
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Equal(2, results.Count);
         }
         finally
@@ -203,20 +203,20 @@ public class TransactionTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await db.UseTranAsync(async () =>
             {
-                var entities = Enumerable.Range(1, 20).Select(i => new TestSaveableEntity
+                var entities = Enumerable.Range(1, 20).Select(i => new TestSavableEntity
                 {
                     Id = i,
                     Name = $"user_{i}",
                     Score = i * 10,
                 }).ToList();
-                await db.BulkCopy<TestSaveableEntity>().BulkInsertAsync(entities);
+                await db.BulkCopy<TestSavableEntity>().BulkInsertAsync(entities);
             });
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Equal(20, results.Count);
         }
         finally
@@ -232,24 +232,24 @@ public class TransactionTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             {
                 await db.UseTranAsync(async () =>
                 {
-                    var entities = Enumerable.Range(1, 10).Select(i => new TestSaveableEntity
+                    var entities = Enumerable.Range(1, 10).Select(i => new TestSavableEntity
                     {
                         Id = i,
                         Name = $"user_{i}",
                         Score = i * 10,
                     }).ToList();
-                    await db.BulkCopy<TestSaveableEntity>().BulkInsertAsync(entities);
+                    await db.BulkCopy<TestSavableEntity>().BulkInsertAsync(entities);
                     throw new InvalidOperationException("rollback test");
                 });
             });
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Empty(results);
         }
         finally

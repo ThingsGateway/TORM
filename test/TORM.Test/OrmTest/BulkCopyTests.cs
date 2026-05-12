@@ -15,20 +15,20 @@ public class BulkCopyTests : OrmTestBase
         try
         {
             await db.DbMaintenance.CreateDatabaseAsync();
-            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSaveableEntity>().TableName);
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSavableEntity>().TableName);
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entities = Enumerable.Range(1, 50).Select(i => new TestSaveableEntity
+            var entities = Enumerable.Range(1, 50).Select(i => new TestSavableEntity
             {
                 Id = i,
                 Name = $"user_{i}",
                 Score = i * 10,
             }).ToList();
 
-            var affected = await db.BulkCopy<TestSaveableEntity>().BulkInsertAsync(entities);
+            var affected = await db.BulkCopy<TestSavableEntity>().BulkInsertAsync(entities);
             Assert.Equal(50, affected);
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Equal(50, results.Count);
         }
         finally
@@ -46,9 +46,9 @@ public class BulkCopyTests : OrmTestBase
         {
             await db.DbMaintenance.CreateDatabaseAsync();
             await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestJsonEntity>().TableName);
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var affected = await db.BulkCopy<TestSaveableEntity>().BulkInsertAsync([]);
+            var affected = await db.BulkCopy<TestSavableEntity>().BulkInsertAsync([]);
             Assert.Equal(0, affected);
         }
         finally
@@ -69,26 +69,26 @@ public class BulkCopyTests : OrmTestBase
         try
         {
             await db.DbMaintenance.CreateDatabaseAsync();
-            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSaveableEntity>().TableName);
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSavableEntity>().TableName);
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entities = Enumerable.Range(1, 10).Select(i => new TestSaveableEntity
+            var entities = Enumerable.Range(1, 10).Select(i => new TestSavableEntity
             {
                 Id = i,
                 Name = $"user_{i}",
                 Score = i * 10,
             }).ToList();
-            await db.BulkCopy<TestSaveableEntity>().BulkInsertAsync(entities);
+            await db.BulkCopy<TestSavableEntity>().BulkInsertAsync(entities);
 
             foreach (var e in entities)
             {
                 e.Name = $"updated_{e.Id}";
                 e.Score = e.Score + 1;
             }
-            var affected = await db.BulkCopy<TestSaveableEntity>().BulkUpdateAsync(entities);
+            var affected = await db.BulkCopy<TestSavableEntity>().BulkUpdateAsync(entities);
             Assert.Equal(10, affected);
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.All(results, r => Assert.StartsWith("updated_", r.Name));
         }
         finally
@@ -105,10 +105,10 @@ public class BulkCopyTests : OrmTestBase
         try
         {
             await db.DbMaintenance.CreateDatabaseAsync();
-            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSaveableEntity>().TableName);
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSavableEntity>().TableName);
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var affected = await db.BulkCopy<TestSaveableEntity>().BulkUpdateAsync([]);
+            var affected = await db.BulkCopy<TestSavableEntity>().BulkUpdateAsync([]);
             Assert.Equal(0, affected);
         }
         finally
@@ -171,20 +171,20 @@ public class BulkCopyTests : OrmTestBase
         try
         {
             await db.DbMaintenance.CreateDatabaseAsync();
-            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSaveableEntity>().TableName);
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSavableEntity>().TableName);
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
-            var entities = Enumerable.Range(1, 1500).Select(i => new TestSaveableEntity
+            var entities = Enumerable.Range(1, 1500).Select(i => new TestSavableEntity
             {
                 Id = i,
                 Name = $"user_{i}",
                 Score = i,
             }).ToList();
 
-            var affected = await db.BulkCopy<TestSaveableEntity>().BulkInsertAsync(entities);
+            var affected = await db.BulkCopy<TestSavableEntity>().BulkInsertAsync(entities);
             Assert.Equal(1500, affected);
 
-            var count = await db.Queryable<TestSaveableEntity>().CountAsync();
+            var count = await db.Queryable<TestSavableEntity>().CountAsync();
             Assert.Equal(1500, count);
         }
         finally
@@ -205,21 +205,21 @@ public class BulkCopyTests : OrmTestBase
         try
         {
             await db.DbMaintenance.CreateDatabaseAsync();
-            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSaveableEntity>().TableName);
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
-            await db.Insertable(new TestSaveableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
-            await db.Insertable(new TestSaveableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
+            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSavableEntity>().TableName);
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "alice", Score = 90 }).ExecuteAsync();
+            await db.Insertable(new TestSavableEntity { Id = 2, Name = "bob", Score = 80 }).ExecuteAsync();
 
-            var entities = new List<TestSaveableEntity>
+            var entities = new List<TestSavableEntity>
             {
                 new() { Id = 1, Name = "alice_v2", Score = 95 },
                 new() { Id = 2, Name = "bob_v2", Score = 85 },
                 new() { Id = 3, Name = "charlie", Score = 70 },
             };
-            var affected = await db.BulkCopy<TestSaveableEntity>().BulkMergeAsync(entities);
+            var affected = await db.BulkCopy<TestSavableEntity>().BulkMergeAsync(entities);
             Assert.True(affected > 0);
 
-            var results = await db.Queryable<TestSaveableEntity>().ToListAsync();
+            var results = await db.Queryable<TestSavableEntity>().ToListAsync();
             Assert.Equal(3, results.Count);
             Assert.Equal("alice_v2", results.First(r => r.Id == 1).Name);
         }

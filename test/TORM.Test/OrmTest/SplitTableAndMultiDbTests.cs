@@ -490,10 +490,10 @@ public class CopyNewTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // Insert initial data (committed)
-            var entity = new TestSaveableEntity { Id = 1, Name = "Committed", Score = 100 };
+            var entity = new TestSavableEntity { Id = 1, Name = "Committed", Score = 100 };
             await db.Insertable(entity).ExecuteAsync();
 
             // Start transaction on original
@@ -504,7 +504,7 @@ public class CopyNewTests : OrmTestBase
             Assert.Null(copy.Ado.Transaction);
 
             // Read via copy should work independently (sees committed data)
-            var count = await copy.Ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {db.DbProvider.QuoteName("test_saveable")}");
+            var count = await copy.Ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {db.DbProvider.QuoteName("test_Savable")}");
             Assert.Equal(1L, Convert.ToInt64(count));
 
             // Rollback original transaction
@@ -512,7 +512,7 @@ public class CopyNewTests : OrmTestBase
         }
         finally
         {
-            await CleanupTestAsync(db, connectionString, "test_saveable");
+            await CleanupTestAsync(db, connectionString, "test_Savable");
         }
     }
 
@@ -557,7 +557,7 @@ public class CopyNewTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            await db.CodeFirst!.InitTableAsync<TestSaveableEntity>();
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
 
             // Run concurrent inserts with separate CopyNew instances
             var tasks = new List<Task>();
@@ -567,7 +567,7 @@ public class CopyNewTests : OrmTestBase
                 tasks.Add(Task.Run(async () =>
                 {
                     using var copy = db.CopyNew();
-                    var entity = new TestSaveableEntity { Id = id, Name = $"Thread_{id}", Score = id * 10 };
+                    var entity = new TestSavableEntity { Id = id, Name = $"Thread_{id}", Score = id * 10 };
                     await copy.Insertable(entity).ExecuteAsync();
                 }));
             }
@@ -575,12 +575,12 @@ public class CopyNewTests : OrmTestBase
             await Task.WhenAll(tasks);
 
             // All 5 rows should exist
-            var count = await db.Ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {db.DbProvider.QuoteName("test_saveable")}");
+            var count = await db.Ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {db.DbProvider.QuoteName("test_Savable")}");
             Assert.Equal(5L, Convert.ToInt64(count));
         }
         finally
         {
-            await CleanupTestAsync(db, connectionString, "test_saveable");
+            await CleanupTestAsync(db, connectionString, "test_Savable");
         }
     }
 }
@@ -727,7 +727,7 @@ public class RowCountSplitTableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task SplitUpdateableAsync_RowCountOnly_ShouldWork(DatabaseType dbType, string connectionString)
+    public async Task SplitUpdatableAsync_RowCountOnly_ShouldWork(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -748,7 +748,7 @@ public class RowCountSplitTableTests : OrmTestBase
                 entity.Message = $"Updated_{entity.Id}";
             }
 
-            var result = await db.UpdateableRange(entities).SplitTable().ExecuteAsync();
+            var result = await db.UpdatableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(5, result);
 
             var all = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
@@ -1030,7 +1030,7 @@ public class TimeSplitTableTests : OrmTestBase
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
             entities[0].Message = "Updated";
-            var result = await db.UpdateableRange(entities).SplitTable().ExecuteAsync();
+            var result = await db.UpdatableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(1, result);
 
             var updated = await db.Queryable<SplitLogEntity>()
@@ -2280,7 +2280,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
                 entity.Message = $"Updated_{entity.Id}";
             }
 
-            var updateResult = await db.UpdateableRange(allEntities).SplitTable().ExecuteAsync();
+            var updateResult = await db.UpdatableRange(allEntities).SplitTable().ExecuteAsync();
             Assert.Equal(10, updateResult);
 
             var updated = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
@@ -5490,7 +5490,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
 
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var updated = await db.Updateable<SplitLogEntity>()
+            var updated = await db.Updatable<SplitLogEntity>()
                 .Split(DateTime.MinValue, new DateTime(2024, 2, 28))
                 .SetColumns(x => new SplitLogEntity { Message = "Updated" })
                 .Where(x => true)
