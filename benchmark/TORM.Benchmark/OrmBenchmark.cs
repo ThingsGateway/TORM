@@ -280,7 +280,7 @@ public class OrmBenchmark
     [BenchmarkCategory("UpdateBatch_1000")]
     public async Task SqlSugar_UpdateBatch_1000()
     {
-        await _sqlSugarClient.Updatable(_users1000).ExecuteCommandAsync().ConfigureAwait(false);
+        await _sqlSugarClient.Updateable(_users1000).ExecuteCommandAsync().ConfigureAwait(false);
     }
 
     [Benchmark]
