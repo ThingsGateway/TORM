@@ -18,42 +18,42 @@ public partial class OrmClient
     /// <summary>
     /// 删除单个实体
     /// </summary>
-    public IDeleteable<T> Deleteable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
+    public IDeletable<T> Deletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T entity) where T : class
     {
         var client = GetClientForEntity<T>();
-        var deleteable = client.DbProvider.CreateDeleteable<T>(client.Ado, [entity]);
-        if (deleteable is DeleteableProvider<T> provider)
+        var Deletable = client.DbProvider.CreateDeletable<T>(client.Ado, [entity]);
+        if (Deletable is DeletableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return deleteable;
+        return Deletable;
     }
 
     /// <summary>
     /// 删除多个实体
     /// </summary>
-    public IDeleteable<T> DeleteableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
+    public IDeletable<T> DeletableRange<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IEnumerable<T> entities) where T : class
     {
         var client = GetClientForEntity<T>();
-        var deleteable = client.DbProvider.CreateDeleteable<T>(client.Ado, entities);
-        if (deleteable is DeleteableProvider<T> provider)
+        var Deletable = client.DbProvider.CreateDeletable<T>(client.Ado, entities);
+        if (Deletable is DeletableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return deleteable;
+        return Deletable;
     }
 
     /// <summary>
     /// 按条件删除（不传实体）
     /// </summary>
-    public IDeleteable<T> Deleteable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
+    public IDeletable<T> Deletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
-        var deleteable = client.DbProvider.CreateDeleteable<T>(client.Ado);
-        if (deleteable is DeleteableProvider<T> provider)
+        var Deletable = client.DbProvider.CreateDeletable<T>(client.Ado);
+        if (Deletable is DeletableProvider<T> provider)
         {
             provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>());
         }
-        return deleteable;
+        return Deletable;
     }
 }

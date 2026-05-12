@@ -119,8 +119,8 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// <summary>
     /// 创建删除操作
     /// </summary>
-    IDeleteable<T> CreateDeleteable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
-        => new DeleteableProvider<T>(ado, this, entities);
+    IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+        => new DeletableProvider<T>(ado, this, entities);
 
     /// <summary>
     /// 创建更新操作

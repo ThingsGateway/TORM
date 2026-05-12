@@ -18,7 +18,7 @@ namespace TORM;
 /// <summary>
 /// 删除操作实现
 /// </summary>
-public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IDeleteable<T> where T : class
+public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IDeletable<T> where T : class
 {
     /// <summary>
     /// ADO接口
@@ -53,7 +53,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <param name="ado">ADO接口</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public DeleteableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null)
+    public DeletableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -64,7 +64,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <summary>
     /// 设置分表服务（内部使用）
     /// </summary>
-    internal DeleteableProvider<T> WithSplitTableServices(
+    internal DeletableProvider<T> WithSplitTableServices(
         ISplitTableService? splitTableService,
         IRowCountSplitTableService? rowCountSplitTableService)
     {
@@ -74,21 +74,21 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IDeleteable<T> As(string tableName)
+    public IDeletable<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
     /// <inheritdoc/>
-    public IDeleteable<T> SplitTable()
+    public IDeletable<T> SplitTable()
     {
         _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 
     /// <inheritdoc/>
-    public IDeleteable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
+    public IDeletable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
         _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
@@ -106,7 +106,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
 
     /// <inheritdoc/>
-    public IDeleteable<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters)
+    public IDeletable<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters)
     {
         if (_whereClause != null)
         {
@@ -126,7 +126,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
     private int whereIndex = 0;
     /// <inheritdoc/>
-    public IDeleteable<T> Where(Expression<Func<T, bool>> expression)
+    public IDeletable<T> Where(Expression<Func<T, bool>> expression)
     {
         var visitor = new ExpressionToSqlVisitor(_entityInfo, _dbProvider);
         var (sql, parameters) = visitor.Resolve(expression, ref whereIndex);
@@ -149,7 +149,7 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    public IDeleteable<T> In(params object[] primaryKeyValues)
+    public IDeletable<T> In(params object[] primaryKeyValues)
     {
         if (primaryKeyValues != null && primaryKeyValues.Length == 1 && primaryKeyValues[0] is IEnumerable enumerable and not string)
         {
@@ -268,13 +268,13 @@ public class DeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// </summary>
     private async Task<int> ExecuteOnTableAsync(IEnumerable<T>? entities, string tableName, CancellationToken cancellationToken)
     {
-        var deleteable = new DeleteableProvider<T>(_ado, _dbProvider, entities);
-        deleteable._whereClause = _whereClause;
-        deleteable._whereParameters = _whereParameters;
-        deleteable._inPrimaryKeyValues = _inPrimaryKeyValues;
-        deleteable._tableNameOverride = tableName;
+        var Deletable = new DeletableProvider<T>(_ado, _dbProvider, entities);
+        Deletable._whereClause = _whereClause;
+        Deletable._whereParameters = _whereParameters;
+        Deletable._inPrimaryKeyValues = _inPrimaryKeyValues;
+        Deletable._tableNameOverride = tableName;
 
-        return await deleteable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        return await Deletable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

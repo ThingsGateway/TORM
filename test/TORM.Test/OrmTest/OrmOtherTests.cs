@@ -189,10 +189,10 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_ToSqlString_PerDatabase(DatabaseType dbType)
+    public void Deletable_ToSqlString_PerDatabase(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Age > 20)
             .ToSql();
         Assert.Contains("DELETE FROM", sql);
@@ -225,11 +225,11 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_CompositePK_ToSqlString(DatabaseType dbType)
+    public void Deletable_CompositePK_ToSqlString(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var order = new TestOrder { OrderId = 1, ProductId = 100, OrderName = "Test", Amount = 9.99m };
-        var (sql, parameters) = db.Deleteable(order).ToSql();
+        var (sql, parameters) = db.Deletable(order).ToSql();
         Assert.Contains("WHERE", sql);
         Assert.Contains(db.DbProvider.QuoteName("OrderId"), sql);
         Assert.Contains(db.DbProvider.QuoteName("ProductId"), sql);
@@ -351,10 +351,10 @@ public class OrmOtherTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_FullChain_Where_Expression_AndOr(DatabaseType dbType)
+    public void Deletable_FullChain_Where_Expression_AndOr(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => (x.Age > 30 || x.Name!.Contains("test")) && !x.IsActive)
             .ToSql();
         Assert.Contains("DELETE FROM", sql);

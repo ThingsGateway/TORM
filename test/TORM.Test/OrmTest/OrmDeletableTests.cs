@@ -3,17 +3,17 @@ using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
 
-public class OrmDeleteableTests : OrmTestBase
+public class OrmDeletableTests : OrmTestBase
 {
-    #region Deleteable - ToSql
+    #region Deletable - ToSql
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_ToSqlString_ByEntity(DatabaseType dbType)
+    public void Deletable_ToSqlString_ByEntity(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = CreateTestUser();
-        var (sql, parameters) = db.Deleteable(user).ToSql();
+        var (sql, parameters) = db.Deletable(user).ToSql();
         Assert.Contains("DELETE FROM", sql);
         Assert.Contains(db.DbProvider.QuoteName("test_user"), sql);
         Assert.Contains("WHERE", sql);
@@ -22,10 +22,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_ToSqlString_NoCondition(DatabaseType dbType)
+    public void Deletable_ToSqlString_NoCondition(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestUser>().ToSql();
+        var (sql, parameters) = db.Deletable<TestUser>().ToSql();
         Assert.Contains("DELETE FROM", sql);
         Assert.Contains(db.DbProvider.QuoteName("test_user"), sql);
         Assert.DoesNotContain("WHERE", sql);
@@ -34,11 +34,11 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_String(DatabaseType dbType)
+    public void Deletable_Where_String(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var ageColumn = db.DbProvider.QuoteName("Age");
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .Where($"{ageColumn} > @age", ("@age", 20))
             .ToSql();
         Assert.Contains("WHERE", sql);
@@ -48,10 +48,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression(DatabaseType dbType)
+    public void Deletable_Where_Expression(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .Where(x => x.Age > 20)
             .ToSql();
         Assert.Contains("WHERE", sql);
@@ -61,10 +61,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_In_SinglePK(DatabaseType dbType)
+    public void Deletable_In_SinglePK(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .In(1, 2, 3)
             .ToSql();
         Assert.Contains("IN", sql);
@@ -73,10 +73,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_Like(DatabaseType dbType)
+    public void Deletable_Where_Expression_Like(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Name!.Contains("test"))
             .ToSql();
         Assert.Contains("LIKE", sql);
@@ -84,10 +84,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_Complex(DatabaseType dbType)
+    public void Deletable_Where_Expression_Complex(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Age > 20 && x.IsActive)
             .ToSql();
         Assert.Contains("AND", sql);
@@ -95,14 +95,14 @@ public class OrmDeleteableTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable - As
+    #region Deletable - As
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_As_UsesCustomTableName(DatabaseType dbType)
+    public void Deletable_As_UsesCustomTableName(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .As("custom_delete_table")
             .Where(x => x.Id == 1)
             .ToSql();
@@ -112,17 +112,17 @@ public class OrmDeleteableTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable - SetUseParameterized
+    #region Deletable - SetUseParameterized
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_SetUseParameterized_True_GeneratesParameters(DatabaseType dbType)
+    public void Deletable_SetUseParameterized_True_GeneratesParameters(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var deleteable = db.Deleteable<TestUser>().Where(x => x.Age > 20);
-        deleteable.SetUseParameterized(true);
+        var Deletable = db.Deletable<TestUser>().Where(x => x.Age > 20);
+        Deletable.SetUseParameterized(true);
 
-        var (sql, parameters) = deleteable.ToSql();
+        var (sql, parameters) = Deletable.ToSql();
 
         Assert.Contains("DELETE FROM", sql);
         Assert.NotEmpty(parameters);
@@ -130,13 +130,13 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_SetUseParameterized_False_InlineValues(DatabaseType dbType)
+    public void Deletable_SetUseParameterized_False_InlineValues(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var deleteable = db.Deleteable<TestUser>().Where(x => x.Age > 20);
-        deleteable.SetUseParameterized(false);
-        var data = deleteable.ToSql();
-        var (sql, parameters) = deleteable.ToSqlString(data.Sql, data.Parameters);
+        var Deletable = db.Deletable<TestUser>().Where(x => x.Age > 20);
+        Deletable.SetUseParameterized(false);
+        var data = Deletable.ToSql();
+        var (sql, parameters) = Deletable.ToSqlString(data.Sql, data.Parameters);
 
         Assert.Contains("DELETE FROM", sql);
         Assert.Empty(parameters);
@@ -144,15 +144,15 @@ public class OrmDeleteableTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable - Composite Primary Key
+    #region Deletable - Composite Primary Key
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_CompositePK_ByEntity_UsesAllPKs(DatabaseType dbType)
+    public void Deletable_CompositePK_ByEntity_UsesAllPKs(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var order = new TestOrder { OrderId = 1, ProductId = 100, OrderName = "Test", Amount = 9.99m };
-        var (sql, parameters) = db.Deleteable(order).ToSql();
+        var (sql, parameters) = db.Deletable(order).ToSql();
 
         Assert.Contains("DELETE FROM", sql);
         Assert.Contains("WHERE", sql);
@@ -163,10 +163,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_CompositePK_WhereExpression_UsesAllPKs(DatabaseType dbType)
+    public void Deletable_CompositePK_WhereExpression_UsesAllPKs(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestOrder>()
+        var (sql, parameters) = db.Deletable<TestOrder>()
             .Where(x => x.OrderId == 1 && x.ProductId == 100)
             .ToSql();
 
@@ -177,15 +177,15 @@ public class OrmDeleteableTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable - In with Different Types
+    #region Deletable - In with Different Types
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_In_EmptyList_GeneratesFalseCondition(DatabaseType dbType)
+    public void Deletable_In_EmptyList_GeneratesFalseCondition(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var emptyIds = Array.Empty<int>();
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .In(emptyIds)
             .ToSql();
 
@@ -194,10 +194,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_In_SingleValue(DatabaseType dbType)
+    public void Deletable_In_SingleValue(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .In(1)
             .ToSql();
 
@@ -207,11 +207,11 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_In_LargeList_GeneratesInClause(DatabaseType dbType)
+    public void Deletable_In_LargeList_GeneratesInClause(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var ids = Enumerable.Range(1, 100).ToArray();
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .In(ids)
             .ToSql();
 
@@ -221,14 +221,14 @@ public class OrmDeleteableTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable - Where Expression Variations
+    #region Deletable - Where Expression Variations
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_Or(DatabaseType dbType)
+    public void Deletable_Where_Expression_Or(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Age < 20 || x.Age > 50)
             .ToSql();
 
@@ -237,10 +237,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_StartsWith(DatabaseType dbType)
+    public void Deletable_Where_Expression_StartsWith(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Name!.StartsWith("Test"))
             .ToSql();
 
@@ -249,10 +249,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_EndsWith(DatabaseType dbType)
+    public void Deletable_Where_Expression_EndsWith(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Name!.EndsWith("Test"))
             .ToSql();
 
@@ -261,10 +261,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_Equality(DatabaseType dbType)
+    public void Deletable_Where_Expression_Equality(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .Where(x => x.Id == 5)
             .ToSql();
 
@@ -274,10 +274,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_NotEqual(DatabaseType dbType)
+    public void Deletable_Where_Expression_NotEqual(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Id != 5)
             .ToSql();
 
@@ -286,10 +286,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_LessThanOrEqual(DatabaseType dbType)
+    public void Deletable_Where_Expression_LessThanOrEqual(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Age <= 30)
             .ToSql();
 
@@ -298,10 +298,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_GreaterThanOrEqual(DatabaseType dbType)
+    public void Deletable_Where_Expression_GreaterThanOrEqual(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.Age >= 30)
             .ToSql();
 
@@ -310,10 +310,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_IsNull(DatabaseType dbType)
+    public void Deletable_Where_Expression_IsNull(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.NullableAge == null)
             .ToSql();
 
@@ -322,10 +322,10 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_Where_Expression_IsNotNull(DatabaseType dbType)
+    public void Deletable_Where_Expression_IsNotNull(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => x.NullableAge != null)
             .ToSql();
 
@@ -334,14 +334,14 @@ public class OrmDeleteableTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable - Multiple Where Clauses
+    #region Deletable - Multiple Where Clauses
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_MultipleWhere_CombinedWithAnd(DatabaseType dbType)
+    public void Deletable_MultipleWhere_CombinedWithAnd(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .Where(x => x.Age > 20)
             .Where(x => x.IsActive)
             .ToSql();
@@ -352,11 +352,11 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_WhereString_MultipleConditions(DatabaseType dbType)
+    public void Deletable_WhereString_MultipleConditions(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var ageColumn = db.DbProvider.QuoteName("Age");
-        var (sql, parameters) = db.Deleteable<TestUser>()
+        var (sql, parameters) = db.Deletable<TestUser>()
             .Where($"{ageColumn} > @age", ("@age", 20))
             .Where($"{ageColumn} < @maxAge", ("@maxAge", 50))
             .ToSql();
@@ -367,14 +367,14 @@ public class OrmDeleteableTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable - Edge Cases
+    #region Deletable - Edge Cases
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_NoWhere_DeletesAll(DatabaseType dbType)
+    public void Deletable_NoWhere_DeletesAll(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, parameters) = db.Deleteable<TestUser>().ToSql();
+        var (sql, parameters) = db.Deletable<TestUser>().ToSql();
 
         Assert.Contains("DELETE FROM", sql);
         Assert.DoesNotContain("WHERE", sql);
@@ -383,11 +383,11 @@ public class OrmDeleteableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_ByEntity_UsesPrimaryKey(DatabaseType dbType)
+    public void Deletable_ByEntity_UsesPrimaryKey(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = new TestUser { Id = 42, Name = "Test", Age = 25, Score = 90, IsActive = true, CreateTime = DateTime.UtcNow, Status = TestStatus.Active };
-        var (sql, parameters) = db.Deleteable(user).ToSql();
+        var (sql, parameters) = db.Deletable(user).ToSql();
 
         Assert.Contains("WHERE", sql);
         Assert.Contains(db.DbProvider.QuoteName("Id"), sql);

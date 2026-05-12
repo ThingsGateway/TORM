@@ -110,7 +110,7 @@ public class OrmSplitTableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
+    public async Task Deletable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -120,7 +120,7 @@ public class OrmSplitTableTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            await db.Deleteable<TestUser>()
+            await db.Deletable<TestUser>()
                 .As("test_user")
                 .Where(x => x.Id == 1)
                 .ExecuteAsync();

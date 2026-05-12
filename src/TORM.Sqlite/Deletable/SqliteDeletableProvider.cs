@@ -13,8 +13,8 @@ namespace TORM;
 /// <summary>
 /// SQLite删除操作
 /// </summary>
-public class SqliteDeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>
-    : DeleteableProvider<T> where T : class
+public class SqliteDeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>
+    : DeletableProvider<T> where T : class
 {
     /// <summary>
     /// 构造函数
@@ -22,5 +22,5 @@ public class SqliteDeleteableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <param name="ado">ADO接口</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public SqliteDeleteableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
+    public SqliteDeletableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
 }

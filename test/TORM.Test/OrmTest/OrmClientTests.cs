@@ -385,7 +385,7 @@ public class OrmClientTests : OrmTestBase
             Assert.Equal("UpdatedAlice", updated.Name);
 
             // Delete
-            await db.Deleteable(updated).ExecuteAsync();
+            await db.Deletable(updated).ExecuteAsync();
 
             // Verify Delete
             var count = await db.Queryable<TestUser>().CountAsync();

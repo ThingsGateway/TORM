@@ -79,7 +79,7 @@ public class OrmTransactionTests : OrmTestBase
                 await db.Updateable(user).ExecuteAsync();
 
                 // 删除
-                await db.Deleteable<TestUser>().Where(x => x.Id == 2).ExecuteAsync();
+                await db.Deletable<TestUser>().Where(x => x.Id == 2).ExecuteAsync();
             });
 
             var results = await db.Queryable<TestUser>().ToListAsync();

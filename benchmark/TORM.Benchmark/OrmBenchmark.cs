@@ -130,7 +130,7 @@ public class OrmBenchmark
     [BenchmarkCategory("InsertBatch_10000")]
     public async Task TORM_InsertBatch_10000()
     {
-        await _ormClient.Deleteable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
+        await _ormClient.Deletable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
         await _ormClient.InsertableRange(_users10000).ExecuteAsync().ConfigureAwait(false);
     }
 
@@ -138,7 +138,7 @@ public class OrmBenchmark
     [BenchmarkCategory("InsertBatch_10000")]
     public async Task SqlSugar_InsertBatch_10000()
     {
-        await _sqlSugarClient.Deleteable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
+        await _sqlSugarClient.Deletable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
         await _sqlSugarClient.Insertable(_users10000).ExecuteCommandAsync().ConfigureAwait(false);
     }
 
@@ -158,7 +158,7 @@ public class OrmBenchmark
     [BenchmarkCategory("InsertBatch_50000")]
     public async Task TORM_InsertBatch_50000()
     {
-        await _ormClient.Deleteable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
+        await _ormClient.Deletable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
         await _ormClient.InsertableRange(_users50000).ExecuteAsync().ConfigureAwait(false);
     }
 
@@ -166,7 +166,7 @@ public class OrmBenchmark
     [BenchmarkCategory("InsertBatch_50000")]
     public async Task SqlSugar_InsertBatch_50000()
     {
-        await _sqlSugarClient.Deleteable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
+        await _sqlSugarClient.Deletable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
         await _sqlSugarClient.Insertable(_users50000).ExecuteCommandAsync().ConfigureAwait(false);
     }
 
@@ -186,7 +186,7 @@ public class OrmBenchmark
     [BenchmarkCategory("BulkInsert_10000")]
     public async Task TORM_BulkInsert_10000()
     {
-        await _ormClient.Deleteable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
+        await _ormClient.Deletable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
         await _ormClient.BulkCopy<TestUser>().BulkInsertAsync(_users10000).ConfigureAwait(false);
     }
 
@@ -194,7 +194,7 @@ public class OrmBenchmark
     [BenchmarkCategory("BulkInsert_10000")]
     public async Task SqlSugar_BulkInsert_10000()
     {
-        await _sqlSugarClient.Deleteable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
+        await _sqlSugarClient.Deletable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
         await _sqlSugarClient.Fastest<TestUser>().BulkCopyAsync(_users10000).ConfigureAwait(false);
     }
 
@@ -214,7 +214,7 @@ public class OrmBenchmark
     [BenchmarkCategory("BulkInsert_50000")]
     public async Task TORM_BulkInsert_50000()
     {
-        await _ormClient.Deleteable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
+        await _ormClient.Deletable<TestUser>().Where(x => true).ExecuteAsync().ConfigureAwait(false);
         await _ormClient.BulkCopy<TestUser>().BulkInsertAsync(_users50000).ConfigureAwait(false);
     }
 
@@ -222,7 +222,7 @@ public class OrmBenchmark
     [BenchmarkCategory("BulkInsert_50000")]
     public async Task SqlSugar_BulkInsert_50000()
     {
-        await _sqlSugarClient.Deleteable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
+        await _sqlSugarClient.Deletable<TestUser>().Where(x => true).ExecuteCommandAsync().ConfigureAwait(false);
         await _sqlSugarClient.Fastest<TestUser>().BulkCopyAsync(_users50000).ConfigureAwait(false);
     }
 
@@ -392,7 +392,7 @@ public class OrmBenchmark
     [BenchmarkCategory("DeleteBatch_10000")]
     public Task TORM_DeleteBatch_10000()
     {
-        return _ormClient.Deleteable<TestUser>()
+        return _ormClient.Deletable<TestUser>()
             .Where(x => x.Id != 1)
             .ExecuteAsync();
     }
@@ -401,7 +401,7 @@ public class OrmBenchmark
     [BenchmarkCategory("DeleteBatch_10000")]
     public Task SqlSugar_DeleteBatch_10000()
     {
-        return _sqlSugarClient.Deleteable<TestUser>()
+        return _sqlSugarClient.Deletable<TestUser>()
             .Where(x => x.Id != 1)
             .ExecuteCommandAsync();
     }

@@ -3,13 +3,13 @@ using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
 
-public class OrmDeleteableExecutionTests : OrmTestBase
+public class OrmDeletableExecutionTests : OrmTestBase
 {
     #region ExecuteAsync
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_ExecuteAsync_DeletesSingleEntityByPrimaryKey(DatabaseType dbType, string connectionString)
+    public async Task Deletable_ExecuteAsync_DeletesSingleEntityByPrimaryKey(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -19,7 +19,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            var affected = await db.Deleteable(user).ExecuteAsync();
+            var affected = await db.Deletable(user).ExecuteAsync();
 
             Assert.Equal(1, affected);
 
@@ -34,7 +34,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_ExecuteAsync_DeletesMultipleEntities(DatabaseType dbType, string connectionString)
+    public async Task Deletable_ExecuteAsync_DeletesMultipleEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -44,7 +44,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.DeleteableRange(users).ExecuteAsync();
+            var affected = await db.DeletableRange(users).ExecuteAsync();
 
             Assert.Equal(3, affected);
 
@@ -59,7 +59,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_ExecuteAsync_WithWhereCondition_DeletesMatchingEntities(DatabaseType dbType, string connectionString)
+    public async Task Deletable_ExecuteAsync_WithWhereCondition_DeletesMatchingEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -69,7 +69,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .Where(x => x.Age > 30)
                 .ExecuteAsync();
 
@@ -86,7 +86,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_ExecuteAsync_WithStringWhereCondition_DeletesMatchingEntities(DatabaseType dbType, string connectionString)
+    public async Task Deletable_ExecuteAsync_WithStringWhereCondition_DeletesMatchingEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -97,7 +97,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             await db.InsertableRange(users).ExecuteAsync();
 
             var ageColumn = db.DbProvider.QuoteName("Age");
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .Where($"{ageColumn} > @age", ("@age", 30))
                 .ExecuteAsync();
 
@@ -114,7 +114,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_ExecuteAsync_NoCondition_DeletesAllEntities(DatabaseType dbType, string connectionString)
+    public async Task Deletable_ExecuteAsync_NoCondition_DeletesAllEntities(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -124,7 +124,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.Deleteable<TestUser>().ExecuteAsync();
+            var affected = await db.Deletable<TestUser>().ExecuteAsync();
 
             Assert.Equal(3, affected);
 
@@ -139,7 +139,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_ExecuteAsync_NoMatchingEntities_ReturnsZero(DatabaseType dbType, string connectionString)
+    public async Task Deletable_ExecuteAsync_NoMatchingEntities_ReturnsZero(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -149,7 +149,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .Where(x => x.Id > 100)
                 .ExecuteAsync();
 
@@ -170,7 +170,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_In_DeletesEntitiesByPrimaryKeyValues(DatabaseType dbType, string connectionString)
+    public async Task Deletable_In_DeletesEntitiesByPrimaryKeyValues(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -180,7 +180,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .In(1, 2)
                 .ExecuteAsync();
 
@@ -198,7 +198,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_In_EmptyValues_ReturnsZero(DatabaseType dbType, string connectionString)
+    public async Task Deletable_In_EmptyValues_ReturnsZero(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -208,7 +208,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .In(Array.Empty<int>())
                 .ExecuteAsync();
 
@@ -225,7 +225,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_In_NonExistingValues_ReturnsZero(DatabaseType dbType, string connectionString)
+    public async Task Deletable_In_NonExistingValues_ReturnsZero(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -235,7 +235,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .In(100, 200)
                 .ExecuteAsync();
 
@@ -252,11 +252,11 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable with As method (table name override)
+    #region Deletable with As method (table name override)
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
+    public async Task Deletable_As_UsesSpecifiedTableName(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -266,7 +266,7 @@ public class OrmDeleteableExecutionTests : OrmTestBase
             var user = CreateTestUser();
             await db.Insertable(user).ExecuteAsync();
 
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .As("test_user")
                 .Where(x => x.Id == 1)
                 .ExecuteAsync();
@@ -284,18 +284,18 @@ public class OrmDeleteableExecutionTests : OrmTestBase
 
     #endregion
 
-    #region Deleteable with Empty List
+    #region Deletable with Empty List
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task Deleteable_ExecuteAsync_EmptyList_ReturnsZero(DatabaseType dbType, string connectionString)
+    public async Task Deletable_ExecuteAsync_EmptyList_ReturnsZero(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
         {
             await db.CodeFirst!.InitTableAsync<TestUser>();
 
-            var affected = await db.Deleteable<TestUser>()
+            var affected = await db.Deletable<TestUser>()
                 .Where(x => x.Id > 100)
                 .ExecuteAsync();
 

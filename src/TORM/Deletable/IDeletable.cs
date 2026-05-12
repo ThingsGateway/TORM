@@ -15,33 +15,33 @@ namespace TORM;
 /// <summary>
 /// 删除操作接口
 /// </summary>
-public interface IDeleteable<T> : ISqlString where T : class
+public interface IDeletable<T> : ISqlString where T : class
 {
     /// <summary>
     /// 添加WHERE条件（原始SQL片段）
     /// </summary>
-    IDeleteable<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters);
+    IDeletable<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters);
 
     /// <summary>
     /// 添加WHERE条件（Lambda表达式）
     /// </summary>
-    IDeleteable<T> Where(Expression<Func<T, bool>> expression);
+    IDeletable<T> Where(Expression<Func<T, bool>> expression);
 
     /// <summary>
     /// 根据主键值删除
     /// </summary>
-    IDeleteable<T> In(params object[] primaryKeyValues);
+    IDeletable<T> In(params object[] primaryKeyValues);
 
     /// <summary>
     /// 指定操作的表名（用于分表场景）
     /// </summary>
-    IDeleteable<T> As(string tableName);
+    IDeletable<T> As(string tableName);
 
     /// <summary>
     /// 启用分表自动路由（根据实体中的分表字段值路由到正确的表）
     /// <para>时间分表：根据实体中的时间字段值确定表名</para>
     /// </summary>
-    IDeleteable<T> SplitTable();
+    IDeletable<T> SplitTable();
 
     /// <summary>
     /// 跨所有分表执行删除操作（时间分表可指定范围）
@@ -49,7 +49,7 @@ public interface IDeleteable<T> : ISqlString where T : class
     /// </summary>
     /// <param name="startTime">开始时间（时间分表时可选）</param>
     /// <param name="endTime">结束时间（时间分表时可选）</param>
-    IDeleteable<T> Split(DateTime? startTime = null, DateTime? endTime = null);
+    IDeletable<T> Split(DateTime? startTime = null, DateTime? endTime = null);
 
     /// <summary>
     /// 执行删除，返回影响行数

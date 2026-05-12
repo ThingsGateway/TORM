@@ -64,8 +64,8 @@ public sealed class SqliteProvider : IDbProvider
         => new SqliteSaveableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDeleteable<T> CreateDeleteable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
-        => new SqliteDeleteableProvider<T>(ado, this, entities);
+    public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+        => new SqliteDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public IUpdateable<T> CreateUpdateable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class

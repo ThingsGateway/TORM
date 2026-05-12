@@ -299,7 +299,7 @@ await ormClient.SplitInsertableAsync(logs);
 await ormClient.SplitUpdateableAsync(logs, update => update.Set(l => l.Message, "updated"));
 
 // 分表删除
-await ormClient.SplitDeleteableAsync(logs);
+await ormClient.SplitDeletableAsync(logs);
 ```
 
 **分表类型说明：**

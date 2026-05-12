@@ -763,7 +763,7 @@ public class RowCountSplitTableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task SplitDeleteableAsync_RowCountOnly_ShouldWork(DatabaseType dbType, string connectionString)
+    public async Task SplitDeletableAsync_RowCountOnly_ShouldWork(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -782,7 +782,7 @@ public class RowCountSplitTableTests : OrmTestBase
             var countBefore = await db.Queryable<RowCountLogEntity>().Split().CountAsync();
             Assert.Equal(5, countBefore);
 
-            var result = await db.DeleteableRange(entities).SplitTable().ExecuteAsync();
+            var result = await db.DeletableRange(entities).SplitTable().ExecuteAsync();
             Assert.Equal(5, result);
 
             var countAfter = await db.Queryable<RowCountLogEntity>().Split().CountAsync();
@@ -908,7 +908,7 @@ public class HybridSplitTableTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task SplitDeleteableAsync_Hybrid_ShouldWork(DatabaseType dbType, string connectionString)
+    public async Task SplitDeletableAsync_Hybrid_ShouldWork(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -925,7 +925,7 @@ public class HybridSplitTableTests : OrmTestBase
                 .CountAsync();
             Assert.Equal(1, countBefore);
 
-            await db.DeleteableRange(entities).SplitTable().ExecuteAsync();
+            await db.DeletableRange(entities).SplitTable().ExecuteAsync();
 
             var countAfter = await db.Queryable<HybridSplitLogEntity>()
                 .Split(new DateTime(2024, 1, 1), new DateTime(2024, 1, 31))
@@ -1060,7 +1060,7 @@ public class TimeSplitTableTests : OrmTestBase
 
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var result = await db.DeleteableRange(entities.Take(1).ToList()).SplitTable().ExecuteAsync();
+            var result = await db.DeletableRange(entities.Take(1).ToList()).SplitTable().ExecuteAsync();
             Assert.Equal(1, result);
 
             var remaining = await db.Queryable<SplitLogEntity>()
@@ -2238,7 +2238,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
             Assert.Equal(15, allEntities.Count);
 
             var toDelete = allEntities.Where(x => x.Id <= 7).ToList();
-            var deleteResult = await db.DeleteableRange(toDelete).SplitTable().ExecuteAsync();
+            var deleteResult = await db.DeletableRange(toDelete).SplitTable().ExecuteAsync();
             Assert.Equal(7, deleteResult);
 
             var remaining = await db.Queryable<RowCountLogEntity>().Split().ToListAsync();
@@ -5454,7 +5454,7 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
 
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var deleted = await db.Deleteable<SplitLogEntity>()
+            var deleted = await db.Deletable<SplitLogEntity>()
                 .Split(DateTime.MinValue, new DateTime(2024, 2, 28))
                 .Where(x => true)
                 .ExecuteAsync();

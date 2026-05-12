@@ -235,10 +235,10 @@ public class OrmEdgeCaseTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_WhereWithComplexExpression_GeneratesCorrectSql(DatabaseType dbType)
+    public void Deletable_WhereWithComplexExpression_GeneratesCorrectSql(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => (x.Age < 18 || x.Age > 65) && !x.IsActive)
             .ToSql();
 
@@ -248,11 +248,11 @@ public class OrmEdgeCaseTests : OrmTestBase
 
     [Theory]
     [MemberData(nameof(AllDbTypes))]
-    public void Deleteable_WhereWithInExpression_GeneratesCorrectSql(DatabaseType dbType)
+    public void Deletable_WhereWithInExpression_GeneratesCorrectSql(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var ids = new[] { 1, 2, 3 };
-        var (sql, _) = db.Deleteable<TestUser>()
+        var (sql, _) = db.Deletable<TestUser>()
             .Where(x => ids.Contains(x.Id))
             .ToSql();
 
