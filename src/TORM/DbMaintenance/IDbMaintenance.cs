@@ -78,7 +78,7 @@ public interface IDbMaintenance
     /// <param name="asName">自定义表名</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>是否成功</returns>
-    Task<bool> TruncateTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string asName=default, CancellationToken cancellationToken = default) where T : class;
+    Task<bool> TruncateTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string asName = default, CancellationToken cancellationToken = default) where T : class;
 
     /// <summary>
     /// 清空表数据（Type版本，支持自定义表名）

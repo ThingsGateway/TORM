@@ -1,6 +1,3 @@
-using TORM;
-using DatabaseType = TORM.DatabaseType;
-
 namespace TORM.AotDemo;
 
 public enum UserStatus

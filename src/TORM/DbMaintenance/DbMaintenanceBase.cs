@@ -78,10 +78,10 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     public abstract Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public virtual Task<bool> TruncateTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string asName=default, CancellationToken cancellationToken = default) where T : class
+    public virtual Task<bool> TruncateTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string asName = default, CancellationToken cancellationToken = default) where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
-        if(!asName.IsNullOrEmpty())
+        if (!asName.IsNullOrEmpty())
         {
             entityInfo = entityInfo.WithTableName(asName);
         }
