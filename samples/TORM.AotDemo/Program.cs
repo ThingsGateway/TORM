@@ -51,7 +51,7 @@ public class Program
 
         try
         {
-            var db = new OrmClient(new ConnectionConfig
+            using var db = new OrmClient(new ConnectionConfig
             {
                 DatabaseType = DatabaseType.Sqlite,
                 ConnectionString = $"Data Source={dbPath};"
@@ -101,7 +101,7 @@ public class Program
             var userToUpdate = allUsers[0];
             userToUpdate.Age = 26;
             userToUpdate.Score = 95.0;
-            await db.Updateable(userToUpdate).ExecuteAsync().ConfigureAwait(false);
+            await db.Updatable(userToUpdate).ExecuteAsync().ConfigureAwait(false);
             Console.WriteLine($"    Updated user: {userToUpdate.Name}");
 
             Console.WriteLine();
@@ -131,13 +131,13 @@ public class Program
             Console.WriteLine();
             Console.WriteLine("[9] Delete - Deleting a user...");
             var userToDelete = allUsers[^1];
-            await db.Deleteable(userToDelete).ExecuteAsync().ConfigureAwait(false);
+            await db.Deletable(userToDelete).ExecuteAsync().ConfigureAwait(false);
             Console.WriteLine($"    Deleted user: {userToDelete.Name}");
 
             Console.WriteLine();
             Console.WriteLine("[10] Saveable - Insert or Update...");
             var saveUser = new User { Id = 100, Name = "SavedUser", Age = 40, Score = 85.0, IsActive = true, CreateTime = DateTime.UtcNow, Status = UserStatus.Active };
-            await db.Saveable(saveUser).ExecuteAsync().ConfigureAwait(false);
+            await db.Savable(saveUser).ExecuteAsync().ConfigureAwait(false);
             Console.WriteLine($"    Saved user: {saveUser.Name}");
 
             Console.WriteLine();
