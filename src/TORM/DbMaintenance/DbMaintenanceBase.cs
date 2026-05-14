@@ -8,6 +8,8 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using TUtility.StringExtension;
+
 namespace TORM;
 
 /// <summary>
@@ -70,6 +72,57 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     {
         var entityInfo = EntityInfo.GetEntityInfo(entityType);
         return DropTableAsync(entityInfo.TableName, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public abstract Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc/>
+    public virtual Task<bool> TruncateTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string asName=default, CancellationToken cancellationToken = default) where T : class
+    {
+        var entityInfo = EntityInfo.GetEntityInfo<T>();
+        if(!asName.IsNullOrEmpty())
+        {
+            entityInfo = entityInfo.WithTableName(asName);
+        }
+        return TruncateTableAsync(entityInfo.TableName, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public virtual Task<bool> TruncateTableAsync(string tableName, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type entityType, CancellationToken cancellationToken = default)
+    {
+        var entityInfo = EntityInfo.GetEntityInfo(entityType).WithTableName(tableName);
+        return TruncateTableAsync(entityInfo.TableName, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<int> TruncateSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string asName, SplitTableType? splitTableType = null, CancellationToken cancellationToken = default) where T : class
+    {
+        var entityInfo = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
+        var splitType = splitTableType ?? entityInfo.SplitType;
+        if (splitType == SplitTableType.None)
+        {
+            await TruncateTableAsync(entityInfo.TableName, cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+
+        var splitService = Ado.ConnectionConfig.SplitTableService ?? new DefaultSplitTableService(splitType);
+        var tableNames = await GetSplitTableNamesAsync(entityInfo, splitService, startTime, endTime, cancellationToken).ConfigureAwait(false);
+
+        int truncatedCount = 0;
+        foreach (var tableName in tableNames)
+        {
+            try
+            {
+                await TruncateTableAsync(tableName, cancellationToken).ConfigureAwait(false);
+                truncatedCount++;
+            }
+            catch
+            {
+            }
+        }
+
+        return truncatedCount;
     }
 
     /// <inheritdoc/>

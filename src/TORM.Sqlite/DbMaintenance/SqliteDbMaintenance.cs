@@ -209,6 +209,18 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
+    public override async Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default)
+    {
+        var columns = await GetColumnInfosAsync(tableName, cancellationToken).ConfigureAwait(false);
+        if (columns.Count == 0)
+            return false;
+
+        await DropTableAsync(tableName, cancellationToken).ConfigureAwait(false);
+        await CreateTableAsync(tableName, columns, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc/>
     public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
     {
         if (columns == null || columns.Count == 0)

@@ -1,4 +1,4 @@
-﻿using Xunit;
+using Xunit;
 using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
@@ -179,6 +179,139 @@ public class DbMaintenanceTests : OrmTestBase
 
             var columnsAfter = await db.DbMaintenance!.GetColumnInfosAsync("test_user");
             Assert.Contains(columnsAfter, c => string.Equals(c.ColumnName, "NewColumn", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    #endregion
+
+    #region TruncateTableAsync Tests
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task DbMaintenance_TruncateTableAsync_ClearsTableData(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+            var countBefore = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(3, countBefore);
+
+            await db.DbMaintenance!.TruncateTableAsync("test_user");
+
+            var countAfter = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(0, countAfter);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task DbMaintenance_TruncateTableAsync_Generic_ClearsTableData(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+            var countBefore = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(3, countBefore);
+
+            await db.DbMaintenance!.TruncateTableAsync<TestUser>();
+
+            var countAfter = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(0, countAfter);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task DbMaintenance_TruncateTableAsync_WithAsName_ClearsTableData(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+            var countBefore = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(3, countBefore);
+
+            await db.DbMaintenance!.TruncateTableAsync<TestUser>("test_user");
+
+            var countAfter = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(0, countAfter);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task DbMaintenance_TruncateTableAsync_ResetsIdentity(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+            var maxIdBefore = await db.Queryable<TestUser>().Select<int>(u => u.Id).Max<int>().FirstAsync();
+            Assert.True(maxIdBefore >= 3);
+
+            await db.DbMaintenance!.TruncateTableAsync<TestUser>();
+
+            await db.Insertable(CreateTestUser(0)).ExecuteAsync();
+            var firstIdAfter = await db.Queryable<TestUser>().Select<int>(u => u.Id).Min<int>().FirstAsync();
+
+            if (dbType == DatabaseType.Sqlite)
+            {
+                Assert.Equal(1, firstIdAfter);
+            }
+            else
+            {
+                Assert.Equal(1, firstIdAfter);
+            }
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task DbMaintenance_TruncateTableAsync_WithType_ClearsTableData(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+            var countBefore = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(3, countBefore);
+
+            await db.DbMaintenance!.TruncateTableAsync("test_user", typeof(TestUser));
+
+            var countAfter = await db.Queryable<TestUser>().CountAsync();
+            Assert.Equal(0, countAfter);
         }
         finally
         {

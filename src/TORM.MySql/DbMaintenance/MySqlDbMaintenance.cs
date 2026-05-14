@@ -161,6 +161,14 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
+    public override async Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default)
+    {
+        var sql = $"TRUNCATE TABLE {DbProvider.QuoteName(tableName)}";
+        await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc/>
     public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
     {
         if (columns == null || columns.Count == 0)

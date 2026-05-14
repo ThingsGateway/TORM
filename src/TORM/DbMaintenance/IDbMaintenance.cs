@@ -64,6 +64,44 @@ public interface IDbMaintenance
     Task<bool> DropTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(CancellationToken cancellationToken = default) where T : class;
 
     /// <summary>
+    /// 清空表数据（TRUNCATE TABLE）
+    /// <para>注意：SQLite不支持TRUNCATE，将使用删表重建的方法替代</para>
+    /// </summary>
+    /// <param name="tableName">表名</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>是否成功</returns>
+    Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 清空表数据（泛型版本，支持自定义表名）
+    /// </summary>
+    /// <param name="asName">自定义表名</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>是否成功</returns>
+    Task<bool> TruncateTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string asName=default, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
+    /// 清空表数据（Type版本，支持自定义表名）
+    /// </summary>
+    /// <param name="tableName">表名</param>
+    /// <param name="entityType">实体类型</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>是否成功</returns>
+    Task<bool> TruncateTableAsync(string tableName, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type entityType, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 清空分表实体在指定时间范围内的所有分表数据
+    /// </summary>
+    /// <typeparam name="T">实体类型</typeparam>
+    /// <param name="startTime">开始时间（DateTime.MinValue表示查询所有历史表直到endTime）</param>
+    /// <param name="endTime">结束时间</param>
+    /// <param name="asName">自定义表名前缀</param>
+    /// <param name="splitTableType">分表类型，null时使用实体配置的类型</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>清空的分表数量</returns>
+    Task<int> TruncateSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string asName, SplitTableType? splitTableType = null, CancellationToken cancellationToken = default) where T : class;
+
+    /// <summary>
     /// 删除表（Type版本）
     /// </summary>
     Task<bool> DropTableAsync([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type entityType, CancellationToken cancellationToken = default);
