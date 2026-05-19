@@ -8,6 +8,7 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using System.Collections.Concurrent;
 using System.Reflection;
 using TUtility.StringExtension;
 
@@ -25,7 +26,7 @@ public sealed class EntityInfo
     /// <summary>
     /// 实体类型
     /// </summary>
-    public Type EntityType { get; init; } = null;
+    public Type EntityType { get; init; } = null!;
 
     /// <summary>
     /// 数据库表名
@@ -35,7 +36,7 @@ public sealed class EntityInfo
     /// <summary>
     /// 列名到列信息的映射
     /// </summary>
-    public Dictionary<string, EntityColumnInfo> ColumnNameKeys { get; init; }
+    public Dictionary<string, EntityColumnInfo> ColumnNameKeys { get; init; } = new Dictionary<string, EntityColumnInfo>();
 
     /// <summary>
     /// 列信息列表
@@ -152,7 +153,7 @@ public sealed class EntityInfo
             map.TryAdd(columns[i].ColumnName, columns[i]);
         return map;
     }
-    private static readonly ExpiringDictionary<Type, EntityInfo> s_cache = new(3600);
+    private static readonly ConcurrentDictionary<Type, EntityInfo> s_cache = new();
 
     /// <summary>
     /// 获取或创建实体元数据
@@ -169,6 +170,14 @@ public sealed class EntityInfo
     public static EntityInfo GetEntityInfo([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
     {
         return s_cache.GetOrAdd(type, static t => Build(t));
+    }
+
+    /// <summary>
+    /// 清除所有已缓存的实体元数据（主要用于测试）
+    /// </summary>
+    public static void ClearCache()
+    {
+        s_cache.Clear();
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
@@ -288,7 +297,7 @@ public sealed class EntityInfo
                 }
                 else
                 {
-                    indexColumns.Add(colName);
+                    throw new InvalidOperationException($"Index of entity {tableName} references non-existent column name '{colName}'");
                 }
             }
 

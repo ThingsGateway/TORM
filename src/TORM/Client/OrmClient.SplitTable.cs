@@ -18,6 +18,7 @@ namespace TORM;
 public partial class OrmClient
 {
     private readonly ConcurrentDictionary<Type, object> _rowCountSplitServices = new();
+    private readonly ConcurrentDictionary<Type, object> _splitTableServices = new();
 
     /// <summary>
     /// 获取实体对应的时间分表服务
@@ -31,7 +32,9 @@ public partial class OrmClient
         if (entityInfo.SplitType == SplitTableType.None)
             return null;
 
-        return new DefaultSplitTableService(entityInfo.SplitType);
+        return (ISplitTableService)_splitTableServices.GetOrAdd(
+            typeof(T),
+            _ => new DefaultSplitTableService(entityInfo.SplitType));
     }
 
     /// <summary>
@@ -58,7 +61,7 @@ public partial class OrmClient
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
         var service = GetSplitTableService<T>()
-            ?? throw new InvalidOperationException($"实体 {typeof(T).Name} 未配置时间分表");
+            ?? throw new InvalidOperationException($"Entity {typeof(T).Name} is not configured for time-based table splitting");
         return SplitTableHelper.GetTableName(entityInfo, dateTime, service);
     }
 
@@ -69,12 +72,12 @@ public partial class OrmClient
     {
         if (startTime == DateTime.MinValue)
         {
-            throw new ArgumentException("startTime 为 DateTime.MinValue 时需要查询数据库获取现有表名，请使用 GetSplitTableNamesAsync 异步方法", nameof(startTime));
+            throw new ArgumentException("When startTime is DateTime.MinValue, database query is required to get existing table names, please use GetSplitTableNamesAsync async method", nameof(startTime));
         }
 
         var entityInfo = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
         var service = GetSplitTableService<T>()
-            ?? throw new InvalidOperationException($"实体 {typeof(T).Name} 未配置时间分表");
+            ?? throw new InvalidOperationException($"Entity {typeof(T).Name} is not configured for time-based table splitting");
         return SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, service);
     }
 
@@ -85,7 +88,7 @@ public partial class OrmClient
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
         var service = GetSplitTableService<T>()
-            ?? throw new InvalidOperationException($"实体 {typeof(T).Name} 未配置时间分表");
+            ?? throw new InvalidOperationException($"Entity {typeof(T).Name} is not configured for time-based table splitting");
 
         if (startTime == DateTime.MinValue)
         {
@@ -95,40 +98,8 @@ public partial class OrmClient
         return SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, service);
     }
 
-    private async Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, ISplitTableService splitService, DateTime endTime, CancellationToken cancellationToken)
+    private Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, ISplitTableService splitService, DateTime endTime, CancellationToken cancellationToken)
     {
-        var dbProvider = DbProviderFactory.Create(Ado.ConnectionConfig.DatabaseType);
-        var dbMaintenance = dbProvider.CreateDbMaintenance(Ado);
-
-        if (dbMaintenance == null)
-        {
-            return [baseTableName];
-        }
-
-        var pattern = $"{baseTableName}_%";
-        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
-
-        if (allTables.Count == 0)
-        {
-            return [baseTableName];
-        }
-
-        var result = new List<string>();
-        foreach (var tableName in allTables)
-        {
-            if (splitService.TryParseTableTime(tableName, baseTableName, out var tableTime) && tableTime.HasValue)
-            {
-                if (tableTime.Value <= endTime)
-                {
-                    result.Add(tableName);
-                }
-            }
-            else
-            {
-                result.Add(tableName);
-            }
-        }
-
-        return result.Count > 0 ? result : [baseTableName];
+        return SplitTableResolver.GetExistingTablesByEndTimeAsync(baseTableName, splitService, endTime, Ado, cancellationToken);
     }
 }

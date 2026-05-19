@@ -260,7 +260,6 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     protected virtual (string Sql, Dictionary<string, object?> Parameters) BuildSelectSql(bool countOnly = false)
     {
         var sb = new StringBuilder(1024);
-
         var effectiveEntityInfo = GetEffectiveEntityInfo();
 
         if (countOnly)
@@ -270,96 +269,11 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         }
         else if (_aggregateFunction != null)
         {
-            sb.Append("SELECT ");
-            sb.Append(_aggregateFunction);
-            sb.Append('(');
-
-            if (_useDistinct)
-            {
-                sb.Append("DISTINCT ");
-            }
-
-            if (_aggregateFunction == "COUNT" && (_selectColumns == null || _selectColumns.Count == 0))
-            {
-                sb.Append('*');
-            }
-            else if (_selectColumns?.Count == 1)
-            {
-                var columnName = _selectColumns.First();
-                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
-                if (col == null)
-                    throw new InvalidOperationException($"列 {columnName} 未映射到任何属性");
-
-                if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
-                {
-                    sb.Append(_dbProvider.GetCastToDoubleExpression(_dbProvider.QuoteName(col.ColumnName)));
-                }
-                else
-                {
-                    sb.Append(_dbProvider.QuoteName(col.ColumnName));
-                }
-            }
-            else
-            {
-                throw new InvalidOperationException("聚合查询只能对单列进行操作，请使用 Select 选择单个列");
-            }
-
-            sb.Append(") FROM ");
-            sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+            BuildAggregateSelectSql(sb, effectiveEntityInfo);
         }
         else
         {
-            if (_projectionMappings != null && _projectionMappings.Count > 0)
-            {
-                sb.Append("SELECT ");
-                if (_useDistinct)
-                    sb.Append("DISTINCT ");
-                for (int i = 0; i < _projectionMappings.Count; i++)
-                {
-                    if (i > 0) sb.Append(", ");
-                    var mapping = _projectionMappings[i];
-                    var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(mapping.SourceProperty, StringComparison.OrdinalIgnoreCase));
-                    if (col != null)
-                    {
-                        sb.Append(_dbProvider.QuoteName(col.ColumnName));
-                        if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
-                        {
-                            sb.Append(" AS ");
-                            sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
-                        }
-                    }
-                }
-                sb.Append(" FROM ");
-                sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
-            }
-            else
-            {
-                if (_useDistinct)
-                {
-                    IReadOnlyList<EntityColumnInfo>? selectCols = null;
-                    if (_selectColumns != null)
-                    {
-                        selectCols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
-                    }
-                    sb.Append("SELECT DISTINCT ");
-                    for (int i = 0; i < (selectCols ?? _entityInfo.Columns).Count; i++)
-                    {
-                        if (i > 0) sb.Append(", ");
-                        sb.Append(_dbProvider.QuoteName((selectCols ?? _entityInfo.Columns)[i].ColumnName));
-                    }
-                    sb.Append(" FROM ");
-                    sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
-                }
-                else
-                {
-                    IReadOnlyList<EntityColumnInfo>? selectCols = null;
-                    if (_selectColumns != null)
-                    {
-                        selectCols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
-                    }
-                    sb.Append(_dbProvider.SqlBuilder.BuildSelect(effectiveEntityInfo, selectCols));
-                }
-            }
+            BuildNormalSelectSql(sb, effectiveEntityInfo);
         }
 
         if (_whereClauses.Count > 0)
@@ -370,103 +284,207 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         if (!countOnly && _aggregateFunction == null)
         {
-            string? orderByResult = null;
-            if (_orderByClauses.Count > 0)
-            {
-                orderByResult = string.Join(", ", _orderByClauses);
-            }
-
-            if (_take.HasValue || _skip.HasValue)
-            {
-                _dbProvider.SqlBuilder.AppendPageSql(sb, _take, _skip, orderByResult);
-            }
-            else if (!string.IsNullOrEmpty(orderByResult))
-            {
-                sb.Append(" ORDER BY ");
-                sb.Append(orderByResult);
-            }
+            AppendOrderByAndPaging(sb);
         }
         else if (_aggregateFunction != null && _explicitPaging)
         {
-            var innerSb = new StringBuilder(256);
-            innerSb.Append("SELECT ");
-            if (_useDistinct)
-                innerSb.Append("DISTINCT ");
-
-            if (_selectColumns?.Count == 1)
-            {
-                var columnName = _selectColumns.First();
-                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
-                if (col != null)
-                {
-                    innerSb.Append(_dbProvider.QuoteName(col.ColumnName));
-                }
-            }
-            else
-            {
-                innerSb.Append('*');
-            }
-
-            innerSb.Append(" FROM ");
-            innerSb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
-
-            if (_whereClauses.Count > 0)
-            {
-                innerSb.Append(" WHERE ");
-                innerSb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
-            }
-
-            string? orderByResult = null;
-            if (_orderByClauses.Count > 0)
-            {
-                orderByResult = string.Join(", ", _orderByClauses);
-            }
-
-            if (_explicitTake.HasValue || _explicitSkip.HasValue)
-            {
-                _dbProvider.SqlBuilder.AppendPageSql(innerSb, _explicitTake, _explicitSkip, orderByResult);
-            }
-            else if (!string.IsNullOrEmpty(orderByResult))
-            {
-                innerSb.Append(" ORDER BY ");
-                innerSb.Append(orderByResult);
-            }
-
-            sb.Clear();
-            sb.Append("SELECT ");
-            sb.Append(_aggregateFunction);
-            sb.Append('(');
-            if (_aggregateFunction == "COUNT")
-            {
-                sb.Append('*');
-            }
-            else if (_selectColumns?.Count == 1)
-            {
-                var columnName = _selectColumns.First();
-                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
-                if (col != null)
-                {
-                    if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
-                    {
-                        sb.Append(_dbProvider.GetCastToDoubleExpression(_dbProvider.QuoteName(col.ColumnName)));
-                    }
-                    else
-                    {
-                        sb.Append(_dbProvider.QuoteName(col.ColumnName));
-                    }
-                }
-            }
-            else
-            {
-                sb.Append('*');
-            }
-            sb.Append(") FROM (");
-            sb.Append(innerSb);
-            sb.Append(") t");
+            BuildPagedAggregateSql(sb, effectiveEntityInfo);
         }
 
         return (sb.ToString(), _whereParameters);
+    }
 
+    private void BuildAggregateSelectSql(StringBuilder sb, EntityInfo effectiveEntityInfo)
+    {
+        sb.Append("SELECT ");
+        sb.Append(_aggregateFunction);
+        sb.Append('(');
+
+        if (_useDistinct)
+        {
+            sb.Append("DISTINCT ");
+        }
+
+        if (_aggregateFunction == "COUNT" && (_selectColumns == null || _selectColumns.Count == 0))
+        {
+            sb.Append('*');
+        }
+        else if (_selectColumns?.Count == 1)
+        {
+            var columnName = _selectColumns.First();
+            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
+            if (col == null)
+                throw new InvalidOperationException($"Column {columnName} is not mapped to any property");
+
+            if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
+            {
+                sb.Append(_dbProvider.GetCastToDoubleExpression(_dbProvider.QuoteName(col.ColumnName)));
+            }
+            else
+            {
+                sb.Append(_dbProvider.QuoteName(col.ColumnName));
+            }
+        }
+        else
+        {
+            throw new InvalidOperationException("Aggregate query can only operate on a single column, please use Select to choose a single column");
+        }
+
+        sb.Append(") FROM ");
+        sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+    }
+
+    private void BuildNormalSelectSql(StringBuilder sb, EntityInfo effectiveEntityInfo)
+    {
+        if (_projectionMappings != null && _projectionMappings.Count > 0)
+        {
+            sb.Append("SELECT ");
+            if (_useDistinct)
+                sb.Append("DISTINCT ");
+            for (int i = 0; i < _projectionMappings.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                var mapping = _projectionMappings[i];
+                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(mapping.SourceProperty, StringComparison.OrdinalIgnoreCase));
+                if (col != null)
+                {
+                    sb.Append(_dbProvider.QuoteName(col.ColumnName));
+                    if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
+                    {
+                        sb.Append(" AS ");
+                        sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
+                    }
+                }
+            }
+            sb.Append(" FROM ");
+            sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+        }
+        else
+        {
+            if (_useDistinct)
+            {
+                IReadOnlyList<EntityColumnInfo>? selectCols = null;
+                if (_selectColumns != null)
+                {
+                    selectCols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
+                }
+                sb.Append("SELECT DISTINCT ");
+                for (int i = 0; i < (selectCols ?? _entityInfo.Columns).Count; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    sb.Append(_dbProvider.QuoteName((selectCols ?? _entityInfo.Columns)[i].ColumnName));
+                }
+                sb.Append(" FROM ");
+                sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+            }
+            else
+            {
+                IReadOnlyList<EntityColumnInfo>? selectCols = null;
+                if (_selectColumns != null)
+                {
+                    selectCols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
+                }
+                sb.Append(_dbProvider.SqlBuilder.BuildSelect(effectiveEntityInfo, selectCols));
+            }
+        }
+    }
+
+    private void AppendOrderByAndPaging(StringBuilder sb)
+    {
+        string? orderByResult = null;
+        if (_orderByClauses.Count > 0)
+        {
+            orderByResult = string.Join(", ", _orderByClauses);
+        }
+
+        if (_take.HasValue || _skip.HasValue)
+        {
+            _dbProvider.SqlBuilder.AppendPageSql(sb, _take, _skip, orderByResult);
+        }
+        else if (!string.IsNullOrEmpty(orderByResult))
+        {
+            sb.Append(" ORDER BY ");
+            sb.Append(orderByResult);
+        }
+    }
+
+    private void BuildPagedAggregateSql(StringBuilder sb, EntityInfo effectiveEntityInfo)
+    {
+        var innerSb = new StringBuilder(256);
+        innerSb.Append("SELECT ");
+        if (_useDistinct)
+            innerSb.Append("DISTINCT ");
+
+        if (_selectColumns?.Count == 1)
+        {
+            var columnName = _selectColumns.First();
+            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
+            if (col != null)
+            {
+                innerSb.Append(_dbProvider.QuoteName(col.ColumnName));
+            }
+        }
+        else
+        {
+            innerSb.Append('*');
+        }
+
+        innerSb.Append(" FROM ");
+        innerSb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+
+        if (_whereClauses.Count > 0)
+        {
+            innerSb.Append(" WHERE ");
+            innerSb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+        }
+
+        string? orderByResult = null;
+        if (_orderByClauses.Count > 0)
+        {
+            orderByResult = string.Join(", ", _orderByClauses);
+        }
+
+        if (_explicitTake.HasValue || _explicitSkip.HasValue)
+        {
+            _dbProvider.SqlBuilder.AppendPageSql(innerSb, _explicitTake, _explicitSkip, orderByResult);
+        }
+        else if (!string.IsNullOrEmpty(orderByResult))
+        {
+            innerSb.Append(" ORDER BY ");
+            innerSb.Append(orderByResult);
+        }
+
+        sb.Clear();
+        sb.Append("SELECT ");
+        sb.Append(_aggregateFunction);
+        sb.Append('(');
+        if (_aggregateFunction == "COUNT")
+        {
+            sb.Append('*');
+        }
+        else if (_selectColumns?.Count == 1)
+        {
+            var columnName = _selectColumns.First();
+            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
+            if (col != null)
+            {
+                if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
+                {
+                    sb.Append(_dbProvider.GetCastToDoubleExpression(_dbProvider.QuoteName(col.ColumnName)));
+                }
+                else
+                {
+                    sb.Append(_dbProvider.QuoteName(col.ColumnName));
+                }
+            }
+        }
+        else
+        {
+            sb.Append('*');
+        }
+        sb.Append(") FROM (");
+        sb.Append(innerSb);
+        sb.Append(") t");
     }
 
 
@@ -773,90 +791,10 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <summary>
     /// 获取分表名称列表
     /// </summary>
-    private async Task<IReadOnlyList<string>> GetSplitTableNamesAsync(CancellationToken cancellationToken)
+    private Task<IReadOnlyList<string>> GetSplitTableNamesAsync(CancellationToken cancellationToken)
     {
-        var result = new List<string>();
-        var baseTableName = GetTableName();
-
-        if (_rowCountSplitTableService != null && _splitTableService != null)
-        {
-            var timeTables = await GetTimeTablesAsync(baseTableName, cancellationToken).ConfigureAwait(false);
-
-            foreach (var timeTable in timeTables)
-            {
-                var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTable, _ado, cancellationToken).ConfigureAwait(false);
-                result.AddRange(rowTables);
-            }
-        }
-        else if (_rowCountSplitTableService != null)
-        {
-            var tables = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            result.AddRange(tables);
-        }
-        else if (_splitTableService != null && _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue)
-        {
-            var tables = await GetTimeTablesAsync(baseTableName, cancellationToken).ConfigureAwait(false);
-            result.AddRange(tables);
-        }
-        else
-        {
-            result.Add(baseTableName);
-        }
-
-        return result;
-    }
-
-    private async Task<IReadOnlyList<string>> GetTimeTablesAsync(string baseTableName, CancellationToken cancellationToken)
-    {
-        if (!_splitTableContext.StartTime.HasValue || !_splitTableContext.EndTime.HasValue)
-            return [baseTableName];
-
-        var startTime = _splitTableContext.StartTime.Value;
-        var endTime = _splitTableContext.EndTime.Value;
-
-        if (startTime == DateTime.MinValue)
-        {
-            return await GetExistingTablesByEndTimeAsync(baseTableName, endTime, cancellationToken).ConfigureAwait(false);
-        }
-
-        return _splitTableService!.GetTableNames(baseTableName, startTime, endTime);
-    }
-
-    private async Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, DateTime endTime, CancellationToken cancellationToken)
-    {
-        using var dbProvider = DbProviderFactory.Create(_ado.ConnectionConfig.DatabaseType);
-        var dbMaintenance = dbProvider.CreateDbMaintenance(_ado);
-
-        if (dbMaintenance == null)
-        {
-            return [baseTableName];
-        }
-
-        var pattern = $"{baseTableName}_%";
-        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
-
-        if (allTables.Count == 0)
-        {
-            return [baseTableName];
-        }
-
-        var result = new List<string>();
-        foreach (var tableName in allTables)
-        {
-            if (_splitTableService!.TryParseTableTime(tableName, baseTableName, out var tableTime) && tableTime.HasValue)
-            {
-                if (tableTime.Value <= endTime)
-                {
-                    result.Add(tableName);
-                }
-            }
-            else
-            {
-                result.Add(tableName);
-            }
-        }
-
-        return result.Count > 0 ? result : [baseTableName];
+        return SplitTableResolver.GetSplitTableNamesAsync(
+            GetTableName(), _splitTableContext, _splitTableService, _rowCountSplitTableService, _ado, cancellationToken);
     }
 
     /// <summary>
@@ -1000,7 +938,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var (sql, parameters) = BuildSelectSql(countOnly: true);
         var (sql1, parameters1) = ToSqlString(sql, parameters);
         var result = await _ado.ExecuteScalarAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-        return Convert.ToInt32(result);
+        return result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
     }
 
     /// <summary>

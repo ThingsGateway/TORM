@@ -114,7 +114,7 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
         sb.AppendLine("            }");
         sb.AppendLine("            catch (Exception ex)");
         sb.AppendLine("            {");
-        sb.AppendLine("                Console.WriteLine($\"[ModuleInit] 数据库提供程序注册失败: {ex.Message}\");");
+        sb.AppendLine("                Console.WriteLine($\"[ModuleInit] Database provider registration failed: {ex.Message}\");");
         sb.AppendLine("            }");
         sb.AppendLine("        }");
         sb.AppendLine("    }");

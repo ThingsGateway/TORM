@@ -28,7 +28,12 @@ public enum DataExecutingType
     /// <summary>
     /// 插入或更新（UPSERT），不确定具体操作类型
     /// </summary>
-    Upsert
+    Upsert,
+
+    /// <summary>
+    /// 删除
+    /// </summary>
+    Delete
 }
 
 /// <summary>
@@ -76,17 +81,17 @@ public sealed class DataExecutingEventArgs
     /// <summary>
     /// 当前实体
     /// </summary>
-    public object Entity { get; private set; }
+    public object? Entity { get; private set; }
 
     /// <summary>
     /// 当前列信息
     /// </summary>
-    public EntityColumnInfo Column { get; private set; }
+    public EntityColumnInfo? Column { get; private set; }
 
     /// <summary>
     /// 当前表名
     /// </summary>
-    public string TableName { get; private set; }
+    public string? TableName { get; private set; }
 
     /// <summary>
     /// 当前操作类型

@@ -16,27 +16,32 @@ namespace TORM;
 public enum DatabaseType
 {
     /// <summary>
+    /// 未指定数据库类型
+    /// </summary>
+    None = 0,
+
+    /// <summary>
     /// MySql
     /// </summary>
-    MySql,
+    MySql = 1,
 
     /// <summary>
     /// SqlServer
     /// </summary>
-    SqlServer,
+    SqlServer = 2,
 
     /// <summary>
     /// Sqlite
     /// </summary>
-    Sqlite,
+    Sqlite = 3,
 
     /// <summary>
     /// PostgreSql
     /// </summary>
-    PostgreSql,
+    PostgreSql = 4,
 
     /// <summary>
     /// QuestDB（时序数据库，使用REST API）
     /// </summary>
-    QuestDb,
+    QuestDb = 5,
 }

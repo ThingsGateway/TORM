@@ -25,7 +25,8 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
-        if (!_entities.Any())
+        var entityList = _entities as ICollection<T> ?? _entities.ToArray();
+        if (entityList.Count == 0)
             return 0;
 
         if (!CanUseNativeUpsert())
@@ -39,27 +40,41 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
 
         int totalAffected = 0;
 
-        foreach (var batch in _entities.Chunk(batchSize))
+        bool ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var sql = _dbProvider.SqlBuilder.BuildUpsert(effectiveEntityInfo, insertColumns, updateColumns, conflictColumns, batch.Length);
-            var dbParameters = new DbParameter[batch.Length * insertColumns.Length];
-            int paramIndex = 0;
-
-            for (int row = 0; row < batch.Length; row++)
+            foreach (var batch in entityList.Chunk(batchSize))
             {
-                var entity = batch[row];
-                for (int col = 0; col < insertColumns.Length; col++)
+                var sql = _dbProvider.SqlBuilder.BuildUpsert(effectiveEntityInfo, insertColumns, updateColumns, conflictColumns, batch.Length);
+                var dbParameters = new DbParameter[batch.Length * insertColumns.Length];
+                int paramIndex = 0;
+
+                for (int row = 0; row < batch.Length; row++)
                 {
-                    var column = insertColumns[col];
-                    var value = GetConvertedValue(entity, column);
-                    dbParameters[paramIndex++] = _dbProvider.CreateParameter($"@{column.ColumnName}_{row}", value ?? DBNull.Value);
+                    var entity = batch[row];
+                    for (int col = 0; col < insertColumns.Length; col++)
+                    {
+                        var column = insertColumns[col];
+                        var value = GetConvertedValue(entity, column);
+                        dbParameters[paramIndex++] = _dbProvider.CreateParameter($"@{column.ColumnName}_{row}", value ?? DBNull.Value);
+                    }
                 }
+
+                totalAffected += await _ado.ExecuteNonQueryAsync(sql, dbParameters, cancellationToken).ConfigureAwait(false);
             }
 
-            totalAffected += await _ado.ExecuteNonQueryAsync(sql, dbParameters, cancellationToken).ConfigureAwait(false);
+            if (ownTransaction)
+                await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return totalAffected;
         }
-
-        return totalAffected;
+        catch
+        {
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>
@@ -71,6 +86,8 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
             return false;
 
         var whereColumns = GetWhereColumns();
+        var whereColumnNames = new HashSet<string>(whereColumns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
+
         foreach (var col in whereColumns)
         {
             if (col.IsIdentity)
@@ -81,8 +98,7 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
 
             var hasUniqueIndex = _entityInfo.Indexes?.Any(idx =>
                 idx.IsUnique &&
-                idx.Columns.Count == 1 &&
-                idx.Columns.Contains(col.ColumnName)) == true;
+                whereColumnNames.IsSubsetOf(idx.Columns)) == true;
 
             if (!hasUniqueIndex)
                 return false;

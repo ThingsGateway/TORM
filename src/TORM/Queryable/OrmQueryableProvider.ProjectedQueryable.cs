@@ -189,7 +189,6 @@ public partial class OrmQueryableProvider<T> where T : class
             var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
             if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._aggregateFunction != null))
             {
-                // 直接返回单列值
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = reader.GetValue(0)!;
@@ -202,33 +201,12 @@ public partial class OrmQueryableProvider<T> where T : class
             }
             else
             {
-                // 为 TTarget 生成 columnMap
-                var targetEntityInfo = EntityInfo.GetEntityInfo<TTarget>();
-                Dictionary<string, EntityColumnInfo> columnMap;
-
-                if (_source._projectionMappings != null)
-                {
-                    // 使用投影映射中的目标属性名来构建 columnMap
-                    // SQL 中已经使用了别名，所以数据库返回的列名是目标属性名
-                    columnMap = targetEntityInfo.Columns
-                        .Where(c => _source._projectionMappings.Any(m => m.TargetProperty.Equals(c.PropertyName, StringComparison.OrdinalIgnoreCase)))
-                        .ToDictionary(c => c.PropertyName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else if (_source._selectColumns != null)
-                {
-                    columnMap = targetEntityInfo.Columns
-                    .Where(c => _source._selectColumns.Contains(c.PropertyName))
-                    .ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else
-                {
-                    columnMap = targetEntityInfo.ColumnNameKeys;
-                }
+                var columnMap = BuildColumnMap();
 
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = Activator.CreateInstance<TTarget>();
-                    _source.ReadEntity(reader, entity, columnMap);  // 仍然调用 ReadEntity
+                    _source.ReadEntity(reader, entity, columnMap);
                     result.Add(entity);
                 }
             }
@@ -249,7 +227,6 @@ public partial class OrmQueryableProvider<T> where T : class
             using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
             if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._aggregateFunction != null))
             {
-                // 直接返回单列值
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = reader.GetValue(0)!;
@@ -261,38 +238,37 @@ public partial class OrmQueryableProvider<T> where T : class
             }
             else
             {
-                // 为 TTarget 生成 columnMap
-                var targetEntityInfo = EntityInfo.GetEntityInfo<TTarget>();
-                Dictionary<string, EntityColumnInfo> columnMap;
-
-                if (_source._projectionMappings != null)
-                {
-                    // 使用投影映射中的目标属性名来构建 columnMap
-                    // SQL 中已经使用了别名，所以数据库返回的列名是目标属性名
-                    columnMap = targetEntityInfo.Columns
-                        .Where(c => _source._projectionMappings.Any(m => m.TargetProperty.Equals(c.PropertyName, StringComparison.OrdinalIgnoreCase)))
-                        .ToDictionary(c => c.PropertyName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else if (_source._selectColumns != null)
-                {
-                    columnMap = targetEntityInfo.Columns
-                    .Where(c => _source._selectColumns.Contains(c.PropertyName))
-                    .ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
-                }
-                else
-                {
-                    columnMap = targetEntityInfo.ColumnNameKeys;
-                }
+                var columnMap = BuildColumnMap();
 
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = Activator.CreateInstance<TTarget>();
-                    _source.ReadEntity(reader, entity, columnMap);  // 仍然调用 ReadEntity
+                    _source.ReadEntity(reader, entity, columnMap);
                     yield return entity;
                 }
             }
+        }
 
+        private Dictionary<string, EntityColumnInfo> BuildColumnMap()
+        {
+            var targetEntityInfo = EntityInfo.GetEntityInfo<TTarget>();
 
+            if (_source._projectionMappings != null)
+            {
+                return targetEntityInfo.Columns
+                    .Where(c => _source._projectionMappings.Any(m => m.TargetProperty.Equals(c.PropertyName, StringComparison.OrdinalIgnoreCase)))
+                    .ToDictionary(c => c.PropertyName, c => c, StringComparer.OrdinalIgnoreCase);
+            }
+            else if (_source._selectColumns != null)
+            {
+                return targetEntityInfo.Columns
+                    .Where(c => _source._selectColumns.Contains(c.PropertyName))
+                    .ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
+            }
+            else
+            {
+                return targetEntityInfo.ColumnNameKeys;
+            }
         }
 
     }

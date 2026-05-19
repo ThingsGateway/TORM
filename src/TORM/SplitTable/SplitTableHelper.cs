@@ -55,17 +55,17 @@ public static class SplitTableHelper
     public static DateTime GetSplitColumnValue(EntityInfo entityInfo, object entity)
     {
         if (string.IsNullOrEmpty(entityInfo.SplitColumn))
-            throw new InvalidOperationException($"实体 {entityInfo.EntityType.Name} 配置了分表但未指定 SplitColumn");
+            throw new InvalidOperationException($"Entity {entityInfo.EntityType.Name} configured for table splitting but SplitColumn not specified");
 
         var col = entityInfo.Columns.FirstOrDefault(c => c.PropertyName == entityInfo.SplitColumn);
         if (col == null)
-            throw new InvalidOperationException($"实体 {entityInfo.EntityType.Name} 中未找到分表列 {entityInfo.SplitColumn}");
+            throw new InvalidOperationException($"Entity {entityInfo.EntityType.Name} split column not found in {entityInfo.SplitColumn}");
 
         var value = col.PropertyInfo.GetValueFast(entity);
         if (value is DateTime dt)
             return dt;
 
-        throw new InvalidOperationException($"分表列 {entityInfo.SplitColumn} 必须为 DateTime 类型");
+        throw new InvalidOperationException($"Split column {entityInfo.SplitColumn} must be DateTime type");
     }
 
     /// <summary>

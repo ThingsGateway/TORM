@@ -86,4 +86,20 @@ public sealed class SqliteSqlBuilder : SqlBuilderBase
 
         return sb.ToString();
     }
+
+    /// <inheritdoc/>
+    public override string GetDateExtractExpression(string quotedColumnSql, string datePart)
+    {
+        return datePart switch
+        {
+            "Date" => $"DATE({quotedColumnSql})",
+            "Year" => $"CAST(STRFTIME('%Y', {quotedColumnSql}) AS INTEGER)",
+            "Month" => $"CAST(STRFTIME('%m', {quotedColumnSql}) AS INTEGER)",
+            "Day" => $"CAST(STRFTIME('%d', {quotedColumnSql}) AS INTEGER)",
+            "Hour" => $"CAST(STRFTIME('%H', {quotedColumnSql}) AS INTEGER)",
+            "Minute" => $"CAST(STRFTIME('%M', {quotedColumnSql}) AS INTEGER)",
+            "Second" => $"CAST(STRFTIME('%S', {quotedColumnSql}) AS INTEGER)",
+            _ => throw new NotSupportedException($"Unsupported DateTime property: {datePart}")
+        };
+    }
 }

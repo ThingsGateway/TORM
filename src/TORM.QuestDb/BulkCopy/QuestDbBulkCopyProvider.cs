@@ -52,7 +52,7 @@ public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcce
 #pragma warning restore CA2000 // 丢失范围之前释放对象
         if (client == null)
         {
-            throw new NotSupportedException("QuestDB BulkCopy需要有效的连接字符串");
+            throw new NotSupportedException("QuestDB BulkCopy requires a valid connection string");
         }
 
         var tableName = GetTableName();
@@ -110,13 +110,13 @@ public class QuestDbBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcce
     /// <inheritdoc/>
     public override Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        throw new NotSupportedException("QuestDB不支持批量更新操作");
+        throw new NotSupportedException("QuestDB does not support bulk update operations");
     }
 
     /// <inheritdoc/>
     public override Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        throw new NotSupportedException("QuestDB不支持批量合并操作");
+        throw new NotSupportedException("QuestDB does not support bulk merge operations");
     }
 
     /// <summary>

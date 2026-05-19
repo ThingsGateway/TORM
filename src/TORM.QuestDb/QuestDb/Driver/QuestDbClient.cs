@@ -244,12 +244,12 @@ public sealed class QuestDbClient : IDisposable
         var queryResponse = JsonSerializer.Deserialize(content, QuestDbJsonSerializerContext.Default.QueryResponse);
         if (queryResponse == null)
         {
-            throw new QuestDbException("无法解析响应内容");
+            throw new QuestDbException("Unable to parse response content");
         }
 
         if (queryResponse.HasError)
         {
-            throw new QuestDbException($"执行错误: {queryResponse.Error}");
+            throw new QuestDbException($"Execution error: {queryResponse.Error}");
         }
 
         return queryResponse;
@@ -308,13 +308,13 @@ public sealed class QuestDbClient : IDisposable
         var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            throw new QuestDbException($"CSV导入失败，状态码: {response.StatusCode}，响应: {responseContent}");
+            throw new QuestDbException($"CSV import failed, status code: {response.StatusCode}, response: {responseContent}");
         }
         var impResponse = JsonSerializer.Deserialize(responseContent, QuestDbJsonSerializerContext.Default.ImpResponse);
 
         if (!impResponse.status.EqualIgnoreCase("OK"))
         {
-            throw new QuestDbException($"CSV导入错误: {impResponse.status}");
+            throw new QuestDbException($"CSV import error: {impResponse.status}");
         }
 
         return impResponse;

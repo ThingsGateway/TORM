@@ -24,7 +24,7 @@
 	</PropertyGroup>
 
 
-	<ItemGroup Condition="'$(Configuration)' == 'Release' AND ! $([System.String]::Copy('$(SolutionName)').StartsWith('ThingsGatewayRuntimeAll'))">
+	<ItemGroup Condition="! $([System.String]::Copy('$(SolutionName)').StartsWith('ThingsGatewayRuntimeAll'))">
 		<PackageReference Include="TUtility" Version="$(TUtilityVersion)" />
 	</ItemGroup>
 

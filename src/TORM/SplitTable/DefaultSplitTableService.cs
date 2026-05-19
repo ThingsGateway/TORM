@@ -40,10 +40,14 @@ public sealed class DefaultSplitTableService : ISplitTableService
         var current = GetPeriodStart(startTime);
         var end = endTime;
 
+        const int maxIterations = 10000;
+        int iterations = 0;
         while (current <= end)
         {
             tables.Add(GetTableName(baseTableName, current));
             current = GetNextPeriodStart(current);
+            if (++iterations >= maxIterations)
+                break;
         }
 
         return tables;

@@ -54,7 +54,7 @@ internal sealed class ExpressionToSqlVisitor
             MemberExpression member => VisitMember(member),
             ConstantExpression constant => constant.Value is true ? "1=1" : "1=0",
             ConditionalExpression conditional => VisitConditional(conditional),
-            _ => throw new NotSupportedException($"不支持的表达式类型: {node.NodeType} ({node.GetType().Name})")
+            _ => throw new NotSupportedException($"Unsupported expression type: {node.NodeType} ({node.GetType().Name})")
         };
     }
 
@@ -82,7 +82,7 @@ internal sealed class ExpressionToSqlVisitor
             if (member.Expression is MemberExpression innerMember && IsParameterMember(innerMember))
             {
                 var colSql = GetColumnQuotedName(innerMember);
-                return $"LENGTH({colSql})";
+                return _dbProvider.SqlBuilder.GetStringLengthExpression(colSql);
             }
         }
 
@@ -148,17 +148,7 @@ internal sealed class ExpressionToSqlVisitor
             colSql = AddParameter(Evaluate(innerExpr), innerExpr.Type);
         }
 
-        return propertyName switch
-        {
-            "Date" => $"DATE({colSql})",
-            "Year" => $"YEAR({colSql})",
-            "Month" => $"MONTH({colSql})",
-            "Day" => $"DAY({colSql})",
-            "Hour" => $"HOUR({colSql})",
-            "Minute" => $"MINUTE({colSql})",
-            "Second" => $"SECOND({colSql})",
-            _ => throw new NotSupportedException($"不支持的DateTime属性: {propertyName}")
-        };
+        return _dbProvider.SqlBuilder.GetDateExtractExpression(colSql, propertyName);
     }
 
     private static bool IsStringLength(MemberExpression member)
@@ -224,7 +214,8 @@ internal sealed class ExpressionToSqlVisitor
                 if (value == null)
                     return node.NodeType == ExpressionType.Equal ? $"{colSql} IS NULL" : $"{colSql} IS NOT NULL";
 
-                return $"{colSql} {sqlOp} {AddParameter(value, col.PropertyType)}";
+                var reversedOp = GetReversedSqlOperator(node.NodeType);
+                return $"{colSql} {reversedOp} {AddParameter(value, col.PropertyType)}";
             }
 
             if (node.Left is MethodCallExpression || node.Right is MethodCallExpression)
@@ -272,7 +263,7 @@ internal sealed class ExpressionToSqlVisitor
             if (IsStringLength(memberExpr) && memberExpr.Expression is MemberExpression innerMem && IsParameterMember(innerMem))
             {
                 var colSql = GetColumnQuotedName(innerMem);
-                return $"LENGTH({colSql})";
+                return _dbProvider.SqlBuilder.GetStringLengthExpression(colSql);
             }
 
             if (IsNullableHasValue(memberExpr) && memberExpr.Expression is MemberExpression nullableMem && IsParameterMember(nullableMem))
@@ -337,7 +328,7 @@ internal sealed class ExpressionToSqlVisitor
                 "Substring" => VisitSubstring(colSql, node),
                 "Replace" => VisitReplace(colSql, node),
                 "Equals" => $"{colSql} = {AddParameter(value, typeof(string))}",
-                _ => throw new NotSupportedException($"不支持的字符串方法: {node.Method.Name}")
+                _ => throw new NotSupportedException($"Unsupported string method: {node.Method.Name}")
             };
         }
 
@@ -409,7 +400,7 @@ internal sealed class ExpressionToSqlVisitor
         var listValue = Evaluate(listExpression);
 
         if (listValue is not IEnumerable enumerable)
-            throw new InvalidOperationException("IN 表达式要求集合类型");
+            throw new InvalidOperationException("IN expression requires collection type");
 
         var paramNames = new List<string>();
         foreach (var item in enumerable)
@@ -432,7 +423,7 @@ internal sealed class ExpressionToSqlVisitor
     private EntityColumnInfo FindColumn(MemberExpression member)
     {
         var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName == member.Member.Name)
-            ?? throw new InvalidOperationException($"属性 {member.Member.Name} 未映射到任何列");
+            ?? throw new InvalidOperationException($"Property {member.Member.Name} is not mapped to any column");
         return col;
     }
 
@@ -450,7 +441,7 @@ internal sealed class ExpressionToSqlVisitor
         {
             MemberExpression m => m,
             UnaryExpression { NodeType: ExpressionType.Convert } u => GetMemberExpression(u.Operand),
-            _ => throw new NotSupportedException($"无法从表达式中提取成员: {expr}")
+            _ => throw new NotSupportedException($"Unable to extract member from expression: {expr}")
         };
     }
 
@@ -488,7 +479,7 @@ internal sealed class ExpressionToSqlVisitor
         return expr switch
         {
             ConstantExpression c => c.Value,
-            ParameterExpression => throw new NotSupportedException("Lambda参数不能在表达式求值中使用，这通常表示表达式树结构不符合预期"),
+            ParameterExpression => throw new NotSupportedException("Lambda parameter cannot be used in expression evaluation, this usually indicates unexpected expression tree structure"),
             MemberExpression m => EvaluateMember(m),
             UnaryExpression { NodeType: ExpressionType.Convert } u => Evaluate(u.Operand),
             MethodCallExpression mc => EvaluateMethodCall(mc),
@@ -499,7 +490,7 @@ internal sealed class ExpressionToSqlVisitor
             ConditionalExpression ce => Equals(Evaluate(ce.Test), true) ? Evaluate(ce.IfTrue) : Evaluate(ce.IfFalse),
             BinaryExpression { NodeType: ExpressionType.Coalesce } b => Evaluate(b.Left) ?? Evaluate(b.Right),
             DefaultExpression de => de.Type.IsValueType ? Activator.CreateInstance(de.Type) : null,
-            _ => throw new NotSupportedException($"不支持AOT兼容的表达式求值: {expr.NodeType} ({expr.GetType().Name})")
+            _ => throw new NotSupportedException($"Unsupported AOT-compatible expression evaluation: {expr.NodeType} ({expr.GetType().Name})")
         };
     }
 
@@ -527,7 +518,7 @@ internal sealed class ExpressionToSqlVisitor
                 var arg = mc.Arguments[i];
                 if (ContainsParameterExpression(arg))
                 {
-                    throw new NotSupportedException($"不支持在方法调用 '{mc.Method.Name}' 中使用Lambda参数作为参数");
+                    throw new NotSupportedException($"Using Lambda parameter as argument in method call '{mc.Method.Name}' is not supported");
                 }
                 args[i] = Evaluate(arg);
             }
@@ -535,7 +526,7 @@ internal sealed class ExpressionToSqlVisitor
         }
 
         // 其它方法直接禁止执行
-        throw new NotSupportedException($"不支持的表达式方法调用: {mc.Method}");
+        throw new NotSupportedException($"Unsupported expression method call: {mc.Method}");
     }
 
     private static bool ContainsParameterExpression(Expression expr)
@@ -629,7 +620,7 @@ internal sealed class ExpressionToSqlVisitor
         {
             FieldInfo fi => fi.GetValueFast(instance),
             PropertyInfo pi => pi.GetValueFast(instance),
-            _ => throw new NotSupportedException($"不支持的成员类型: {memberInfo.MemberType}")
+            _ => throw new NotSupportedException($"Unsupported member type: {memberInfo.MemberType}")
         };
     }
 
@@ -650,6 +641,22 @@ internal sealed class ExpressionToSqlVisitor
         ExpressionType.GreaterThanOrEqual => ">=",
         ExpressionType.LessThan => "<",
         ExpressionType.LessThanOrEqual => "<=",
+        ExpressionType.Add => "+",
+        ExpressionType.Subtract => "-",
+        ExpressionType.Multiply => "*",
+        ExpressionType.Divide => "/",
+        ExpressionType.Modulo => "%",
+        _ => null
+    };
+
+    private static string? GetReversedSqlOperator(ExpressionType type) => type switch
+    {
+        ExpressionType.Equal => "=",
+        ExpressionType.NotEqual => "<>",
+        ExpressionType.GreaterThan => "<",
+        ExpressionType.GreaterThanOrEqual => "<=",
+        ExpressionType.LessThan => ">",
+        ExpressionType.LessThanOrEqual => ">=",
         ExpressionType.Add => "+",
         ExpressionType.Subtract => "-",
         ExpressionType.Multiply => "*",

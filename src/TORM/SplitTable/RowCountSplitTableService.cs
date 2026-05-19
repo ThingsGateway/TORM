@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using TouchSocket.Core;
 
 namespace TORM;
 
@@ -21,7 +22,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
 {
     private readonly int _maxRowCount;
     private readonly ConcurrentDictionary<string, TableCacheInfo> _tableCache = new();
-    private readonly object _lock = new();
+    private readonly Lock _lock = new();
 
     /// <summary>
     /// 构造函数
@@ -204,7 +205,11 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
         if (lastUnderscoreIndex <= 0)
             return null;
 
-        return fullTableName.Substring(0, lastUnderscoreIndex);
+        var indexPart = fullTableName.AsSpan(lastUnderscoreIndex + 1);
+        if (int.TryParse(indexPart, out _))
+            return fullTableName.Substring(0, lastUnderscoreIndex);
+
+        return null;
     }
 
     private static string BuildCountSql(string tableName, IDbProvider dbProvider)

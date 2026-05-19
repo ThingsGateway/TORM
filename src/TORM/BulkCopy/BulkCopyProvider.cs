@@ -132,12 +132,12 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         {
             var cols = _entityInfo.Columns.Where(c => _whereColumnNames.Contains(c.PropertyName)).ToList();
             if (cols.Count == 0)
-                throw new InvalidOperationException($"实体 {typeof(T).Name} 中未找到指定的条件列");
+                throw new InvalidOperationException($"Specified condition column not found in entity {typeof(T).Name}");
             return cols;
         }
         var pks = _entityInfo.PrimaryKeys;
         if (pks.Count == 0)
-            throw new InvalidOperationException($"实体 {typeof(T).Name} 未定义主键，请通过 WhereColumns 指定条件列");
+            throw new InvalidOperationException($"Entity {typeof(T).Name} has no primary key defined, please specify condition columns via WhereColumns");
         return pks;
     }
 
@@ -203,6 +203,10 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
                 totalAffected += affected;
             }
         }
+        else
+        {
+            totalAffected = await BulkInsertAsync(entityList, cancellationToken).ConfigureAwait(false);
+        }
 
         return totalAffected;
     }
@@ -258,7 +262,15 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         catch
         {
             if (ownTransaction)
-                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            {
+                try
+                {
+                    await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                }
+            }
             throw;
         }
     }

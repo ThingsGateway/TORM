@@ -208,14 +208,14 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         {
             var columns = _entityInfo.Columns.Where(c => _whereColumnNames.Contains(c.PropertyName)).ToList();
             if (columns.Count == 0)
-                throw new InvalidOperationException($"实体 {typeof(T).Name} 中未找到指定的条件列");
+                throw new InvalidOperationException($"Specified condition column not found in entity {typeof(T).Name}");
             return columns;
         }
         if (_entities == null)
             return [];
         var primaryKeys = _entityInfo.PrimaryKeys;
         if (primaryKeys.Count == 0)
-            throw new InvalidOperationException($"实体 {typeof(T).Name} 未定义主键，无法执行更新");
+            throw new InvalidOperationException($"Entity {typeof(T).Name} has no primary key defined, cannot execute update");
         return primaryKeys;
     }
 
@@ -390,90 +390,10 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <summary>
     /// 获取分表名称列表
     /// </summary>
-    private async Task<IReadOnlyList<string>> GetSplitTableNamesAsync(CancellationToken cancellationToken)
+    private Task<IReadOnlyList<string>> GetSplitTableNamesAsync(CancellationToken cancellationToken)
     {
-        var result = new List<string>();
-        var baseTableName = GetTableName();
-
-        if (_rowCountSplitTableService != null && _splitTableService != null)
-        {
-            var timeTables = await GetTimeTablesAsync(baseTableName, cancellationToken).ConfigureAwait(false);
-
-            foreach (var timeTable in timeTables)
-            {
-                var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTable, _ado, cancellationToken).ConfigureAwait(false);
-                result.AddRange(rowTables);
-            }
-        }
-        else if (_rowCountSplitTableService != null)
-        {
-            var tables = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            result.AddRange(tables);
-        }
-        else if (_splitTableService != null && _splitTableContext.StartTime.HasValue && _splitTableContext.EndTime.HasValue)
-        {
-            var tables = await GetTimeTablesAsync(baseTableName, cancellationToken).ConfigureAwait(false);
-            result.AddRange(tables);
-        }
-        else
-        {
-            result.Add(baseTableName);
-        }
-
-        return result;
-    }
-
-    private async Task<IReadOnlyList<string>> GetTimeTablesAsync(string baseTableName, CancellationToken cancellationToken)
-    {
-        if (!_splitTableContext.StartTime.HasValue || !_splitTableContext.EndTime.HasValue)
-            return [baseTableName];
-
-        var startTime = _splitTableContext.StartTime.Value;
-        var endTime = _splitTableContext.EndTime.Value;
-
-        if (startTime == DateTime.MinValue)
-        {
-            return await GetExistingTablesByEndTimeAsync(baseTableName, endTime, cancellationToken).ConfigureAwait(false);
-        }
-
-        return _splitTableService!.GetTableNames(baseTableName, startTime, endTime);
-    }
-
-    private async Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, DateTime endTime, CancellationToken cancellationToken)
-    {
-        using var dbProvider = DbProviderFactory.Create(_ado.ConnectionConfig.DatabaseType);
-        var dbMaintenance = dbProvider.CreateDbMaintenance(_ado);
-
-        if (dbMaintenance == null)
-        {
-            return [baseTableName];
-        }
-
-        var pattern = $"{baseTableName}_%";
-        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
-
-        if (allTables.Count == 0)
-        {
-            return [baseTableName];
-        }
-
-        var result = new List<string>();
-        foreach (var tableName in allTables)
-        {
-            if (_splitTableService!.TryParseTableTime(tableName, baseTableName, out var tableTime) && tableTime.HasValue)
-            {
-                if (tableTime.Value <= endTime)
-                {
-                    result.Add(tableName);
-                }
-            }
-            else
-            {
-                result.Add(tableName);
-            }
-        }
-
-        return result.Count > 0 ? result : [baseTableName];
+        return SplitTableResolver.GetSplitTableNamesAsync(
+            GetTableName(), _splitTableContext, _splitTableService, _rowCountSplitTableService, _ado, cancellationToken);
     }
 
 
@@ -752,7 +672,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         _setColumnSqlParams = new Dictionary<string, List<(string Name, object? Value)>>(StringComparer.OrdinalIgnoreCase);
 
         if (columns.Body is not MemberInitExpression memberInit)
-            throw new ArgumentException("只支持 new { ... } 或 new T { ... } 形式的表达式", nameof(columns));
+            throw new ArgumentException("Only new { ... } or new T { ... } form expressions are supported", nameof(columns));
 
         foreach (var binding in memberInit.Bindings)
         {
@@ -901,7 +821,8 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     }
 
     /// <summary>
-    /// AOP 扩展，允许传入已计算的值
+    /// 获取AOP处理后的值
+    /// 注意：此方法会触发 OnDataExecuting AOP 回调，且回调中修改的值会写回原始实体对象
     /// </summary>
     protected virtual object GetAopValue(T entity, EntityColumnInfo column, DataExecutingType dataExecutingType, object? currentValue = null)
     {

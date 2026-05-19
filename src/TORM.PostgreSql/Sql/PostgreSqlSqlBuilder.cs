@@ -89,4 +89,20 @@ public sealed class PostgreSqlSqlBuilder : SqlBuilderBase
 
         return sb.ToString();
     }
+
+    /// <inheritdoc/>
+    public override string GetDateExtractExpression(string quotedColumnSql, string datePart)
+    {
+        return datePart switch
+        {
+            "Date" => $"DATE({quotedColumnSql})",
+            "Year" => $"EXTRACT(YEAR FROM {quotedColumnSql})",
+            "Month" => $"EXTRACT(MONTH FROM {quotedColumnSql})",
+            "Day" => $"EXTRACT(DAY FROM {quotedColumnSql})",
+            "Hour" => $"EXTRACT(HOUR FROM {quotedColumnSql})",
+            "Minute" => $"EXTRACT(MINUTE FROM {quotedColumnSql})",
+            "Second" => $"EXTRACT(SECOND FROM {quotedColumnSql})",
+            _ => throw new NotSupportedException($"Unsupported DateTime property: {datePart}")
+        };
+    }
 }

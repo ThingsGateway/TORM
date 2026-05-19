@@ -165,12 +165,12 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         {
             var cols = _entityInfo.Columns.Where(c => _whereColumnNames.Contains(c.PropertyName)).ToList();
             if (cols.Count == 0)
-                throw new InvalidOperationException($"实体 {typeof(T).Name} 中未找到指定的条件列");
+                throw new InvalidOperationException($"Specified condition column not found in entity {typeof(T).Name}");
             return cols;
         }
         var pks = _entityInfo.PrimaryKeys;
         if (pks.Count == 0)
-            throw new InvalidOperationException($"实体 {typeof(T).Name} 未定义主键，请通过 WhereColumns 指定条件列");
+            throw new InvalidOperationException($"Entity {typeof(T).Name} has no primary key defined, please specify condition columns via WhereColumns");
         return pks;
     }
 
@@ -184,6 +184,8 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
             return false;
 
         var whereColumns = GetWhereColumns();
+        var whereColumnNames = new HashSet<string>(whereColumns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
+
         foreach (var col in whereColumns)
         {
             if (col.IsPrimaryKey)
@@ -191,8 +193,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
 
             var hasUniqueIndex = _entityInfo.Indexes?.Any(idx =>
                 idx.IsUnique &&
-                idx.Columns.Count == 1 &&
-                idx.Columns.Contains(col.ColumnName)) == true;
+                whereColumnNames.IsSubsetOf(idx.Columns)) == true;
 
             if (!hasUniqueIndex)
                 return false;
@@ -204,17 +205,17 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     public virtual async Task<(List<T> ToInsert, List<T> ToUpdate)> SplitAsync(
     CancellationToken cancellationToken = default)
     {
-        if (!_entities.Any())
+        var entityList = _entities as ICollection<T> ?? _entities.ToArray();
+        if (entityList.Count == 0)
             return (new List<T>(), new List<T>());
 
         var whereColumns = GetWhereColumns();
         var existingKeys = await QueryExistingKeysAsync(whereColumns, cancellationToken)
             .ConfigureAwait(false);
-        var count = _entities is ICollection<T> values ? values.Count : 32;
-        var toInsert = new List<T>(count);
-        var toUpdate = new List<T>(count);
+        var toInsert = new List<T>(entityList.Count);
+        var toUpdate = new List<T>(entityList.Count);
 
-        foreach (var entity in _entities)
+        foreach (var entity in entityList)
         {
             bool exists = false;
 
@@ -222,15 +223,22 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
             {
                 var value = item.PropertyInfo.GetValueFast(entity);
 
-                if (value != null &&
-                    existingKeys.TryGetValue(item.ColumnName, out var hashSet) &&
-                    hashSet.Contains(value))
+                if (!existingKeys.TryGetValue(item.ColumnName, out var hashSet))
+                    continue;
+
+                if (value == null || value == DBNull.Value)
+                {
+                    if (hashSet.Contains(null!))
+                        exists = true;
+                }
+                else if (hashSet.Contains(value))
                 {
                     exists = true;
-                    break;
                 }
-            }
 
+                if (exists)
+                    break;
+            }
 
             if (exists)
                 toUpdate.Add(entity);
@@ -355,6 +363,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
 
     /// <summary>
     /// 获取AOP处理后的值
+    /// 注意：此方法会触发 OnDataExecuting AOP 回调，且回调中修改的值会写回原始实体对象
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
     protected object? GetAopValue(T entity, EntityColumnInfo column, DataExecutingType dataExecutingType)

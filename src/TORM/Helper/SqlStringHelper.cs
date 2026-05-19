@@ -68,7 +68,7 @@ namespace TORM
             return sb.ToString();
         }
 
-        private static string FormatValue(object? val)
+        private static string FormatValue(object? val, int depth = 0)
         {
             if (val == null || val == DBNull.Value)
             {
@@ -76,7 +76,7 @@ namespace TORM
             }
             else if (val is string str)
             {
-                return $"'{str}'";
+                return $"'{str.Replace("'", "''")}'";
             }
             else if (val is DateTime dt)
             {
@@ -90,13 +90,36 @@ namespace TORM
             {
                 return $"0x{Convert.ToHexString(bytes)}";
             }
+            else if (val is Guid guid)
+            {
+                return $"'{guid}'";
+            }
+            else if (val is bool b)
+            {
+                return b ? "1" : "0";
+            }
+            else if (val is decimal dec)
+            {
+                return dec.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (val is float f)
+            {
+                return f.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (val is double d)
+            {
+                return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             else if (val is IEnumerable enumerable && !(val is string))
             {
-                return $"({string.Join(", ", enumerable.Cast<object>().Select(FormatValue))})";
+                if (depth >= 3)
+                    return "(...)";
+                return $"({string.Join(", ", enumerable.Cast<object>().Select(v => FormatValue(v, depth + 1)))})";
             }
             else if (val is char c)
             {
-                return $"'{c}'";
+                var cStr = c.ToString();
+                return $"'{(cStr == "'" ? "''" : cStr)}'";
             }
             else
                 return val.ToString();

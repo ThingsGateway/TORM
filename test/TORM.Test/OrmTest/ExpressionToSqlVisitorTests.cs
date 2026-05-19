@@ -514,7 +514,10 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .Where(x => x.Name!.Length > 5)
             .ToSql();
 
-        Assert.Contains("LENGTH", sql.ToUpper());
+        if (dbType == DatabaseType.SqlServer)
+            Assert.Contains("LEN(", sql);
+        else
+            Assert.Contains("LENGTH", sql.ToUpper());
     }
 
     #endregion
@@ -555,7 +558,12 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .Where(x => x.CreateTime.Year == 2024)
             .ToSql();
 
-        Assert.Contains("YEAR", sql.ToUpper());
+        if (dbType == DatabaseType.Sqlite)
+            Assert.Contains("STRFTIME", sql.ToUpper());
+        else if (dbType == DatabaseType.SqlServer)
+            Assert.Contains("DATEPART", sql.ToUpper());
+        else
+            Assert.Contains("YEAR", sql.ToUpper());
     }
 
     [Theory]
@@ -567,7 +575,12 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .Where(x => x.CreateTime.Month == 6)
             .ToSql();
 
-        Assert.Contains("MONTH", sql.ToUpper());
+        if (dbType == DatabaseType.Sqlite)
+            Assert.Contains("STRFTIME", sql.ToUpper());
+        else if (dbType == DatabaseType.SqlServer)
+            Assert.Contains("DATEPART", sql.ToUpper());
+        else
+            Assert.Contains("MONTH", sql.ToUpper());
     }
 
     [Theory]
@@ -579,7 +592,12 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .Where(x => x.CreateTime.Day == 15)
             .ToSql();
 
-        Assert.Contains("DAY", sql.ToUpper());
+        if (dbType == DatabaseType.Sqlite)
+            Assert.Contains("STRFTIME", sql.ToUpper());
+        else if (dbType == DatabaseType.SqlServer)
+            Assert.Contains("DATEPART", sql.ToUpper());
+        else
+            Assert.Contains("DAY", sql.ToUpper());
     }
 
     #endregion

@@ -224,7 +224,7 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
     public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
     {
         if (columns == null || columns.Count == 0)
-            throw new ArgumentException("索引必须至少包含一列", nameof(columns));
+            throw new ArgumentException("Index must contain at least one column", nameof(columns));
 
         var sb = new StringBuilder(256);
         sb.Append("CREATE ");

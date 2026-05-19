@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Data.Common;
 using TDengine.Driver;
 using TDengine.Driver.Client;
@@ -38,6 +38,13 @@ namespace TDengine.Data.Client
         /// <inheritdoc/>
         public override void ChangeDatabase(string databaseName)
         {
+            if (string.IsNullOrWhiteSpace(databaseName))
+                throw new ArgumentException("Database name cannot be null or empty.", nameof(databaseName));
+            foreach (var c in databaseName)
+            {
+                if (!(char.IsLetterOrDigit(c) || c == '_'))
+                    throw new ArgumentException($"Database name '{databaseName}' contains invalid characters. Only letters, digits, and underscores are allowed.", nameof(databaseName));
+            }
             Client.Exec("use `" + databaseName + "`;");
         }
 

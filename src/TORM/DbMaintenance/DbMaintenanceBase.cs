@@ -117,9 +117,8 @@ public abstract class DbMaintenanceBase : IDbMaintenance
                 await TruncateTableAsync(tableName, cancellationToken).ConfigureAwait(false);
                 truncatedCount++;
             }
-            catch
-            {
-            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
         }
 
         return truncatedCount;
@@ -147,57 +146,21 @@ public abstract class DbMaintenanceBase : IDbMaintenance
                 await DropTableAsync(tableName, cancellationToken).ConfigureAwait(false);
                 droppedCount++;
             }
-            catch
-            {
-            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
         }
 
         return droppedCount;
     }
 
-    private async Task<IReadOnlyList<string>> GetSplitTableNamesAsync(EntityInfo entityInfo, ISplitTableService splitService, DateTime startTime, DateTime endTime, CancellationToken cancellationToken)
+    private Task<IReadOnlyList<string>> GetSplitTableNamesAsync(EntityInfo entityInfo, ISplitTableService splitService, DateTime startTime, DateTime endTime, CancellationToken cancellationToken)
     {
         if (startTime == DateTime.MinValue)
         {
-            return await GetExistingTablesByEndTimeAsync(entityInfo.TableName, splitService, endTime, cancellationToken).ConfigureAwait(false);
+            return SplitTableResolver.GetExistingTablesByEndTimeAsync(entityInfo.TableName, splitService, endTime, Ado, cancellationToken);
         }
 
-        return SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, splitService);
-    }
-
-    private async Task<IReadOnlyList<string>> GetExistingTablesByEndTimeAsync(string baseTableName, ISplitTableService splitService, DateTime endTime, CancellationToken cancellationToken)
-    {
-        var dbMaintenance = CreateDbMaintenance(Ado);
-        if (dbMaintenance == null)
-        {
-            return [baseTableName];
-        }
-
-        var pattern = $"{baseTableName}_%";
-        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
-
-        if (allTables.Count == 0)
-        {
-            return [baseTableName];
-        }
-
-        var result = new List<string>();
-        foreach (var tableName in allTables)
-        {
-            if (splitService.TryParseTableTime(tableName, baseTableName, out var tableTime) && tableTime.HasValue)
-            {
-                if (tableTime.Value <= endTime)
-                {
-                    result.Add(tableName);
-                }
-            }
-            else
-            {
-                result.Add(tableName);
-            }
-        }
-
-        return result.Count > 0 ? result : [baseTableName];
+        return Task.FromResult(SplitTableHelper.GetTableNames(entityInfo, startTime, endTime, splitService));
     }
 
     private static IDbMaintenance? CreateDbMaintenance(IAdo ado)

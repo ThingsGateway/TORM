@@ -32,8 +32,9 @@ public abstract class SqlBuilderBase : ISqlBuilder
     }
 
     /// <inheritdoc/>
-    public virtual string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns)
+    public virtual string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, bool? isInline = null)
     {
+        var useInline = isInline ?? IsInsertReturnIdInline;
         using var sb = new ValueStringBuilder();
         sb.Append("INSERT INTO ");
         sb.Append(DbProvider.QuoteName(entityInfo.TableName));
@@ -51,7 +52,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
             sb.Append(insertColumns[i].ColumnName);
         }
         sb.Append(") ");
-        if (IsInsertReturnIdInline)
+        if (useInline)
         {
             var identityColumn = entityInfo.Columns.FirstOrDefault(c => c.IsIdentity);
             if (identityColumn != null)
@@ -82,7 +83,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
     {
 
         if (primaryKeys.Count == 0)
-            throw new InvalidOperationException($"实体 {entityInfo.EntityType.Name} 未定义主键");
+            throw new InvalidOperationException($"Entity {entityInfo.EntityType.Name} has no primary key defined");
 
         var sb = new StringBuilder(64 * entityCount);
         sb.Append("DELETE FROM ");
@@ -210,8 +211,9 @@ public abstract class SqlBuilderBase : ISqlBuilder
     public virtual bool IsInsertReturnIdInline { get; set; }
 
     /// <inheritdoc/>
-    public virtual string BuildBulkInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, int batchCount)
+    public virtual string BuildBulkInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, int batchCount, bool? isInline = null)
     {
+        var useInline = isInline ?? IsInsertReturnIdInline;
         var sb = new StringBuilder(batchCount * insertColumns.Count * 64);
         sb.Append("INSERT INTO ");
         sb.Append(DbProvider.QuoteName(entityInfo.TableName));
@@ -237,7 +239,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
             sb.Append(") ");
         }
 
-        if (IsInsertReturnIdInline)
+        if (useInline)
         {
             var identityColumn = entityInfo.Columns.FirstOrDefault(c => c.IsIdentity);
             if (identityColumn != null)
@@ -271,6 +273,28 @@ public abstract class SqlBuilderBase : ISqlBuilder
     /// <inheritdoc/>
     public virtual string BuildUpsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, IReadOnlyList<EntityColumnInfo>? updateColumns, IReadOnlyList<EntityColumnInfo>? conflictColumns, int batchCount)
     {
-        throw new NotSupportedException($"数据库 {DbProvider.DatabaseType} 不支持原生 UPSERT 语法");
+        throw new NotSupportedException($"Database {DbProvider.DatabaseType} does not support native UPSERT syntax");
+    }
+
+    /// <inheritdoc/>
+    public virtual string GetDateExtractExpression(string quotedColumnSql, string datePart)
+    {
+        return datePart switch
+        {
+            "Date" => $"DATE({quotedColumnSql})",
+            "Year" => $"YEAR({quotedColumnSql})",
+            "Month" => $"MONTH({quotedColumnSql})",
+            "Day" => $"DAY({quotedColumnSql})",
+            "Hour" => $"HOUR({quotedColumnSql})",
+            "Minute" => $"MINUTE({quotedColumnSql})",
+            "Second" => $"SECOND({quotedColumnSql})",
+            _ => throw new NotSupportedException($"Unsupported DateTime property: {datePart}")
+        };
+    }
+
+    /// <inheritdoc/>
+    public virtual string GetStringLengthExpression(string quotedColumnSql)
+    {
+        return $"LENGTH({quotedColumnSql})";
     }
 }

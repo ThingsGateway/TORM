@@ -51,7 +51,7 @@ public sealed class EntityColumnInfo
     /// CLR类型
     /// </summary>
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
-    public Type PropertyType { get; set; }
+    public Type PropertyType { get; init; }
 
     /// <summary>
     /// 显式指定的数据库列类型，如 "nvarchar(50)"

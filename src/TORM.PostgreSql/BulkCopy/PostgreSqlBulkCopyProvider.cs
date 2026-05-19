@@ -90,7 +90,7 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
-            throw new InvalidOperationException($"实体 {typeof(T).Name} 没有可更新的列");
+            throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
         // PostgreSQL: 创建临时表 → COPY → UPDATE FROM
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
@@ -152,7 +152,7 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
-            throw new InvalidOperationException($"实体 {typeof(T).Name} 没有可更新的列");
+            throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
         // PostgreSQL: 创建临时表 → COPY → INSERT ... ON CONFLICT ... DO UPDATE
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();

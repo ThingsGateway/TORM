@@ -23,7 +23,7 @@ public sealed class QuestDbProvider : IDbProvider
     public DatabaseType DatabaseType => DatabaseType.QuestDb;
 
     /// <inheritdoc/>
-    public ISqlBuilder SqlBuilder => throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作");
+    public ISqlBuilder SqlBuilder => throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations");
 
     /// <inheritdoc/>
     public IDbBind DbBind => _dbBind ??= new QuestDbDbBind();
@@ -40,13 +40,13 @@ public sealed class QuestDbProvider : IDbProvider
     /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)
     {
-        throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");
+        throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations, traditional ADO.NET connection is not supported");
     }
 
     /// <inheritdoc/>
     public DbParameter CreateParameter(string ParameterName, object? ParameterValue)
     {
-        throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持参数化查询");
+        throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations, parameterized queries are not supported");
     }
 
     /// <inheritdoc/>
@@ -72,25 +72,25 @@ public sealed class QuestDbProvider : IDbProvider
     /// <inheritdoc/>
     public IInsertable<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities) where T : class
     {
-        throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");
+        throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations, traditional ADO.NET connection is not supported");
     }
 
     /// <inheritdoc/>
     public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
     {
-        throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");
+        throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations, traditional ADO.NET connection is not supported");
     }
 
     /// <inheritdoc/>
     public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
     {
-        throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");
+        throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations, traditional ADO.NET connection is not supported");
     }
 
     /// <inheritdoc/>
     public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
     {
-        throw new NotSupportedException("QuestDB仅支持BulkCopy和CodeFirst操作，不支持传统ADO.NET连接");
+        throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations, traditional ADO.NET connection is not supported");
     }
 
     /// <summary>

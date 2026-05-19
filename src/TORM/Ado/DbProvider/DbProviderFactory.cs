@@ -8,6 +8,8 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using System.Collections.Concurrent;
+
 namespace TORM;
 
 /// <summary>
@@ -16,7 +18,7 @@ namespace TORM;
 /// </summary>
 public static class DbProviderFactory
 {
-    private static readonly Dictionary<DatabaseType, Func<IDbProvider>> _registry = new();
+    private static readonly ConcurrentDictionary<DatabaseType, Func<IDbProvider>> _registry = new();
 
     /// <summary>
     /// 注册数据库提供程序工厂方法。由各数据库驱动包在模块初始化时调用。
@@ -32,12 +34,16 @@ public static class DbProviderFactory
     /// 根据数据库类型创建对应的提供程序
     /// </summary>
     /// <exception cref="InvalidOperationException">当对应数据库驱动包未被引用时抛出</exception>
+    /// <exception cref="ArgumentException">当数据库类型为 None 时抛出</exception>
     public static IDbProvider Create(DatabaseType dbType)
     {
+        if (dbType == DatabaseType.None)
+            throw new ArgumentException("Database type not specified, please set a valid DatabaseType in ConnectionConfig.");
+
         if (_registry.TryGetValue(dbType, out var factory))
             return factory();
         throw new InvalidOperationException(
-            $"未找到数据库类型 '{dbType}' 的提供程序。" +
-            $"请确保已引用对应的驱动包，如 TORM.Sqlite、TORM.MySql、TORM.SqlServer、TORM.PostgreSql、TORM.QuestDb 等。");
+            $"Provider for database type '{dbType}' not found." +
+            $"Please ensure the corresponding driver package is referenced, such as TORM.Sqlite, TORM.MySql, TORM.SqlServer, TORM.PostgreSql, TORM.QuestDb, etc.");
     }
 }

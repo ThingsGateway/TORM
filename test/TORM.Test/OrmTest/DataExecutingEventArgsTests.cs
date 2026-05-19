@@ -140,6 +140,12 @@ public class DataExecutingEventArgsTests
     }
 
     [Fact]
+    public void DataExecutingType_Delete_HasCorrectValue()
+    {
+        Assert.Equal(3, (int)DataExecutingType.Delete);
+    }
+
+    [Fact]
     public void Constructor_InsertType_SetsCorrectly()
     {
         var args = new DataExecutingEventArgs();

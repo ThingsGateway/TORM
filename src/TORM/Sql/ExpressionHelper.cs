@@ -55,7 +55,7 @@ internal static class ExpressionHelper
                 break;
 
             default:
-                throw new NotSupportedException($"不支持的列选择表达式: {body.NodeType}");
+                throw new NotSupportedException($"Unsupported column selection expression: {body.NodeType}");
         }
 
         return names;
@@ -102,7 +102,7 @@ internal static class ExpressionHelper
                 break;
 
             default:
-                throw new NotSupportedException($"不支持的投影表达式: {body.NodeType}");
+                throw new NotSupportedException($"Unsupported projection expression: {body.NodeType}");
         }
 
         return mappings;

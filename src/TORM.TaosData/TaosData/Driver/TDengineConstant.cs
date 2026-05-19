@@ -706,19 +706,6 @@ namespace TDengine.Driver
         public static readonly int TaosStmt2BindSize = Marshal.SizeOf<TAOS_STMT2_BIND>();
 
         /// <summary>
-        /// 将DateTime转换为时间戳（已弃用，请使用ConvertDateTimeToTimestamp）
-        /// </summary>
-        /// <param name="value">日期时间值</param>
-        /// <param name="precision">时间精度</param>
-        /// <returns>时间戳</returns>
-        // Deprecated: Wrong function name, use ConvertDateTimeToTimestamp instead.
-        [Obsolete("Wrong function name, Use ConvertDateTimeToTimestamp instead.")]
-        public static long ConvertDatetimeToTick(DateTime value, TDenginePrecision precision)
-        {
-            return ConvertDateTimeToTimestamp(value, precision);
-        }
-
-        /// <summary>
         /// 将DateTime转换为时间戳
         /// </summary>
         /// <param name="value">日期时间值</param>
@@ -757,21 +744,6 @@ namespace TDengine.Driver
         {
             var utcTime = TimeZoneInfo.ConvertTimeToUtc(value, timezone);
             return ConvertDateTimeToTimestamp(utcTime, precision);
-        }
-
-        /// <summary>
-        /// 将时间戳转换为DateTime（已弃用，请使用ConvertTimestampToDateTime）
-        /// </summary>
-        /// <param name="value">时间戳</param>
-        /// <param name="precision">时间精度</param>
-        /// <param name="tz">时区信息</param>
-        /// <returns>日期时间</returns>
-        // Deprecated: Wrong function name, use ConvertTimestampToDateTime instead.
-        [Obsolete("Wrong function name, Use ConvertTimestampToDateTime instead.")]
-        public static DateTime ConvertTimeToDatetime(long value, TDenginePrecision precision,
-            TimeZoneInfo tz = null)
-        {
-            return ConvertTimestampToDateTime(value, precision, tz);
         }
 
         /// <summary>

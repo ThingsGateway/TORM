@@ -38,12 +38,12 @@ public sealed class SplitTableContext
     /// <summary>
     /// 创建禁用分表的上下文
     /// </summary>
-    public static SplitTableContext Disabled => new();
+    public static SplitTableContext Disabled { get; } = new();
 
     /// <summary>
     /// 创建启用分表自动路由的上下文（用于插入场景）
     /// </summary>
-    public static SplitTableContext Enabled => new() { EnableSplitTable = true };
+    public static SplitTableContext Enabled { get; } = new() { EnableSplitTable = true };
 
     /// <summary>
     /// 创建跨分表查询的上下文（用于查询/删除/更新场景）

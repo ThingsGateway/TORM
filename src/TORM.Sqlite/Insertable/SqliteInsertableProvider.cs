@@ -41,8 +41,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
 
         int totalAffected = 0;
         var effectiveEntityInfo = GetEffectiveEntityInfo();
-        _dbProvider.SqlBuilder.IsInsertReturnIdInline = false;
-        var sql = _dbProvider.SqlBuilder.BuildInsert(effectiveEntityInfo, insertColumns);
+        var sql = _dbProvider.SqlBuilder.BuildInsert(effectiveEntityInfo, insertColumns, isInline: false);
 
         var paramNames = PreBuildParamNames(insertColumns, null);
 

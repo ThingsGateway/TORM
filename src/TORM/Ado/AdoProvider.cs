@@ -24,6 +24,7 @@ public class AdoProvider : IAdo
     /// </summary>
     protected IDbProvider DbProvider { get; }
     private DbTransaction? _transaction;
+    private int _disposed;
 
     /// <summary>
     /// 构造函数
@@ -52,7 +53,18 @@ public class AdoProvider : IAdo
     /// <inheritdoc/>
     public virtual DbConnection CreateConnection()
     {
-        if (DbConnection != null) return DbConnection;
+        if (DbConnection != null)
+        {
+            if (DbConnection.State == ConnectionState.Broken)
+            {
+                DbConnection.Dispose();
+                DbConnection = null;
+            }
+            else
+            {
+                return DbConnection;
+            }
+        }
         DbConnection = DbProvider.CreateConnection(ConnectionConfig.ConnectionString);
         return DbConnection;
     }
@@ -61,10 +73,26 @@ public class AdoProvider : IAdo
     public virtual async Task<DbConnection> GetOpenedConnectionAsync(CancellationToken cancellationToken = default)
     {
         var connection = CreateConnection();
-        if (connection.State != ConnectionState.Open)
+        if (connection.State == ConnectionState.Closed)
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             return connection;
+        }
+        if (connection.State == ConnectionState.Broken)
+        {
+            connection.Dispose();
+            var newConnection = DbProvider.CreateConnection(ConnectionConfig.ConnectionString);
+            try
+            {
+                await newConnection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                newConnection.Dispose();
+                throw;
+            }
+            DbConnection = newConnection;
+            return newConnection;
         }
         return connection;
     }
@@ -73,7 +101,7 @@ public class AdoProvider : IAdo
     public virtual async Task BeginTransactionAsync(CancellationToken cancellationToken = default)
     {
         if (_transaction != null)
-            throw new InvalidOperationException("已存在活跃的事务");
+            throw new InvalidOperationException("An active transaction already exists");
         var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         _transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -82,26 +110,38 @@ public class AdoProvider : IAdo
     public virtual async Task CommitTransactionAsync(CancellationToken cancellationToken = default)
     {
         if (_transaction == null)
-            throw new InvalidOperationException("没有活跃的事务可提交");
-        await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        await _transaction.DisposeAsync().ConfigureAwait(false);
-        _transaction = null;
+            throw new InvalidOperationException("No active transaction to commit");
+        try
+        {
+            await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await _transaction.DisposeAsync().ConfigureAwait(false);
+            _transaction = null;
+        }
     }
 
     /// <inheritdoc/>
     public virtual async Task RollbackTransactionAsync(CancellationToken cancellationToken = default)
     {
         if (_transaction == null)
-            throw new InvalidOperationException("没有活跃的事务可回滚");
-        await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-        await _transaction.DisposeAsync().ConfigureAwait(false);
-        _transaction = null;
+            throw new InvalidOperationException("No active transaction to rollback");
+        try
+        {
+            await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            await _transaction.DisposeAsync().ConfigureAwait(false);
+            _transaction = null;
+        }
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> ExecuteNonQueryAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
-        Aop.OnLogExecuting?.Invoke(sql, parameters);
+        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
@@ -118,13 +158,12 @@ public class AdoProvider : IAdo
             }
             var result = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-            if (Aop.OnLogExecuted != null)
-                Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime());
+            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime()));
             return result;
         }
         catch (Exception ex)
         {
-            Aop.OnError?.Invoke(sql, parameters, ex);
+            SafeInvokeAop(() => Aop.OnError?.Invoke(sql, parameters, ex));
             throw;
         }
     }
@@ -137,37 +176,38 @@ public class AdoProvider : IAdo
     /// <returns>受影响的行数</returns>
     public virtual async Task<int> ExecuteNonQueryAsync(DbCommand? command, DbParameter[]? parameters, CancellationToken cancellationToken = default)
     {
-        Aop.OnLogExecuting?.Invoke(command.CommandText, parameters);
+        ArgumentNullException.ThrowIfNull(command);
+        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(command.CommandText, parameters));
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
         try
         {
             var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+            command.Connection = connection;
             command.Transaction = _transaction;
             command.CommandTimeout = ConnectionConfig.CommandTimeout;
             var result = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            if (Aop.OnLogExecuted != null)
-                Aop.OnLogExecuted?.Invoke(command.CommandText, parameters, sw.GetElapsedTime());
+            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(command.CommandText, parameters, sw.GetElapsedTime()));
             return result;
         }
         catch (Exception ex)
         {
-            Aop.OnError?.Invoke(command.CommandText, parameters, ex);
+            SafeInvokeAop(() => Aop.OnError?.Invoke(command.CommandText, parameters, ex));
             throw;
         }
     }
     /// <inheritdoc/>
     public virtual async Task<DbDataReader> ExecuteReaderAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
-        Aop.OnLogExecuting?.Invoke(sql, parameters);
+        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
+        var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var command = connection.CreateCommand();
         try
         {
-            var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
-            var command = connection.CreateCommand();
             command.Transaction = _transaction;
             command.CommandText = sql;
             command.CommandTimeout = ConnectionConfig.CommandTimeout;
@@ -176,15 +216,15 @@ public class AdoProvider : IAdo
                 command.Parameters.AddRange(parameters);
             }
 
-            var result = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            var result = await command.ExecuteReaderAsync(CommandBehavior.Default, cancellationToken).ConfigureAwait(false);
 
-            if (Aop.OnLogExecuted != null)
-                Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime());
+            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime()));
             return result;
         }
         catch (Exception ex)
         {
-            Aop.OnError?.Invoke(sql, parameters, ex);
+            command.Dispose();
+            SafeInvokeAop(() => Aop.OnError?.Invoke(sql, parameters, ex));
             throw;
         }
     }
@@ -192,7 +232,7 @@ public class AdoProvider : IAdo
     /// <inheritdoc/>
     public virtual async Task<object?> ExecuteScalarAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
-        Aop.OnLogExecuting?.Invoke(sql, parameters);
+        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
@@ -209,13 +249,12 @@ public class AdoProvider : IAdo
             }
             var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
 
-            if (Aop.OnLogExecuted != null)
-                Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime());
+            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime()));
             return result;
         }
         catch (Exception ex)
         {
-            Aop.OnError?.Invoke(sql, parameters, ex);
+            SafeInvokeAop(() => Aop.OnError?.Invoke(sql, parameters, ex));
             throw;
         }
     }
@@ -226,17 +265,25 @@ public class AdoProvider : IAdo
         return DbProvider.CreateParameter(ParameterName, ParameterValue);
     }
 
+    private static void SafeInvokeAop(Action action)
+    {
+        try { action(); }
+        catch { }
+    }
 
     /// <inheritdoc/>
     public virtual async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         if (_transaction != null)
         {
             await _transaction.DisposeAsync().ConfigureAwait(false);
+            _transaction = null;
         }
         if (DbConnection != null)
         {
             await DbConnection.DisposeAsync().ConfigureAwait(false);
+            DbConnection = null!;
             await DbProvider.AdoCleanAsync(this).ConfigureAwait(false);
         }
     }
@@ -244,8 +291,12 @@ public class AdoProvider : IAdo
     /// <inheritdoc/>
     public virtual void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _transaction?.Dispose();
+        _transaction = null;
         DbConnection?.Dispose();
+        DbConnection = null!;
         DbProvider?.AdoClean(this);
     }
+
 }

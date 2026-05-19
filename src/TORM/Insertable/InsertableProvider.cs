@@ -305,7 +305,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
                 if (isInline)
                 {
                     var result = await _ado.ExecuteScalarAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-                    return Convert.ToInt64(result);
+                    return result == null || result == DBNull.Value ? 0 : Convert.ToInt64(result);
                 }
                 else
                 {
@@ -314,7 +314,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
                     if (!string.IsNullOrEmpty(returnIdSql))
                     {
                         var result = await _ado.ExecuteScalarAsync(returnIdSql, null, cancellationToken).ConfigureAwait(false);
-                        return Convert.ToInt64(result);
+                        return result == null || result == DBNull.Value ? 0 : Convert.ToInt64(result);
                     }
                     return 0;
                 }
@@ -422,6 +422,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     /// <summary>
     /// 获取AOP处理后的值
+    /// 注意：此方法会触发 OnDataExecuting AOP 回调，且回调中修改的值会写回原始实体对象
     /// </summary>
     /// <param name="entity">实体对象</param>
     /// <param name="column">列信息</param>

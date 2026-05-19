@@ -15,8 +15,8 @@ namespace TORM;
 /// </summary>
 public partial class OrmClient : IAsyncDisposable, IDisposable
 {
-    private ICodeFirst? _codeFirst;
-    private IDbMaintenance? _dbMaintenance;
+    private readonly Lazy<ICodeFirst?> _codeFirstLazy;
+    private readonly Lazy<IDbMaintenance?> _dbMaintenanceLazy;
 
     /// <summary>
     /// 所有连接配置（多库场景）
@@ -32,6 +32,8 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// 是否为子客户端（由多库构造器内部创建）
     /// </summary>
     private readonly bool _isChildClient;
+
+    private int _disposed;
 
     /// <summary>
     /// 连接配置
@@ -56,12 +58,12 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// CodeFirst，null表示当前数据库不支持
     /// </summary>
-    public ICodeFirst? CodeFirst => _codeFirst ??= DbProvider.CreateCodeFirst(Ado, DbMaintenance!);
+    public ICodeFirst? CodeFirst => _codeFirstLazy.Value;
 
     /// <summary>
     /// 数据库维护，null表示当前数据库不支持
     /// </summary>
-    public IDbMaintenance? DbMaintenance => _dbMaintenance ??= DbProvider.CreateDbMaintenance(Ado);
+    public IDbMaintenance? DbMaintenance => _dbMaintenanceLazy.Value;
 
     /// <summary>
     /// 数据库类型绑定，null表示当前数据库未实现
@@ -102,6 +104,9 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         if (config.ConfigId == null)
             config.ConfigId = "default";
 
+        _codeFirstLazy = new Lazy<ICodeFirst?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
+        _dbMaintenanceLazy = new Lazy<IDbMaintenance?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
+
         action?.Invoke(this, config);
     }
 
@@ -111,15 +116,14 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     public OrmClient(List<ConnectionConfig> configs, Action<OrmClient, ConnectionConfig>? action = null)
     {
         if (configs == null || configs.Count == 0)
-            throw new ArgumentException("至少需要一个连接配置", nameof(configs));
+            throw new ArgumentException("At least one connection configuration required", nameof(configs));
 
-        // 第一个配置作为主配置
         var primaryConfig = configs[0];
         ConnectionConfig = primaryConfig;
         DbProvider = DbProviderFactory.Create(primaryConfig.DatabaseType);
         DbProvider.DbBind.EnumAsString = primaryConfig.EnumAsString;
         Ado = DbProvider.CreateAdo(primaryConfig);
-        _allConfigs = configs;
+        _allConfigs = new List<ConnectionConfig>(configs);
         _isChildClient = false;
         SplitTableService = primaryConfig.SplitTableService;
         RowCountSplitTableService = primaryConfig.RowCountSplitTableService;
@@ -127,19 +131,25 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         if (primaryConfig.ConfigId == null)
             primaryConfig.ConfigId = "default";
 
+        _codeFirstLazy = new Lazy<ICodeFirst?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
+        _dbMaintenanceLazy = new Lazy<IDbMaintenance?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
+
         action?.Invoke(this, primaryConfig);
-        // 构建子客户端映射
         if (configs.Count > 1)
         {
             _configClients = new Dictionary<string, OrmClient>(StringComparer.OrdinalIgnoreCase);
+            _configClients[primaryConfig.ConfigId!] = this;
             for (int i = 1; i < configs.Count; i++)
             {
                 var cfg = configs[i];
                 if (string.IsNullOrEmpty(cfg.ConfigId))
-                    throw new ArgumentException($"多库场景下第 {i + 1} 个配置必须指定 ConfigId");
+                    throw new ArgumentException($"In multi-database scenario, the {i + 1}th configuration must specify ConfigId");
+                if (_configClients.ContainsKey(cfg.ConfigId))
+                    throw new ArgumentException($"Duplicate ConfigId: {cfg.ConfigId}");
                 _configClients[cfg.ConfigId] = new OrmClient(cfg, isChild: true);
                 action?.Invoke(_configClients[cfg.ConfigId], cfg);
             }
+            _configClients.Remove(primaryConfig.ConfigId!);
         }
     }
 
@@ -159,6 +169,9 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
 
         if (config.ConfigId == null)
             config.ConfigId = "default";
+
+        _codeFirstLazy = new Lazy<ICodeFirst?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
+        _dbMaintenanceLazy = new Lazy<IDbMaintenance?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>
@@ -168,10 +181,10 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <returns>对应的 OrmClient</returns>
     public OrmClient GetConnection(string configId)
     {
-
+        if (string.IsNullOrEmpty(configId))
+            return this;
         if (_configClients != null && _configClients.TryGetValue(configId, out var client))
             return client;
-
         return this;
     }
 
@@ -193,12 +206,6 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// </summary>
     public OrmClient CopyNew()
     {
-#pragma warning disable CA2000 // 丢失范围之前释放对象
-        var newClient = new OrmClient(ConnectionConfig);
-#pragma warning restore CA2000 // 丢失范围之前释放对象
-        newClient.SplitTableService = SplitTableService;
-        newClient.RowCountSplitTableService = RowCountSplitTableService;
-
         if (_configClients != null)
         {
             var result = new OrmClient(_allConfigs);
@@ -207,12 +214,18 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
             return result;
         }
 
+#pragma warning disable CA2000 // 丢失范围之前释放对象
+        var newClient = new OrmClient(ConnectionConfig);
+#pragma warning restore CA2000 // 丢失范围之前释放对象
+        newClient.SplitTableService = SplitTableService;
+        newClient.RowCountSplitTableService = RowCountSplitTableService;
         return newClient;
     }
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         if (DbProvider != null)
         {
             await DbProvider.DisposeAsync().ConfigureAwait(false);
@@ -233,6 +246,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         if (DbProvider != null)
         {
             DbProvider.Dispose();

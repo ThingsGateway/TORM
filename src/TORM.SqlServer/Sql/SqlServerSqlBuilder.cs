@@ -83,7 +83,7 @@ public sealed class SqlServerSqlBuilder : SqlBuilderBase
         for (int i = 0; i < insertColumns.Count; i++)
         {
             if (i > 0) sb.Append(", ");
-            sb.Append(insertColumns[i].ColumnName);
+            sb.Append(DbProvider.QuoteName(insertColumns[i].ColumnName));
         }
         sb.Append(") ON ");
 
@@ -93,7 +93,7 @@ public sealed class SqlServerSqlBuilder : SqlBuilderBase
             sb.Append("target.");
             sb.Append(DbProvider.QuoteName(conflictCols[i].ColumnName));
             sb.Append(" = source.");
-            sb.Append(conflictCols[i].ColumnName);
+            sb.Append(DbProvider.QuoteName(conflictCols[i].ColumnName));
         }
 
         var actualUpdateColumns = updateColumns ?? insertColumns.Where(c => !c.IsPrimaryKey).ToList();
@@ -107,7 +107,7 @@ public sealed class SqlServerSqlBuilder : SqlBuilderBase
                 sb.Append("target.");
                 sb.Append(DbProvider.QuoteName(col.ColumnName));
                 sb.Append(" = source.");
-                sb.Append(col.ColumnName);
+                sb.Append(DbProvider.QuoteName(col.ColumnName));
             }
         }
 
@@ -122,10 +122,32 @@ public sealed class SqlServerSqlBuilder : SqlBuilderBase
         {
             if (i > 0) sb.Append(", ");
             sb.Append("source.");
-            sb.Append(insertColumns[i].ColumnName);
+            sb.Append(DbProvider.QuoteName(insertColumns[i].ColumnName));
         }
         sb.Append(");");
 
         return sb.ToString();
+    }
+
+    /// <inheritdoc/>
+    public override string GetDateExtractExpression(string quotedColumnSql, string datePart)
+    {
+        return datePart switch
+        {
+            "Date" => $"CAST({quotedColumnSql} AS DATE)",
+            "Year" => $"DATEPART(YEAR, {quotedColumnSql})",
+            "Month" => $"DATEPART(MONTH, {quotedColumnSql})",
+            "Day" => $"DATEPART(DAY, {quotedColumnSql})",
+            "Hour" => $"DATEPART(HOUR, {quotedColumnSql})",
+            "Minute" => $"DATEPART(MINUTE, {quotedColumnSql})",
+            "Second" => $"DATEPART(SECOND, {quotedColumnSql})",
+            _ => throw new NotSupportedException($"Unsupported DateTime property: {datePart}")
+        };
+    }
+
+    /// <inheritdoc/>
+    public override string GetStringLengthExpression(string quotedColumnSql)
+    {
+        return $"LEN({quotedColumnSql})";
     }
 }

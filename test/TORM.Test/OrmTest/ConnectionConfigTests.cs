@@ -13,7 +13,7 @@ public class ConnectionConfigTests
         var config = new ConnectionConfig();
 
         Assert.Null(config.ConfigId);
-        Assert.Equal(DatabaseType.MySql, config.DatabaseType);
+        Assert.Equal(DatabaseType.None, config.DatabaseType);
         Assert.Equal(string.Empty, config.ConnectionString);
         Assert.False(config.EnumAsString);
         Assert.Equal(30, config.CommandTimeout);

@@ -26,9 +26,15 @@ public partial class OrmClient
             await action().ConfigureAwait(false);
             await Ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception)
         {
-            await Ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await Ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
             throw;
         }
     }
@@ -45,9 +51,15 @@ public partial class OrmClient
             await Ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
             return result;
         }
-        catch
+        catch (Exception)
         {
-            await Ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await Ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
             throw;
         }
     }

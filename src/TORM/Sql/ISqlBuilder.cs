@@ -20,7 +20,7 @@ public interface ISqlBuilder
     /// <summary>
     /// 构建INSERT语句
     /// </summary>
-    string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns);
+    string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, bool? isInline = null);
 
     /// <summary>
     /// 构建DELETE语句
@@ -60,7 +60,7 @@ public interface ISqlBuilder
     /// <summary>
     /// 构建批量INSERT语句（多行VALUES），返回SQL模板和每行的参数前缀
     /// </summary>
-    string BuildBulkInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, int batchCount);
+    string BuildBulkInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, int batchCount, bool? isInline = null);
 
     /// <summary>
     /// 构建批量删除 SQL(AND)
@@ -82,4 +82,19 @@ public interface ISqlBuilder
     /// 是否支持原生UPSERT语法
     /// </summary>
     bool SupportsUpsert { get; }
+
+    /// <summary>
+    /// 获取日期部分提取的SQL表达式
+    /// </summary>
+    /// <param name="quotedColumnSql">已引用的列名SQL</param>
+    /// <param name="datePart">日期部分：Date, Year, Month, Day, Hour, Minute, Second</param>
+    /// <returns>数据库方言对应的日期提取SQL表达式</returns>
+    string GetDateExtractExpression(string quotedColumnSql, string datePart);
+
+    /// <summary>
+    /// 获取字符串长度计算的SQL表达式
+    /// </summary>
+    /// <param name="quotedColumnSql">已引用的列名SQL</param>
+    /// <returns>数据库方言对应的字符串长度SQL表达式</returns>
+    string GetStringLengthExpression(string quotedColumnSql);
 }

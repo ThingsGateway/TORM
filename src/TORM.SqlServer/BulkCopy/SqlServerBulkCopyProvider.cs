@@ -70,7 +70,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
-            throw new InvalidOperationException($"实体 {typeof(T).Name} 没有可更新的列");
+            throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
         // 使用临时表 + MERGE策略
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
@@ -138,7 +138,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
-            throw new InvalidOperationException($"实体 {typeof(T).Name} 没有可更新的列");
+            throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
         var tempTableName = $"#tmp_{GetTableName()}_{Guid.NewGuid():N}";

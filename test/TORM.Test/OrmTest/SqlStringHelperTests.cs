@@ -121,14 +121,14 @@ public class SqlStringHelperTests
     }
 
     [Fact]
-    public void GetSqlString_BoolValue_FormatsAsString()
+    public void GetSqlString_BoolValue_FormatsAsNumeric()
     {
         var sql = "SELECT * FROM users WHERE active = @active";
         var parameters = new Dictionary<string, object?> { ["@active"] = true };
 
         var result = SqlStringHelper.GetSqlString("@", sql, parameters);
 
-        Assert.Contains("True", result);
+        Assert.Contains("1", result);
     }
 
     [Fact]
