@@ -24,6 +24,10 @@
 	</PropertyGroup>
 
 
+	<ItemGroup>
+		<EmbeddedResource Include="Localization\*.json" />
+	</ItemGroup>
+
 	<ItemGroup Condition="! $([System.String]::Copy('$(SolutionName)').StartsWith('ThingsGatewayRuntimeAll'))">
 		<PackageReference Include="TUtility" Version="$(TUtilityVersion)" />
 	</ItemGroup>

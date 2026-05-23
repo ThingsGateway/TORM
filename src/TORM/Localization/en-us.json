@@ -1,0 +1,18 @@
+{
+  "DatabaseType": {
+    "MySql": { "description": "MySQL" },
+    "SqlServer": { "description": "SQL Server" },
+    "Sqlite": { "description": "SQLite" },
+    "PostgreSql": { "description": "PostgreSQL" },
+    "QuestDb": { "description": "QuestDB" }
+  },
+  "SplitTableType": {
+    "None": { "description": "None" },
+    "Day": { "description": "Daily" },
+    "Week": { "description": "Weekly" },
+    "Month": { "description": "Monthly" },
+    "Quarter": { "description": "Quarterly" },
+    "Year": { "description": "Yearly" },
+    "Custom": { "description": "Custom" }
+  }
+}
