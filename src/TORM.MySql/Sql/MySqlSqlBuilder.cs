@@ -79,4 +79,10 @@ public sealed class MySqlSqlBuilder : SqlBuilderBase
 
         return sb.ToString();
     }
+
+    /// <inheritdoc/>
+    public override string GetIntegerDivideExpression(string leftSql, string rightSql)
+    {
+        return $"{leftSql} DIV {rightSql}";
+    }
 }

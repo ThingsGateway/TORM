@@ -154,4 +154,12 @@ public sealed class PostgreSqlDbBind : DbBindBase
 
         return Convert.ChangeType(value, type);
     }
+
+    /// <inheritdoc/>
+    public override string FormatSqlValue(object? value)
+    {
+        if (value is bool b)
+            return b ? "TRUE" : "FALSE";
+        return base.FormatSqlValue(value);
+    }
 }

@@ -308,7 +308,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         else
         {
 
-            var sql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, Sql, Parameters);
+            var sql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, Sql, Parameters, _dbProvider.DbBind);
             return (sql, Array.Empty<DbParameter>());
         }
 

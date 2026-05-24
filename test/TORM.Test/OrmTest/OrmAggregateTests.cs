@@ -1,4 +1,4 @@
-﻿using Xunit;
+using Xunit;
 using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;
@@ -1806,8 +1806,9 @@ public class OrmAggregateTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
+            var ageCol = db.DbProvider.QuoteName("Age");
             var sum = await db.Queryable<TestUser>()
-                .Where("Age > @MinAge", ("@MinAge", 25))
+                .Where($"{ageCol} > @MinAge", ("@MinAge", 25))
                 .Select<int>("Age")
                 .Sum<int>()
                 .FirstAsync();
@@ -1832,8 +1833,9 @@ public class OrmAggregateTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
+            var ageCol = db.DbProvider.QuoteName("Age");
             var avg = await db.Queryable<TestUser>()
-                .Where("Age >= @MinAge", ("@MinAge", 30))
+                .Where($"{ageCol} >= @MinAge", ("@MinAge", 30))
                 .Select<double>("Age")
                 .Avg<double>()
                 .FirstAsync();
@@ -1858,8 +1860,9 @@ public class OrmAggregateTests : OrmTestBase
             var users = CreateTestUsers();
             await db.InsertableRange(users).ExecuteAsync();
 
+            var isActiveCol = db.DbProvider.QuoteName("IsActive");
             var count = await db.Queryable<TestUser>()
-                .Where("IsActive = @Active", ("@Active", true))
+                .Where($"{isActiveCol} = @Active", ("@Active", true))
                 .Select<int>("Age")
                 .Count()
                 .FirstAsync();

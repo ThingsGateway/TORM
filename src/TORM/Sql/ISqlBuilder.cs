@@ -97,4 +97,21 @@ public interface ISqlBuilder
     /// <param name="quotedColumnSql">已引用的列名SQL</param>
     /// <returns>数据库方言对应的字符串长度SQL表达式</returns>
     string GetStringLengthExpression(string quotedColumnSql);
+
+    /// <summary>
+    /// 获取子字符串截取的SQL表达式
+    /// </summary>
+    /// <param name="quotedColumnSql">已引用的列名SQL</param>
+    /// <param name="startIndex">SQL起始位置（已从C#的0基转换为1基）</param>
+    /// <param name="length">截取长度，-1表示不指定长度</param>
+    /// <returns>数据库方言对应的子字符串截取SQL表达式</returns>
+    string GetSubstringExpression(string quotedColumnSql, int startIndex, int length);
+
+    /// <summary>
+    /// 获取整数除法的SQL表达式
+    /// </summary>
+    /// <param name="leftSql">左侧表达式SQL</param>
+    /// <param name="rightSql">右侧表达式SQL</param>
+    /// <returns>数据库方言对应的整数除法SQL表达式</returns>
+    string GetIntegerDivideExpression(string leftSql, string rightSql);
 }

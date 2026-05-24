@@ -246,7 +246,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <inheritdoc/>
     public IOrmQueryable<T> Skip(int count)
     {
-        _skip = count;
+        _skip = count < 0 ? 0 : count;
         _explicitSkip = count;
         _explicitPaging = true;
         return this;
@@ -1156,7 +1156,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         else
         {
 
-            var sql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, Sql, Parameters);
+            var sql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, Sql, Parameters, _dbProvider.DbBind);
             return (sql, Array.Empty<DbParameter>());
         }
     }

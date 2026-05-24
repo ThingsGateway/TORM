@@ -411,7 +411,8 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .Where(x => x.Age / 2 < 15)
             .ToSql();
 
-        Assert.Contains("/", sql);
+        var upperSql = sql.ToUpperInvariant();
+        Assert.True(upperSql.Contains("/") || upperSql.Contains("DIV"), $"Expected division operator in SQL: {sql}");
         Assert.Contains("<", sql);
     }
 

@@ -297,4 +297,17 @@ public abstract class SqlBuilderBase : ISqlBuilder
     {
         return $"LENGTH({quotedColumnSql})";
     }
+
+    /// <inheritdoc/>
+    public virtual string GetSubstringExpression(string quotedColumnSql, int startIndex, int length)
+    {
+        var lengthPart = length >= 0 ? $", {length}" : "";
+        return $"SUBSTR({quotedColumnSql}, {startIndex}{lengthPart})";
+    }
+
+    /// <inheritdoc/>
+    public virtual string GetIntegerDivideExpression(string leftSql, string rightSql)
+    {
+        return $"{leftSql} / {rightSql}";
+    }
 }

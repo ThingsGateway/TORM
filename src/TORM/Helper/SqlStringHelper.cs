@@ -24,14 +24,15 @@ namespace TORM
         public static string GetSqlString(
             string parameterPrefix,
             string sql,
-            Dictionary<string, object?> parameters)
+            Dictionary<string, object?> parameters,
+            IDbBind? dbBind = null)
         {
             if (parameters.Count == 0)
                 return sql;
 
             var formattedValues = new Dictionary<string, string>(parameters.Count);
             foreach (var kvp in parameters)
-                formattedValues[kvp.Key] = FormatValue(kvp.Value);
+                formattedValues[kvp.Key] = dbBind != null ? dbBind.FormatSqlValue(kvp.Value) : FormatValue(kvp.Value);
 
             using var sb = new ValueStringBuilder(sql.Length + parameters.Count * 8);
 

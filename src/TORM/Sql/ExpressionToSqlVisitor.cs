@@ -201,6 +201,9 @@ internal sealed class ExpressionToSqlVisitor
                 if (value == null)
                     return node.NodeType == ExpressionType.Equal ? $"{colSql} IS NULL" : $"{colSql} IS NOT NULL";
 
+                if (node.NodeType == ExpressionType.Divide && IsIntegerType(col.PropertyType) && IsIntegerType(value.GetType()))
+                    return _dbProvider.SqlBuilder.GetIntegerDivideExpression(colSql, AddParameter(value, col.PropertyType));
+
                 return $"{colSql} {sqlOp} {AddParameter(value, col.PropertyType)}";
             }
 
@@ -213,6 +216,9 @@ internal sealed class ExpressionToSqlVisitor
 
                 if (value == null)
                     return node.NodeType == ExpressionType.Equal ? $"{colSql} IS NULL" : $"{colSql} IS NOT NULL";
+
+                if (node.NodeType == ExpressionType.Divide && IsIntegerType(col.PropertyType) && IsIntegerType(value.GetType()))
+                    return _dbProvider.SqlBuilder.GetIntegerDivideExpression(AddParameter(value, col.PropertyType), colSql);
 
                 var reversedOp = GetReversedSqlOperator(node.NodeType);
                 return $"{colSql} {reversedOp} {AddParameter(value, col.PropertyType)}";
@@ -229,6 +235,8 @@ internal sealed class ExpressionToSqlVisitor
             {
                 var leftSql = VisitArithmetic(node.Left);
                 var rightSql = VisitArithmetic(node.Right);
+                if (node.NodeType == ExpressionType.Divide && IsIntegerType(node.Left.Type) && IsIntegerType(node.Right.Type))
+                    return $"({_dbProvider.SqlBuilder.GetIntegerDivideExpression(leftSql, rightSql)})";
                 return $"({leftSql} {sqlOp} {rightSql})";
             }
 
@@ -359,13 +367,12 @@ internal sealed class ExpressionToSqlVisitor
         return AddParameter(Evaluate(node), node.Type);
     }
 
-    private static string VisitSubstring(string colSql, MethodCallExpression node)
+    private string VisitSubstring(string colSql, MethodCallExpression node)
     {
         var startIndex = Convert.ToInt32(Evaluate(node.Arguments[0]));
         var length = node.Arguments.Count > 1 ? Convert.ToInt32(Evaluate(node.Arguments[1])) : -1;
-        var sqlLength = length >= 0 ? $", {length}" : "";
         var sqlStartIndex = startIndex + 1;
-        return $"SUBSTR({colSql}, {sqlStartIndex}{sqlLength})";
+        return _dbProvider.SqlBuilder.GetSubstringExpression(colSql, sqlStartIndex, length);
     }
 
     private string VisitReplace(string colSql, MethodCallExpression node)
@@ -664,4 +671,11 @@ internal sealed class ExpressionToSqlVisitor
         ExpressionType.Modulo => "%",
         _ => null
     };
+
+    private static bool IsIntegerType(Type type)
+    {
+        var t = Nullable.GetUnderlyingType(type) ?? type;
+        return t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte)
+            || t == typeof(uint) || t == typeof(ulong) || t == typeof(ushort) || t == typeof(sbyte);
+    }
 }

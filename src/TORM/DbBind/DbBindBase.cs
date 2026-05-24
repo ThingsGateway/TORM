@@ -121,4 +121,35 @@ public abstract class DbBindBase : IDbBind
 
         return Convert.ChangeType(value, type);
     }
+
+    /// <inheritdoc/>
+    public virtual string FormatSqlValue(object? value)
+    {
+        if (value == null || value == DBNull.Value)
+            return "null";
+        if (value is string str)
+            return $"'{str.Replace("'", "''")}'";
+        if (value is DateTime dt)
+            return $"'{dt:yyyy-MM-dd HH:mm:ss.fff}'";
+        if (value is DateTimeOffset dto)
+            return $"'{dto:yyyy-MM-dd HH:mm:ss.fff zzz}'";
+        if (value is byte[] bytes)
+            return $"0x{Convert.ToHexString(bytes)}";
+        if (value is Guid guid)
+            return $"'{guid}'";
+        if (value is bool b)
+            return b ? "1" : "0";
+        if (value is decimal dec)
+            return dec.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (value is float f)
+            return f.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (value is double d)
+            return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (value is char c)
+        {
+            var cStr = c.ToString();
+            return $"'{(cStr == "'" ? "''" : cStr)}'";
+        }
+        return value.ToString()!;
+    }
 }

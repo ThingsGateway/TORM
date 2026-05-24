@@ -150,4 +150,11 @@ public sealed class SqlServerSqlBuilder : SqlBuilderBase
     {
         return $"LEN({quotedColumnSql})";
     }
+
+    /// <inheritdoc/>
+    public override string GetSubstringExpression(string quotedColumnSql, int startIndex, int length)
+    {
+        var lengthPart = length >= 0 ? $", {length}" : "";
+        return $"SUBSTRING({quotedColumnSql}, {startIndex}{lengthPart})";
+    }
 }

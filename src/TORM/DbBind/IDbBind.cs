@@ -93,4 +93,12 @@ public interface IDbBind
                 return null;
         return value;
     }
+
+    /// <summary>
+    /// 将值格式化为SQL字符串中的字面值
+    /// <para>不同数据库对某些类型的字面值格式要求不同，例如PostgreSQL要求boolean使用TRUE/FALSE而非1/0</para>
+    /// </summary>
+    /// <param name="value">要格式化的值</param>
+    /// <returns>格式化后的SQL字面值字符串</returns>
+    string FormatSqlValue(object? value);
 }
