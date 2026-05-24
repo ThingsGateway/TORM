@@ -53,7 +53,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// AOP拦截器
     /// </summary>
-    public AopProvider Aop => ConnectionConfig.Aop!;
+    public AopProvider Aop => Ado?.Aop!;
 
     /// <summary>
     /// CodeFirst，null表示当前数据库不支持

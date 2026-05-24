@@ -58,7 +58,7 @@ internal static class SplitTableResolver
         CancellationToken cancellationToken)
     {
         if (!splitTableContext.StartTime.HasValue || !splitTableContext.EndTime.HasValue)
-            return [baseTableName];
+            return [];
 
         var startTime = splitTableContext.StartTime.Value;
         var endTime = splitTableContext.EndTime.Value;
@@ -86,7 +86,7 @@ internal static class SplitTableResolver
 
         if (dbMaintenance == null)
         {
-            return [baseTableName];
+            return [];
         }
 
         var pattern = $"{baseTableName}_%";
@@ -94,7 +94,7 @@ internal static class SplitTableResolver
 
         if (allTables.Count == 0)
         {
-            return [baseTableName];
+            return [];
         }
 
         var result = new List<string>();
@@ -113,6 +113,6 @@ internal static class SplitTableResolver
             }
         }
 
-        return result.Count > 0 ? result : [baseTableName];
+        return result;
     }
 }

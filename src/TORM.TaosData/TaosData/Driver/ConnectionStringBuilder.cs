@@ -771,5 +771,77 @@ namespace TDengine.Driver
 
             return Timezone;
         }
+
+        /// <inheritdoc/>
+        public override string ToString()
+        {
+#pragma warning disable CA2000 // 丢失范围之前释放对象
+            var sb = new System.Text.ValueStringBuilder(stackalloc char[256]);
+#pragma warning restore CA2000 // 丢失范围之前释放对象
+
+            AppendIfNotEmpty(ref sb, HostKey, _host);
+            AppendIf(ref sb, PortKey, _port, _port > 0);
+            AppendIfNotEmpty(ref sb, DatabaseKey, _db);
+            AppendIfNotEmpty(ref sb, UsernameKey, _user);
+            AppendIfNotEmpty(ref sb, PasswordKey, _password);
+            AppendIfNotEmpty(ref sb, ProtocolKey, _protocol);
+
+            if (_timezone != null)
+                AppendIfNotEmpty(ref sb, TimezoneKey, _timezone.Id);
+
+            AppendIf(ref sb, ConnTimeoutKey, _connTimeout, _connTimeout != TimeSpan.Zero);
+            AppendIf(ref sb, ReadTimeoutKey, _readTimeout, _readTimeout != TimeSpan.Zero);
+            AppendIf(ref sb, WriteTimeoutKey, _writeTimeout, _writeTimeout != TimeSpan.Zero);
+
+            AppendIfNotEmpty(ref sb, TokenKey, _token);
+
+            AppendIf(ref sb, UseSSLKey, _useSSL, _useSSL);
+            AppendIf(ref sb, EnableCompressionKey, _enableCompression, _enableCompression);
+            AppendIf(ref sb, AutoReconnectKey, _autoReconnect, _autoReconnect);
+
+            AppendIf(ref sb, ReconnectRetryCountKey, _reconnectRetryCount, _reconnectRetryCount != 3);
+            AppendIf(ref sb, ReconnectIntervalMsKey, _reconnectIntervalMs, _reconnectIntervalMs != 2000);
+
+            if (_connectionTimezone != null)
+                AppendIfNotEmpty(ref sb, ConnectionTimezoneKey, _connectionTimezone.Id);
+
+            AppendIfNotEmpty(ref sb, BearerTokenKey, _bearerToken);
+
+            if (sb.Length > 0 && sb[sb.Length - 1] == ';')
+            {
+                sb.Length--;
+            }
+
+            return sb.ToString();
+        }
+
+        private static void AppendIfNotEmpty(
+            ref System.Text.ValueStringBuilder sb,
+            string key,
+            string value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                sb.Append(key);
+                sb.Append('=');
+                sb.Append(value);
+                sb.Append(';');
+            }
+        }
+
+        private static void AppendIf<T>(
+            ref System.Text.ValueStringBuilder sb,
+            string key,
+            T value,
+            bool condition)
+        {
+            if (condition)
+            {
+                sb.Append(key);
+                sb.Append('=');
+                sb.Append(value?.ToString());
+                sb.Append(';');
+            }
+        }
     }
 }
