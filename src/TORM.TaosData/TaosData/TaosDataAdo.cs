@@ -51,12 +51,12 @@ public sealed class TDengineProvider
     /// <summary>
     /// 创建参数
     /// </summary>
-    /// <param name="ParameterName">参数名</param>
-    /// <param name="ParameterValue">参数值</param>
+    /// <param name="parameterName">参数名</param>
+    /// <param name="parameterValue">参数值</param>
     /// <returns>数据库参数</returns>
-    public DbParameter CreateParameter(string ParameterName, object ParameterValue)
+    public DbParameter CreateParameter(string parameterName, object parameterValue)
     {
-        return new TDengineParameter(ParameterName, ParameterValue);
+        return new TDengineParameter(parameterName, parameterValue);
     }
 }
 
@@ -248,9 +248,9 @@ public class TaosDataAdo : IDisposable, IAsyncDisposable, IAdo
     }
 
     /// <inheritdoc/>
-    public virtual DbParameter CreateParameter(string ParameterName, object ParameterValue)
+    public virtual DbParameter CreateParameter(string parameterName, object parameterValue)
     {
-        return DbProvider.CreateParameter(ParameterName, ParameterValue);
+        return DbProvider.CreateParameter(parameterName, parameterValue);
     }
 
     private static void SafeInvokeAop(Action action)

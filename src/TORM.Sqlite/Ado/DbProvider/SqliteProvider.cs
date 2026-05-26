@@ -46,9 +46,9 @@ public sealed class SqliteProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public DbParameter CreateParameter(string ParameterName, object? ParameterValue)
+    public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
-        return new SqliteParameter(ParameterName, ParameterValue ?? DBNull.Value);
+        return new SqliteParameter(parameterName, parameterValue ?? DBNull.Value);
     }
 
     /// <inheritdoc/>

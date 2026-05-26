@@ -46,9 +46,9 @@ public sealed class SqlServerProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public DbParameter CreateParameter(string ParameterName, object? ParameterValue)
+    public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
-        return new SqlParameter(ParameterName, ParameterValue ?? DBNull.Value);
+        return new SqlParameter(parameterName, parameterValue ?? DBNull.Value);
     }
 
     /// <inheritdoc/>

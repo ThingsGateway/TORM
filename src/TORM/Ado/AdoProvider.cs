@@ -260,9 +260,9 @@ public class AdoProvider : IAdo
     }
 
     /// <inheritdoc/>
-    public virtual DbParameter CreateParameter(string ParameterName, object ParameterValue)
+    public virtual DbParameter CreateParameter(string parameterName, object parameterValue)
     {
-        return DbProvider.CreateParameter(ParameterName, ParameterValue);
+        return DbProvider.CreateParameter(parameterName, parameterValue);
     }
 
     private static void SafeInvokeAop(Action action)

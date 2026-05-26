@@ -79,13 +79,13 @@ namespace TORM
             {
                 return $"'{str.Replace("'", "''")}'";
             }
-            else if (val is DateTime dt)
+            else if (val is DateTime dateTimeValue)
             {
-                return $"'{dt:yyyy-MM-dd HH:mm:ss.fff}'";
+                return $"'{dateTimeValue:yyyy-MM-dd HH:mm:ss.fff}'";
             }
-            else if (val is DateTimeOffset dto)
+            else if (val is DateTimeOffset dateTimeOffsetValue)
             {
-                return $"'{dto:yyyy-MM-dd HH:mm:ss.fff zzz}'";
+                return $"'{dateTimeOffsetValue:yyyy-MM-dd HH:mm:ss.fff zzz}'";
             }
             else if (val is byte[] bytes)
             {
@@ -95,32 +95,32 @@ namespace TORM
             {
                 return $"'{guid}'";
             }
-            else if (val is bool b)
+            else if (val is bool boolValue)
             {
-                return b ? "1" : "0";
+                return boolValue ? "1" : "0";
             }
-            else if (val is decimal dec)
+            else if (val is decimal decimalValue)
             {
-                return dec.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return decimalValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
-            else if (val is float f)
+            else if (val is float floatValue)
             {
-                return f.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return floatValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
-            else if (val is double d)
+            else if (val is double doubleValue)
             {
-                return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return doubleValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             else if (val is IEnumerable enumerable && !(val is string))
             {
                 if (depth >= 3)
                     return "(...)";
-                return $"({string.Join(", ", enumerable.Cast<object>().Select(v => FormatValue(v, depth + 1)))})";
+                return $"({string.Join(", ", enumerable.Cast<object>().Select(element => FormatValue(element, depth + 1)))})";
             }
-            else if (val is char c)
+            else if (val is char charValue)
             {
-                var cStr = c.ToString();
-                return $"'{(cStr == "'" ? "''" : cStr)}'";
+                var charStr = charValue.ToString();
+                return $"'{(charStr == "'" ? "''" : charStr)}'";
             }
             else
                 return val.ToString();

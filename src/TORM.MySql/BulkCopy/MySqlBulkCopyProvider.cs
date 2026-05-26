@@ -241,21 +241,21 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
                     {
                         writer.Write("\\N");
                     }
-                    else if (converted is DateTime dt)
+                    else if (converted is DateTime dateTimeValue)
                     {
-                        writer.Write(dt.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture));
+                        writer.Write(dateTimeValue.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture));
                     }
-                    else if (converted is DateTimeOffset dto)
+                    else if (converted is DateTimeOffset dateTimeOffsetValue)
                     {
-                        writer.Write(dto.DateTime.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture));
+                        writer.Write(dateTimeOffsetValue.DateTime.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture));
                     }
                     else if (converted is byte[] bytes)
                     {
                         writer.Write(Convert.ToBase64String(bytes));
                     }
-                    else if (converted is bool b)
+                    else if (converted is bool boolValue)
                     {
-                        writer.Write(b ? '1' : '0');
+                        writer.Write(boolValue ? '1' : '0');
                     }
                     else
                     {

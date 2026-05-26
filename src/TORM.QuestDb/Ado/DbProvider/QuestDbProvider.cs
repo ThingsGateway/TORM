@@ -44,7 +44,7 @@ public sealed class QuestDbProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public DbParameter CreateParameter(string ParameterName, object? ParameterValue)
+    public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
         throw new NotSupportedException("QuestDB only supports BulkCopy and CodeFirst operations, parameterized queries are not supported");
     }

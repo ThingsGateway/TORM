@@ -446,8 +446,8 @@ internal sealed class ExpressionToSqlVisitor
     {
         return expr switch
         {
-            MemberExpression m => m,
-            UnaryExpression { NodeType: ExpressionType.Convert } u => GetMemberExpression(u.Operand),
+            MemberExpression member => member,
+            UnaryExpression { NodeType: ExpressionType.Convert } unary => GetMemberExpression(unary.Operand),
             _ => throw new NotSupportedException($"Unable to extract member from expression: {expr}")
         };
     }
@@ -485,18 +485,18 @@ internal sealed class ExpressionToSqlVisitor
     {
         return expr switch
         {
-            ConstantExpression c => c.Value,
+            ConstantExpression constant => constant.Value,
             ParameterExpression => throw new NotSupportedException("Lambda parameter cannot be used in expression evaluation, this usually indicates unexpected expression tree structure"),
-            MemberExpression m => EvaluateMember(m),
-            UnaryExpression { NodeType: ExpressionType.Convert } u => Evaluate(u.Operand),
-            MethodCallExpression mc => EvaluateMethodCall(mc),
-            NewExpression ne => EvaluateNew(ne),
-            NewArrayExpression na => EvaluateNewArray(na),
-            ListInitExpression li => EvaluateListInit(li),
-            MemberInitExpression mi => EvaluateMemberInit(mi),
-            ConditionalExpression ce => Equals(Evaluate(ce.Test), true) ? Evaluate(ce.IfTrue) : Evaluate(ce.IfFalse),
-            BinaryExpression { NodeType: ExpressionType.Coalesce } b => Evaluate(b.Left) ?? Evaluate(b.Right),
-            DefaultExpression de => de.Type.IsValueType ? Activator.CreateInstance(de.Type) : null,
+            MemberExpression member => EvaluateMember(member),
+            UnaryExpression { NodeType: ExpressionType.Convert } unary => Evaluate(unary.Operand),
+            MethodCallExpression methodCall => EvaluateMethodCall(methodCall),
+            NewExpression newExpr => EvaluateNew(newExpr),
+            NewArrayExpression newArray => EvaluateNewArray(newArray),
+            ListInitExpression listInit => EvaluateListInit(listInit),
+            MemberInitExpression memberInit => EvaluateMemberInit(memberInit),
+            ConditionalExpression conditional => Equals(Evaluate(conditional.Test), true) ? Evaluate(conditional.IfTrue) : Evaluate(conditional.IfFalse),
+            BinaryExpression { NodeType: ExpressionType.Coalesce } binary => Evaluate(binary.Left) ?? Evaluate(binary.Right),
+            DefaultExpression defaultExpr => defaultExpr.Type.IsValueType ? Activator.CreateInstance(defaultExpr.Type) : null,
             _ => throw new NotSupportedException($"Unsupported AOT-compatible expression evaluation: {expr.NodeType} ({expr.GetType().Name})")
         };
     }
@@ -541,16 +541,16 @@ internal sealed class ExpressionToSqlVisitor
         return expr switch
         {
             ParameterExpression => true,
-            MemberExpression m => ContainsParameterExpression(m.Expression!),
-            UnaryExpression u => ContainsParameterExpression(u.Operand),
-            BinaryExpression b => ContainsParameterExpression(b.Left) || ContainsParameterExpression(b.Right),
-            MethodCallExpression mc => (mc.Object != null && ContainsParameterExpression(mc.Object)) ||
-                                       mc.Arguments.Any(ContainsParameterExpression),
-            NewExpression ne => ne.Arguments.Any(ContainsParameterExpression),
-            NewArrayExpression na => na.Expressions.Any(ContainsParameterExpression),
-            ListInitExpression li => li.Initializers.Any(init => init.Arguments.Any(ContainsParameterExpression)),
-            MemberInitExpression mi => mi.Bindings.Any(b => b is MemberAssignment ma && ContainsParameterExpression(ma.Expression)),
-            ConditionalExpression ce => ContainsParameterExpression(ce.Test) || ContainsParameterExpression(ce.IfTrue) || ContainsParameterExpression(ce.IfFalse),
+            MemberExpression member => ContainsParameterExpression(member.Expression!),
+            UnaryExpression unary => ContainsParameterExpression(unary.Operand),
+            BinaryExpression binary => ContainsParameterExpression(binary.Left) || ContainsParameterExpression(binary.Right),
+            MethodCallExpression methodCall => (methodCall.Object != null && ContainsParameterExpression(methodCall.Object)) ||
+                                       methodCall.Arguments.Any(ContainsParameterExpression),
+            NewExpression newExpr => newExpr.Arguments.Any(ContainsParameterExpression),
+            NewArrayExpression newArray => newArray.Expressions.Any(ContainsParameterExpression),
+            ListInitExpression listInit => listInit.Initializers.Any(init => init.Arguments.Any(ContainsParameterExpression)),
+            MemberInitExpression memberInit => memberInit.Bindings.Any(binding => binding is MemberAssignment assignment && ContainsParameterExpression(assignment.Expression)),
+            ConditionalExpression conditional => ContainsParameterExpression(conditional.Test) || ContainsParameterExpression(conditional.IfTrue) || ContainsParameterExpression(conditional.IfFalse),
             _ => false
         };
     }
@@ -625,8 +625,8 @@ internal sealed class ExpressionToSqlVisitor
     {
         return memberInfo switch
         {
-            FieldInfo fi => fi.GetValueFast(instance),
-            PropertyInfo pi => pi.GetValueFast(instance),
+            FieldInfo fieldInfo => fieldInfo.GetValueFast(instance),
+            PropertyInfo propertyInfo => propertyInfo.GetValueFast(instance),
             _ => throw new NotSupportedException($"Unsupported member type: {memberInfo.MemberType}")
         };
     }
@@ -635,8 +635,8 @@ internal sealed class ExpressionToSqlVisitor
     {
         switch (memberInfo)
         {
-            case FieldInfo fi: fi.SetValueFast(instance, value); break;
-            case PropertyInfo pi: pi.SetValueFast(instance, value); break;
+            case FieldInfo fieldInfo: fieldInfo.SetValueFast(instance, value); break;
+            case PropertyInfo propertyInfo: propertyInfo.SetValueFast(instance, value); break;
         }
     }
 
@@ -674,8 +674,8 @@ internal sealed class ExpressionToSqlVisitor
 
     private static bool IsIntegerType(Type type)
     {
-        var t = Nullable.GetUnderlyingType(type) ?? type;
-        return t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte)
-            || t == typeof(uint) || t == typeof(ulong) || t == typeof(ushort) || t == typeof(sbyte);
+        var underlyingType = Nullable.GetUnderlyingType(type) ?? type;
+        return underlyingType == typeof(int) || underlyingType == typeof(long) || underlyingType == typeof(short) || underlyingType == typeof(byte)
+            || underlyingType == typeof(uint) || underlyingType == typeof(ulong) || underlyingType == typeof(ushort) || underlyingType == typeof(sbyte);
     }
 }

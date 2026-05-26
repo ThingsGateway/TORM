@@ -38,16 +38,16 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var sqlConnection = (SqlConnection)connection;
 
-        using var bulkCopy = _ado.Transaction is SqlTransaction tran0
-            ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, tran0)
+        using var bulkCopy = _ado.Transaction is SqlTransaction sqlTransaction
+            ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, sqlTransaction)
             : new SqlBulkCopy(sqlConnection);
         bulkCopy.DestinationTableName = GetTableName();
         bulkCopy.BatchSize = BatchSize;
 
         using var dataTable = BuildDataTable(entities, insertColumns);
-        foreach (DataColumn dc in dataTable.Columns)
+        foreach (DataColumn dataColumn in dataTable.Columns)
         {
-            bulkCopy.ColumnMappings.Add(dc.ColumnName, dc.ColumnName);
+            bulkCopy.ColumnMappings.Add(dataColumn.ColumnName, dataColumn.ColumnName);
         }
 
         await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
@@ -157,16 +157,16 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             try
             {
                 var sqlConnection = (SqlConnection)connection;
-                using (var bulkCopy = _ado.Transaction is SqlTransaction tran2
-                    ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, tran2)
+                using (var bulkCopy = _ado.Transaction is SqlTransaction sqlTransaction
+                    ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, sqlTransaction)
                     : new SqlBulkCopy(sqlConnection))
                 {
                     bulkCopy.DestinationTableName = tempTableName;
                     bulkCopy.BatchSize = BatchSize;
                     using var dataTable = BuildDataTable(entities, allColumns);
-                    foreach (DataColumn dc in dataTable.Columns)
+                    foreach (DataColumn dataColumn in dataTable.Columns)
                     {
-                        bulkCopy.ColumnMappings.Add(dc.ColumnName, dc.ColumnName);
+                        bulkCopy.ColumnMappings.Add(dataColumn.ColumnName, dataColumn.ColumnName);
                     }
                     await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
                 }
@@ -196,21 +196,21 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
     private DataTable BuildDataTable(IEnumerable<T> entities, IReadOnlyList<EntityColumnInfo> columns)
     {
-        var dt = new DataTable();
+        var dataTable = new DataTable();
         foreach (var col in columns)
         {
             var colType = Nullable.GetUnderlyingType(col.PropertyType) ?? col.PropertyType;
             if (col.IsJson)
-                dt.Columns.Add(col.ColumnName, typeof(string));
+                dataTable.Columns.Add(col.ColumnName, typeof(string));
             else if (colType.IsEnum)
-                dt.Columns.Add(col.ColumnName, typeof(int));
+                dataTable.Columns.Add(col.ColumnName, typeof(int));
             else
-                dt.Columns.Add(col.ColumnName, colType);
+                dataTable.Columns.Add(col.ColumnName, colType);
         }
 
         foreach (var entity in entities)
         {
-            var row = dt.NewRow();
+            var row = dataTable.NewRow();
             foreach (var col in columns)
             {
                 var value = col.PropertyInfo.GetValueFast(entity);
@@ -219,10 +219,10 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
                 else
                     row[col.ColumnName] = _dbProvider.DbBind.ConvertParameterValue(value, col.PropertyType) ?? DBNull.Value;
             }
-            dt.Rows.Add(row);
+            dataTable.Rows.Add(row);
         }
 
-        return dt;
+        return dataTable;
     }
 
     private string BuildCreateTempTableSql(string tempTableName, IReadOnlyList<EntityColumnInfo> columns)

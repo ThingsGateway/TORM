@@ -45,7 +45,7 @@ public interface ISqlBuilder
     /// <summary>
     /// 追加分页SQL
     /// </summary>
-    void AppendPageSql(StringBuilder sb, int? take, int? skip, string? orderByClause);
+    void AppendPageSql(StringBuilder builder, int? take, int? skip, string? orderByClause);
 
     /// <summary>
     /// 获取插入后返回自增Id的SQL片段，null表示不支持

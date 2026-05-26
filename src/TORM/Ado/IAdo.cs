@@ -55,7 +55,7 @@ public interface IAdo : IAsyncDisposable, IDisposable
     /// <summary>
     /// 创建参数
     /// </summary>
-    DbParameter CreateParameter(string ParameterName, object ParameterValue);
+    DbParameter CreateParameter(string parameterName, object parameterValue);
 
     /// <summary>
     /// 当前活跃事务，无事务时为null

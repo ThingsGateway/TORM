@@ -105,13 +105,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return this;
     }
 
-    private int whereIndex = 0;
+    private int _whereIndex = 0;
     /// <inheritdoc/>
     public IOrmQueryable<T> Where(Expression<Func<T, bool>> expression)
     {
         if (expression == null) return this;
         var visitor = new ExpressionToSqlVisitor(_entityInfo, _dbProvider);
-        var (sql, parameters) = visitor.Resolve(expression, ref whereIndex);
+        var (sql, parameters) = visitor.Resolve(expression, ref _whereIndex);
         _whereClauses.Add(sql);
         foreach (var (ParameterName, ParameterValue) in parameters)
         {
@@ -578,7 +578,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         target._aggregateFunction = _aggregateFunction;
         target._take = _take;
         target._skip = _skip;
-        target.whereIndex = whereIndex;
+        target._whereIndex = _whereIndex;
     }
 
     private async Task<List<T>> ToListWithUnionAllAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken)
@@ -1142,22 +1142,22 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <summary>
     /// 将SQL和参数转换为可执行的SQL字符串和参数
     /// </summary>
-    /// <param name="Sql">SQL语句</param>
-    /// <param name="Parameters">参数字典</param>
+    /// <param name="sql">SQL语句</param>
+    /// <param name="parameters">参数字典</param>
     /// <returns>SQL字符串和参数数组</returns>
-    public (string Sql, DbParameter[] Parameters) ToSqlString(string Sql, Dictionary<string, object?> Parameters)
+    public (string Sql, DbParameter[] Parameters) ToSqlString(string sql, Dictionary<string, object?> parameters)
     {
 
         if (UseParameterized)
         {
-            var dbParameters = Parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
-            return (Sql, dbParameters);
+            var dbParameters = parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
+            return (sql, dbParameters);
         }
         else
         {
 
-            var sql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, Sql, Parameters, _dbProvider.DbBind);
-            return (sql, Array.Empty<DbParameter>());
+            var formattedSql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, sql, parameters, _dbProvider.DbBind);
+            return (formattedSql, Array.Empty<DbParameter>());
         }
     }
 }

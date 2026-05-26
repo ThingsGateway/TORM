@@ -186,12 +186,12 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         return this;
     }
 
-    private int whereIndex = 0;
+    private int _whereIndex = 0;
     /// <inheritdoc/>
     public IUpdatable<T> Where(Expression<Func<T, bool>> expression)
     {
         var visitor = new ExpressionToSqlVisitor(_entityInfo, _dbProvider);
-        var (sql, parameters) = visitor.Resolve(expression, ref whereIndex);
+        var (sql, parameters) = visitor.Resolve(expression, ref _whereIndex);
         _whereColumnNames = null;
         _customWhereClause = sql;
         _customWhereParams = parameters;
@@ -692,7 +692,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             if (ContainsParameterMember(assignment.Expression, columns.Parameters[0]))
             {
                 var visitor = new ExpressionToSqlVisitor(_entityInfo, _dbProvider);
-                var (sql, parameters) = visitor.Resolve(Expression.Lambda(assignment.Expression, columns.Parameters), ref whereIndex);
+                var (sql, parameters) = visitor.Resolve(Expression.Lambda(assignment.Expression, columns.Parameters), ref _whereIndex);
                 _setColumnSqlExpressions[propertyName] = sql;
                 _setColumnSqlParams[propertyName] = parameters;
             }
@@ -764,22 +764,22 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <summary>
     /// 转换为SQL字符串和参数
     /// </summary>
-    /// <param name="Sql">SQL字符串</param>
-    /// <param name="Parameters">参数字典</param>
+    /// <param name="sql">SQL字符串</param>
+    /// <param name="parameters">参数字典</param>
     /// <returns>SQL字符串和DbParameter数组</returns>
-    public (string Sql, DbParameter[] Parameters) ToSqlString(string Sql, Dictionary<string, object?> Parameters)
+    public (string Sql, DbParameter[] Parameters) ToSqlString(string sql, Dictionary<string, object?> parameters)
     {
 
         if (UseParameterized)
         {
-            var dbParameters = Parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
-            return (Sql, dbParameters);
+            var dbParameters = parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
+            return (sql, dbParameters);
         }
         else
         {
 
-            var sql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, Sql, Parameters, _dbProvider.DbBind);
-            return (sql, Array.Empty<DbParameter>());
+            var formattedSql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, sql, parameters, _dbProvider.DbBind);
+            return (formattedSql, Array.Empty<DbParameter>());
         }
     }
 

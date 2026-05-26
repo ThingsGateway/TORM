@@ -113,11 +113,11 @@ public abstract class DbBindBase : IDbBind
         if (type == typeof(Guid) && value is string guidStr)
             return Guid.Parse(guidStr);
 
-        if (type == typeof(DateTimeOffset) && value is string dtoStr)
-            return DateTimeOffset.Parse(dtoStr);
+        if (type == typeof(DateTimeOffset) && value is string dateTimeOffsetString)
+            return DateTimeOffset.Parse(dateTimeOffsetString);
 
-        if (type == typeof(TimeSpan) && value is string tsStr)
-            return TimeSpan.Parse(tsStr);
+        if (type == typeof(TimeSpan) && value is string timeSpanString)
+            return TimeSpan.Parse(timeSpanString);
 
         return Convert.ChangeType(value, type);
     }
@@ -129,26 +129,26 @@ public abstract class DbBindBase : IDbBind
             return "null";
         if (value is string str)
             return $"'{str.Replace("'", "''")}'";
-        if (value is DateTime dt)
-            return $"'{dt:yyyy-MM-dd HH:mm:ss.fff}'";
-        if (value is DateTimeOffset dto)
-            return $"'{dto:yyyy-MM-dd HH:mm:ss.fff zzz}'";
+        if (value is DateTime dateTimeValue)
+            return $"'{dateTimeValue:yyyy-MM-dd HH:mm:ss.fff}'";
+        if (value is DateTimeOffset dateTimeOffsetValue)
+            return $"'{dateTimeOffsetValue:yyyy-MM-dd HH:mm:ss.fff zzz}'";
         if (value is byte[] bytes)
             return $"0x{Convert.ToHexString(bytes)}";
         if (value is Guid guid)
             return $"'{guid}'";
-        if (value is bool b)
-            return b ? "1" : "0";
-        if (value is decimal dec)
-            return dec.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (value is float f)
-            return f.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (value is double d)
-            return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        if (value is char c)
+        if (value is bool boolValue)
+            return boolValue ? "1" : "0";
+        if (value is decimal decimalValue)
+            return decimalValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (value is float floatValue)
+            return floatValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (value is double doubleValue)
+            return doubleValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (value is char charValue)
         {
-            var cStr = c.ToString();
-            return $"'{(cStr == "'" ? "''" : cStr)}'";
+            var charStr = charValue.ToString();
+            return $"'{(charStr == "'" ? "''" : charStr)}'";
         }
         return value.ToString()!;
     }

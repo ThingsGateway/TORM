@@ -117,16 +117,16 @@ public sealed class PostgreSqlDbBind : DbBindBase
         {
             using var sb = new ValueStringBuilder("E'");
 
-            foreach (var b in data)
+            foreach (var byteValue in data)
             {
-                if (b >= 32 && b < 127 && !char.IsControl((char)b)) // 可打印的ASCII字符  
+                if (byteValue >= 32 && byteValue < 127 && !char.IsControl((char)byteValue)) // 可打印的ASCII字符  
                 {
-                    sb.Append((char)b);
+                    sb.Append((char)byteValue);
                 }
                 else // 非打印字符或控制字符  
                 {
                     sb.Append("\\\\");
-                    sb.Append(Convert.ToString(b, 8).PadLeft(3, '0'));
+                    sb.Append(Convert.ToString(byteValue, 8).PadLeft(3, '0'));
                 }
             }
             return sb.ToString();
@@ -158,8 +158,8 @@ public sealed class PostgreSqlDbBind : DbBindBase
     /// <inheritdoc/>
     public override string FormatSqlValue(object? value)
     {
-        if (value is bool b)
-            return b ? "TRUE" : "FALSE";
+        if (value is bool boolValue)
+            return boolValue ? "TRUE" : "FALSE";
         return base.FormatSqlValue(value);
     }
 }

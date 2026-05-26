@@ -46,9 +46,9 @@ public sealed class PostgreSqlProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public DbParameter CreateParameter(string ParameterName, object? ParameterValue)
+    public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
-        return new NpgsqlParameter(ParameterName, ParameterValue ?? DBNull.Value);
+        return new NpgsqlParameter(parameterName, parameterValue ?? DBNull.Value);
     }
 
     /// <inheritdoc/>

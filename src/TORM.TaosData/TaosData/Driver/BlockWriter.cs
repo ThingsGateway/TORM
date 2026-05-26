@@ -102,68 +102,68 @@ namespace TDengine.Driver
                             }
                             else if (elementType == typeof(DateTime))
                             {
-                                var vv = new long[rows];
+                                var timestamps = new long[rows];
                                 var v = (DateTime[])array;
                                 for (int i = 0; i < rows; i++)
                                 {
-                                    vv[i] = TDengineConstant.ConvertDateTimeToTimestamp(v[i],
+                                    timestamps[i] = TDengineConstant.ConvertDateTimeToTimestamp(v[i],
                                         (TDenginePrecision)fields[colIndex].precision);
                                 }
 
-                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, vv,
+                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, timestamps,
                                     TDengineDataType.TSDB_DATA_TYPE_TIMESTAMP);
                             }
                             else if (elementType == typeof(DateTime?))
                             {
-                                var vv = new long?[rows];
+                                var nullableTimestamps = new long?[rows];
                                 var v = (DateTime?[])array;
                                 for (int i = 0; i < rows; i++)
                                 {
                                     if (v[i] == null)
                                     {
-                                        vv[i] = null;
+                                        nullableTimestamps[i] = null;
                                     }
                                     else
                                     {
-                                        vv[i] = TDengineConstant.ConvertDateTimeToTimestamp(v[i]!.Value,
+                                        nullableTimestamps[i] = TDengineConstant.ConvertDateTimeToTimestamp(v[i]!.Value,
                                             (TDenginePrecision)fields[colIndex].precision);
                                     }
                                 }
 
-                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, vv,
+                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, nullableTimestamps,
                                     TDengineDataType.TSDB_DATA_TYPE_TIMESTAMP);
                             }
                             else if (elementType == typeof(DateTimeOffset))
                             {
-                                var vv = new long[rows];
+                                var timestamps = new long[rows];
                                 var v = (DateTimeOffset[])array;
                                 for (int i = 0; i < rows; i++)
                                 {
-                                    vv[i] = TDengineConstant.ConvertDateTimeOffsetToTimestamp(v[i],
+                                    timestamps[i] = TDengineConstant.ConvertDateTimeOffsetToTimestamp(v[i],
                                         (TDenginePrecision)fields[colIndex].precision);
                                 }
 
-                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, vv,
+                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, timestamps,
                                     TDengineDataType.TSDB_DATA_TYPE_TIMESTAMP);
                             }
                             else if (elementType == typeof(DateTimeOffset?))
                             {
-                                var vv = new long?[rows];
+                                var nullableTimestamps = new long?[rows];
                                 var v = (DateTimeOffset?[])array;
                                 for (int i = 0; i < rows; i++)
                                 {
                                     if (v[i] == null)
                                     {
-                                        vv[i] = null;
+                                        nullableTimestamps[i] = null;
                                     }
                                     else
                                     {
-                                        vv[i] = TDengineConstant.ConvertDateTimeOffsetToTimestamp(v[i]!.Value,
+                                        nullableTimestamps[i] = TDengineConstant.ConvertDateTimeOffsetToTimestamp(v[i]!.Value,
                                             (TDenginePrecision)fields[colIndex].precision);
                                     }
                                 }
 
-                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, vv,
+                                WriteData(data, colInfoData, lengthData, rows, bitMapLen, nullableTimestamps,
                                     TDengineDataType.TSDB_DATA_TYPE_TIMESTAMP);
                             }
                             else
@@ -527,22 +527,22 @@ namespace TDengine.Driver
             var length = TDengineConstant.TypeLengthMap[type];
             AppendUint32(colInfoData, (uint)length);
             AppendUint32(lengthData, (uint)(length * rows));
-            var dataTmp = new byte[bitMapLen + rows * length];
+            var rowDataBuffer = new byte[bitMapLen + rows * length];
             for (int rowIndex = 0; rowIndex < rows; rowIndex++)
             {
                 if (value[rowIndex] == null)
                 {
                     var charOffset = TDengineConstant.CharOffset(rowIndex);
-                    dataTmp[charOffset] = BMSetNull(dataTmp[charOffset], rowIndex);
+                    rowDataBuffer[charOffset] = BMSetNull(rowDataBuffer[charOffset], rowIndex);
                 }
                 else
                 {
                     var bytesToAdd = ConvertToBytes(value[rowIndex]!.Value, length);
-                    Array.Copy(bytesToAdd, 0, dataTmp, rowIndex * length + bitMapLen, length);
+                    Array.Copy(bytesToAdd, 0, rowDataBuffer, rowIndex * length + bitMapLen, length);
                 }
             }
 
-            bytes.AddRange(dataTmp);
+            bytes.AddRange(rowDataBuffer);
         }
 
         private static void WriteData<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(List<byte> bytes, List<byte> colInfoData, List<byte> lengthData, int rows,
@@ -553,14 +553,14 @@ namespace TDengine.Driver
             var length = TDengineConstant.TypeLengthMap[type];
             AppendUint32(colInfoData, (uint)length);
             AppendUint32(lengthData, (uint)(length * rows));
-            var dataTmp = new byte[bitMapLen + rows * length];
+            var rowDataBuffer = new byte[bitMapLen + rows * length];
             for (int rowIndex = 0; rowIndex < rows; rowIndex++)
             {
                 var bytesToAdd = ConvertToBytes(value[rowIndex], length);
-                Array.Copy(bytesToAdd, 0, dataTmp, rowIndex * length + bitMapLen, length);
+                Array.Copy(bytesToAdd, 0, rowDataBuffer, rowIndex * length + bitMapLen, length);
             }
 
-            bytes.AddRange(dataTmp);
+            bytes.AddRange(rowDataBuffer);
         }
 
         private static void WriteUTF8(List<byte> bytes, List<byte> colInfoData, List<byte> lengthData, int rows,
@@ -597,8 +597,8 @@ namespace TDengine.Driver
             colInfoData.Add((byte)type);
             AppendUint32(colInfoData, 0);
             var length = 0;
-            var dataTmp = new List<byte>(TDengineConstant.Int32Size * rows);
-            dataTmp.AddRange(new byte[TDengineConstant.Int32Size * rows]);
+            var variableDataBuffer = new List<byte>(TDengineConstant.Int32Size * rows);
+            variableDataBuffer.AddRange(new byte[TDengineConstant.Int32Size * rows]);
             for (int rowIndex = 0; rowIndex < rows; rowIndex++)
             {
                 var offset = TDengineConstant.Int32Size * rowIndex;
@@ -606,25 +606,25 @@ namespace TDengine.Driver
                 {
                     for (int i = 0; i < TDengineConstant.Int32Size; i++)
                     {
-                        dataTmp[offset + i] = 255;
+                        variableDataBuffer[offset + i] = 255;
                     }
                 }
                 else
                 {
                     for (int i = 0; i < TDengineConstant.Int32Size; i++)
                     {
-                        dataTmp[offset + i] = (byte)(length >> (8 * i));
+                        variableDataBuffer[offset + i] = (byte)(length >> (8 * i));
                     }
 
-                    var v = stringToBytes(value[rowIndex]);
-                    AppendUint16(dataTmp, (ushort)v.Length);
-                    dataTmp.AddRange(v);
-                    length += v.Length + TDengineConstant.Int16Size;
+                    var encodedValue = stringToBytes(value[rowIndex]);
+                    AppendUint16(variableDataBuffer, (ushort)encodedValue.Length);
+                    variableDataBuffer.AddRange(encodedValue);
+                    length += encodedValue.Length + TDengineConstant.Int16Size;
                 }
             }
 
             AppendUint32(lengthData, (uint)(length));
-            bytes.AddRange(dataTmp);
+            bytes.AddRange(variableDataBuffer);
         }
         private static void WriteBlob<T>(List<byte> bytes, List<byte> colInfoData, List<byte> lengthData, int rows,
             T[] value, TDengineDataType type, Func<T, byte[]> stringToBytes)
@@ -632,8 +632,8 @@ namespace TDengine.Driver
             colInfoData.Add((byte)type);
             AppendUint32(colInfoData, 0);
             var length = 0;
-            var dataTmp = new List<byte>(TDengineConstant.Int32Size * rows);
-            dataTmp.AddRange(new byte[TDengineConstant.Int32Size * rows]);
+            var blobDataBuffer = new List<byte>(TDengineConstant.Int32Size * rows);
+            blobDataBuffer.AddRange(new byte[TDengineConstant.Int32Size * rows]);
             for (int rowIndex = 0; rowIndex < rows; rowIndex++)
             {
                 var offset = TDengineConstant.Int32Size * rowIndex;
@@ -641,25 +641,25 @@ namespace TDengine.Driver
                 {
                     for (int i = 0; i < TDengineConstant.Int32Size; i++)
                     {
-                        dataTmp[offset + i] = 255;
+                        blobDataBuffer[offset + i] = 255;
                     }
                 }
                 else
                 {
                     for (int i = 0; i < TDengineConstant.Int32Size; i++)
                     {
-                        dataTmp[offset + i] = (byte)(length >> (8 * i));
+                        blobDataBuffer[offset + i] = (byte)(length >> (8 * i));
                     }
 
-                    var v = stringToBytes(value[rowIndex]);
-                    AppendUint32(dataTmp, (uint)v.Length);
-                    dataTmp.AddRange(v);
-                    length += v.Length + TDengineConstant.Int32Size;
+                    var encodedValue = stringToBytes(value[rowIndex]);
+                    AppendUint32(blobDataBuffer, (uint)encodedValue.Length);
+                    blobDataBuffer.AddRange(encodedValue);
+                    length += encodedValue.Length + TDengineConstant.Int32Size;
                 }
             }
 
             AppendUint32(lengthData, (uint)length);
-            bytes.AddRange(dataTmp);
+            bytes.AddRange(blobDataBuffer);
         }
         private static byte[] ConvertToBytes<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T value, int size)
         {

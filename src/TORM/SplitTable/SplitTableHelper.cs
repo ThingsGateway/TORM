@@ -62,8 +62,8 @@ public static class SplitTableHelper
             throw new InvalidOperationException($"Entity {entityInfo.EntityType.Name} split column not found in {entityInfo.SplitColumn}");
 
         var value = col.PropertyInfo.GetValueFast(entity);
-        if (value is DateTime dt)
-            return dt;
+        if (value is DateTime dateTimeValue)
+            return dateTimeValue;
 
         throw new InvalidOperationException($"Split column {entityInfo.SplitColumn} must be DateTime type");
     }

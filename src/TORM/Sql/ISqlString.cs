@@ -26,10 +26,10 @@ namespace TORM
         /// <summary>
         /// 获取SQL字符串和参数
         /// </summary>
-        /// <param name="Sql">SQL字符串</param>
-        /// <param name="Parameters">参数字典</param>
+        /// <param name="sql">SQL字符串</param>
+        /// <param name="parameters">参数字典</param>
         /// <returns>SQL字符串和DbParameter数组</returns>
-        (string Sql, DbParameter[] Parameters) ToSqlString(string Sql, Dictionary<string, object?> Parameters);
+        (string Sql, DbParameter[] Parameters) ToSqlString(string sql, Dictionary<string, object?> parameters);
 
         /// <summary>
         /// 是否使用参数化查询
@@ -51,10 +51,10 @@ namespace TORM
         /// <summary>
         /// 获取SQL字符串和参数
         /// </summary>
-        /// <param name="Sql">SQL字符串</param>
-        /// <param name="Parameters">参数字典</param>
+        /// <param name="sql">SQL字符串</param>
+        /// <param name="parameters">参数字典</param>
         /// <returns>SQL字符串和DbParameter数组</returns>
-        (string Sql, DbParameter[] Parameters) ToSqlString(string Sql, Dictionary<string, object?> Parameters);
+        (string Sql, DbParameter[] Parameters) ToSqlString(string sql, Dictionary<string, object?> parameters);
 
         /// <summary>
         /// 获取SQL字符串和参数

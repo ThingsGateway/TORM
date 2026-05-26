@@ -35,46 +35,46 @@ public abstract class SqlBuilderBase : ISqlBuilder
     public virtual string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, bool? isInline = null)
     {
         var useInline = isInline ?? IsInsertReturnIdInline;
-        using var sb = new ValueStringBuilder();
-        sb.Append("INSERT INTO ");
-        sb.Append(DbProvider.QuoteName(entityInfo.TableName));
-        sb.Append(" (");
+        using var builder = new ValueStringBuilder();
+        builder.Append("INSERT INTO ");
+        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
+        builder.Append(" (");
         for (int i = 0; i < insertColumns.Count; i++)
         {
-            if (i > 0) sb.Append(", ");
-            sb.Append(DbProvider.QuoteName(insertColumns[i].ColumnName));
+            if (i > 0) builder.Append(", ");
+            builder.Append(DbProvider.QuoteName(insertColumns[i].ColumnName));
         }
-        sb.Append(") VALUES (");
+        builder.Append(") VALUES (");
         for (int i = 0; i < insertColumns.Count; i++)
         {
-            if (i > 0) sb.Append(", ");
-            sb.Append(DbProvider.ParameterPrefix);
-            sb.Append(insertColumns[i].ColumnName);
+            if (i > 0) builder.Append(", ");
+            builder.Append(DbProvider.ParameterPrefix);
+            builder.Append(insertColumns[i].ColumnName);
         }
-        sb.Append(") ");
+        builder.Append(") ");
         if (useInline)
         {
             var identityColumn = entityInfo.Columns.FirstOrDefault(c => c.IsIdentity);
             if (identityColumn != null)
             {
-                sb.Append(GetInsertReturnIdSql(entityInfo.TableName, identityColumn.ColumnName));
+                builder.Append(GetInsertReturnIdSql(entityInfo.TableName, identityColumn.ColumnName));
             }
         }
-        return sb.ToString();
+        return builder.ToString();
     }
 
     /// <inheritdoc/>
     public virtual string BuildDelete(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
-        var sb = new StringBuilder(1024);
-        sb.Append("DELETE FROM ");
-        sb.Append(DbProvider.QuoteName(entityInfo.TableName));
+        var builder = new StringBuilder(1024);
+        builder.Append("DELETE FROM ");
+        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
         if (whereColumns.Count > 0)
         {
-            sb.Append(" WHERE ");
-            AppendWhereClause(sb, whereColumns, paramPrefix);
+            builder.Append(" WHERE ");
+            AppendWhereClause(builder, whereColumns, paramPrefix);
         }
-        return sb.ToString();
+        return builder.ToString();
     }
     /// <summary>
     /// 构建批量删除 SQL(IN/AND)
@@ -85,122 +85,120 @@ public abstract class SqlBuilderBase : ISqlBuilder
         if (primaryKeys.Count == 0)
             throw new InvalidOperationException($"Entity {entityInfo.EntityType.Name} has no primary key defined");
 
-        var sb = new StringBuilder(64 * entityCount);
-        sb.Append("DELETE FROM ");
-        sb.Append(DbProvider.QuoteName(entityInfo.TableName));
-        sb.Append(" WHERE ");
+        var builder = new StringBuilder(64 * entityCount);
+        builder.Append("DELETE FROM ");
+        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
+        builder.Append(" WHERE ");
 
         if (primaryKeys.Count == 1)
         {
-            // 单主键，使用 IN
             var pk = primaryKeys[0];
-            sb.Append(DbProvider.QuoteName(pk.ColumnName));
-            sb.Append(" IN (");
+            builder.Append(DbProvider.QuoteName(pk.ColumnName));
+            builder.Append(" IN (");
             for (int i = 0; i < entityCount; i++)
             {
-                if (i > 0) sb.Append(", ");
-                sb.Append(DbProvider.ParameterPrefix);
-                sb.Append(pk.ColumnName);
-                sb.Append('_');
-                sb.Append(i);
+                if (i > 0) builder.Append(", ");
+                builder.Append(DbProvider.ParameterPrefix);
+                builder.Append(pk.ColumnName);
+                builder.Append('_');
+                builder.Append(i);
             }
-            sb.Append(')');
+            builder.Append(')');
         }
         else
         {
-            // 复合主键，使用 AND + OR
             for (int i = 0; i < entityCount; i++)
             {
-                if (i > 0) sb.Append(" OR ");
-                sb.Append('(');
+                if (i > 0) builder.Append(" OR ");
+                builder.Append('(');
                 for (int j = 0; j < primaryKeys.Count; j++)
                 {
-                    if (j > 0) sb.Append(" AND ");
+                    if (j > 0) builder.Append(" AND ");
                     var pk = primaryKeys[j];
-                    sb.Append(DbProvider.QuoteName(pk.ColumnName));
-                    sb.Append('=');
-                    sb.Append(DbProvider.ParameterPrefix);
-                    sb.Append(pk.ColumnName);
-                    sb.Append('_');
-                    sb.Append(i);
+                    builder.Append(DbProvider.QuoteName(pk.ColumnName));
+                    builder.Append('=');
+                    builder.Append(DbProvider.ParameterPrefix);
+                    builder.Append(pk.ColumnName);
+                    builder.Append('_');
+                    builder.Append(i);
                 }
-                sb.Append(')');
+                builder.Append(')');
             }
         }
 
-        return sb.ToString();
+        return builder.ToString();
     }
 
 
     /// <inheritdoc/>
     public virtual string BuildUpdate(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
-        var sb = new StringBuilder(updateColumns.Count * Math.Max(whereColumns.Count, 1) * 64);
-        sb.Append(BuildUpdateSet(entityInfo, updateColumns, paramPrefix));
+        var builder = new StringBuilder(updateColumns.Count * Math.Max(whereColumns.Count, 1) * 64);
+        builder.Append(BuildUpdateSet(entityInfo, updateColumns, paramPrefix));
         if (whereColumns.Count > 0)
         {
-            sb.Append(" WHERE ");
-            AppendWhereClause(sb, whereColumns, paramPrefix);
+            builder.Append(" WHERE ");
+            AppendWhereClause(builder, whereColumns, paramPrefix);
         }
-        return sb.ToString();
+        return builder.ToString();
     }
 
 
     /// <inheritdoc/>
     public virtual string BuildUpdateSet(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, string? paramPrefix)
     {
-        using var sb = new ValueStringBuilder();
-        sb.Append("UPDATE ");
-        sb.Append(DbProvider.QuoteName(entityInfo.TableName));
-        sb.Append(" SET ");
+        using var builder = new ValueStringBuilder();
+        builder.Append("UPDATE ");
+        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
+        builder.Append(" SET ");
         for (int i = 0; i < updateColumns.Count; i++)
         {
-            if (i > 0) sb.Append(", ");
-            sb.Append(DbProvider.QuoteName(updateColumns[i].ColumnName));
-            sb.Append(" = ");
-            sb.Append(DbProvider.ParameterPrefix);
+            if (i > 0) builder.Append(", ");
+            builder.Append(DbProvider.QuoteName(updateColumns[i].ColumnName));
+            builder.Append(" = ");
+            builder.Append(DbProvider.ParameterPrefix);
             if (paramPrefix != null)
-                sb.Append(paramPrefix);
-            sb.Append(updateColumns[i].ColumnName);
+                builder.Append(paramPrefix);
+            builder.Append(updateColumns[i].ColumnName);
         }
-        return sb.ToString();
+        return builder.ToString();
     }
 
     /// <inheritdoc/>
     public virtual string BuildSelect(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo>? selectColumns = null)
     {
         var columns = selectColumns ?? entityInfo.Columns;
-        using var sb = new ValueStringBuilder();
-        sb.Append("SELECT ");
+        using var builder = new ValueStringBuilder();
+        builder.Append("SELECT ");
         for (int i = 0; i < columns.Count; i++)
         {
-            if (i > 0) sb.Append(", ");
-            sb.Append(DbProvider.QuoteName(columns[i].ColumnName));
+            if (i > 0) builder.Append(", ");
+            builder.Append(DbProvider.QuoteName(columns[i].ColumnName));
         }
-        sb.Append(" FROM ");
-        sb.Append(DbProvider.QuoteName(entityInfo.TableName));
-        return sb.ToString();
+        builder.Append(" FROM ");
+        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
+        return builder.ToString();
     }
 
     /// <inheritdoc/>
-    public virtual void AppendPageSql(StringBuilder sb, int? take, int? skip, string? orderByClause)
+    public virtual void AppendPageSql(StringBuilder builder, int? take, int? skip, string? orderByClause)
     {
         if (!string.IsNullOrEmpty(orderByClause))
         {
-            sb.Append(" ORDER BY ");
-            sb.Append(orderByClause);
+            builder.Append(" ORDER BY ");
+            builder.Append(orderByClause);
         }
         if (take.HasValue)
         {
-            sb.Append($" LIMIT {take.Value}");
+            builder.Append($" LIMIT {take.Value}");
         }
         else if (skip.HasValue)
         {
-            sb.Append($" LIMIT {int.MaxValue}");
+            builder.Append($" LIMIT {int.MaxValue}");
         }
         if (skip.HasValue)
         {
-            sb.Append($" OFFSET {skip.Value}");
+            builder.Append($" OFFSET {skip.Value}");
         }
     }
 
@@ -214,29 +212,29 @@ public abstract class SqlBuilderBase : ISqlBuilder
     public virtual string BuildBulkInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, int batchCount, bool? isInline = null)
     {
         var useInline = isInline ?? IsInsertReturnIdInline;
-        var sb = new StringBuilder(batchCount * insertColumns.Count * 64);
-        sb.Append("INSERT INTO ");
-        sb.Append(DbProvider.QuoteName(entityInfo.TableName));
-        sb.Append(" (");
+        var builder = new StringBuilder(batchCount * insertColumns.Count * 64);
+        builder.Append("INSERT INTO ");
+        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
+        builder.Append(" (");
         for (int i = 0; i < insertColumns.Count; i++)
         {
-            if (i > 0) sb.Append(", ");
-            sb.Append(DbProvider.QuoteName(insertColumns[i].ColumnName));
+            if (i > 0) builder.Append(", ");
+            builder.Append(DbProvider.QuoteName(insertColumns[i].ColumnName));
         }
-        sb.Append(") VALUES ");
+        builder.Append(") VALUES ");
         for (int row = 0; row < batchCount; row++)
         {
-            if (row > 0) sb.Append(", ");
-            sb.Append('(');
+            if (row > 0) builder.Append(", ");
+            builder.Append('(');
             for (int i = 0; i < insertColumns.Count; i++)
             {
-                if (i > 0) sb.Append(", ");
-                sb.Append(DbProvider.ParameterPrefix);
-                sb.Append(insertColumns[i].ColumnName);
-                sb.Append('_');
-                sb.Append(row);
+                if (i > 0) builder.Append(", ");
+                builder.Append(DbProvider.ParameterPrefix);
+                builder.Append(insertColumns[i].ColumnName);
+                builder.Append('_');
+                builder.Append(row);
             }
-            sb.Append(") ");
+            builder.Append(") ");
         }
 
         if (useInline)
@@ -244,26 +242,26 @@ public abstract class SqlBuilderBase : ISqlBuilder
             var identityColumn = entityInfo.Columns.FirstOrDefault(c => c.IsIdentity);
             if (identityColumn != null)
             {
-                sb.Append(GetInsertReturnIdSql(entityInfo.TableName, identityColumn.ColumnName));
+                builder.Append(GetInsertReturnIdSql(entityInfo.TableName, identityColumn.ColumnName));
             }
         }
-        return sb.ToString();
+        return builder.ToString();
     }
 
 
     /// <inheritdoc/>
-    protected void AppendWhereClause(StringBuilder sb, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
+    protected void AppendWhereClause(StringBuilder builder, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
         for (int i = 0; i < whereColumns.Count; i++)
         {
-            if (i > 0) sb.Append(" AND ");
-            sb.Append(DbProvider.QuoteName(whereColumns[i].ColumnName));
-            sb.Append(" = ");
-            sb.Append(DbProvider.ParameterPrefix);
-            sb.Append("w_");
+            if (i > 0) builder.Append(" AND ");
+            builder.Append(DbProvider.QuoteName(whereColumns[i].ColumnName));
+            builder.Append(" = ");
+            builder.Append(DbProvider.ParameterPrefix);
+            builder.Append("w_");
             if (paramPrefix != null)
-                sb.Append(paramPrefix);
-            sb.Append(whereColumns[i].ColumnName);
+                builder.Append(paramPrefix);
+            builder.Append(whereColumns[i].ColumnName);
         }
     }
 

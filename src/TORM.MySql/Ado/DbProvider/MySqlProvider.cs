@@ -46,9 +46,9 @@ public sealed class MySqlProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public DbParameter CreateParameter(string ParameterName, object? ParameterValue)
+    public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
-        return new MySqlParameter(ParameterName, ParameterValue);
+        return new MySqlParameter(parameterName, parameterValue);
     }
 
     /// <inheritdoc/>
