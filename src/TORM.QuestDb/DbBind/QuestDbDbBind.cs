@@ -45,6 +45,7 @@ public sealed class QuestDbDbBind : DbBindBase
         if (type == typeof(DateTime) || type == typeof(DateTimeOffset)) return "TIMESTAMP";
         if (type == typeof(Guid)) return "UUID";
         if (type == typeof(byte[])) return "BINARY";
+        if (type.IsEnum) return EnumAsString ? "STRING" : "INT";
 
         return "STRING";
     }

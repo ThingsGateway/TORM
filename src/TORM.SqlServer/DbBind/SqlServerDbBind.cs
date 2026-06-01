@@ -108,7 +108,7 @@ public sealed class SqlServerDbBind : DbBindBase
         var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
 
         if (type.IsEnum)
-            return EnumAsString ? value.ToString()! : Convert.ChangeType(value, Enum.GetUnderlyingType(type));
+            return EnumAsString ? value.ToString()! : Convert.ToInt32(value);
 
         if (type == typeof(TimeSpan))
             return (TimeSpan)value;

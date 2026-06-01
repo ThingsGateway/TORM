@@ -72,7 +72,7 @@ public sealed class SqliteDbBind : DbBindBase
 
 
         if (type.IsEnum)
-            return EnumAsString ? value.ToString()! : Convert.ChangeType(value, Enum.GetUnderlyingType(type));
+            return EnumAsString ? value.ToString()! : Convert.ToInt32(value);
 
         if (type.IsNullNumber())
             return value;
