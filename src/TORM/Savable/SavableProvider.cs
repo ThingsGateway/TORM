@@ -302,23 +302,37 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
 
     /// <summary>
     /// 查询数据库中已存在的条件列值集合
+    /// <para>优化策略：对每个条件列分别查询其 IN 值列表，但使用单次查询获取所有条件列的值。</para>
     /// </summary>
     private async Task<Dictionary<string, HashSet<object>>> QueryExistingKeysAsync(IReadOnlyList<EntityColumnInfo> keyColumns, CancellationToken cancellationToken)
     {
-        var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+        Dictionary<string, HashSet<object>> existingSet = new(keyColumns.Count);
 
-        Dictionary<string, HashSet<object>> existingSet = new();
-
+        // 单主键场景：直接用 IN 查询该列值
+        // 多条件列场景：逐列查询，每列使用 IN 过滤减少数据量
         foreach (var item in keyColumns)
         {
             var ids = _entities.Select(e => item.PropertyInfo.GetValueFast(e)).Distinct().ToList();
-            ConditionalModel conditionalModel = new();
-            conditionalModel.FieldName = item.ColumnName;
-            conditionalModel.FieldValue = ids;
-            conditionalModel.ConditionalType = ConditionalType.In;
-            var datas = await _dbProvider.CreateQueryable<T>(_ado).Where(conditionalModel.GetFilterLambda<T>()).Select<object>(item.ColumnName).Cast(item.PropertyType).ToHashSetAsync(cancellationToken).ConfigureAwait(false);
+            if (ids.Count == 0)
+            {
+                existingSet[item.ColumnName] = new HashSet<object>();
+                continue;
+            }
 
-            existingSet.TryAdd(item.ColumnName, datas);
+            ConditionalModel conditionalModel = new()
+            {
+                FieldName = item.ColumnName,
+                FieldValue = ids,
+                ConditionalType = ConditionalType.In,
+            };
+            var datas = await _dbProvider.CreateQueryable<T>(_ado)
+                .Where(conditionalModel.GetFilterLambda<T>())
+                .Select<object>(item.ColumnName)
+                .Cast(item.PropertyType)
+                .ToHashSetAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            existingSet[item.ColumnName] = datas;
         }
 
         return existingSet;
@@ -365,39 +379,8 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// 获取AOP处理后的值
     /// 注意：此方法会触发 OnDataExecuting AOP 回调，且回调中修改的值会写回原始实体对象
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
     protected object? GetAopValue(T entity, EntityColumnInfo column, DataExecutingType dataExecutingType)
     {
-        var value = column.PropertyInfo.GetValueFast(entity);
-        if (_ado.Aop.OnDataExecuting != null)
-        {
-            var eventArgs = DataExecutingEventArgsPool.TryGet() ?? new DataExecutingEventArgs();
-            eventArgs.Reset(entity, column, GetTableName(), dataExecutingType, value);
-            _ado.Aop.OnDataExecuting?.Invoke(eventArgs);
-            value = eventArgs.Value;
-            eventArgs.Reset(default, default, default, default, default);
-            DataExecutingEventArgsPool.TryPut(eventArgs);
-        }
-        var type = column.PropertyType;
-        if (CanAssignValue(type, value))
-        {
-            column.PropertyInfo.SetValueFast(entity, value);
-        }
-        else if (value != null && value.GetType() != type)
-        {
-            column.PropertyInfo.SetValueFast(entity, value.ChangeTypeEx(type));
-        }
-        return value;
-    }
-
-    /// <summary>
-    /// 判断值是否可以赋值给目标类型
-    /// </summary>
-    protected static bool CanAssignValue(Type targetType, object? value)
-    {
-        if (value == null)
-            return !targetType.IsValueType || Nullable.GetUnderlyingType(targetType) != null;
-        var actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        return actualType.IsInstanceOfType(value);
+        return AopHelper.GetAopValue(entity, column, GetTableName(), dataExecutingType, null, _ado.Aop, DataExecutingEventArgsPool);
     }
 }

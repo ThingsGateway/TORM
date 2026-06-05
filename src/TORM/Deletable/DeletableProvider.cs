@@ -489,21 +489,9 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <param name="column">列信息</param>
     /// <param name="dataExecutingType">数据执行类型</param>
     /// <returns>AOP处理后的值</returns>
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
     protected virtual object? GetAopValue(T entity, EntityColumnInfo column, DataExecutingType dataExecutingType)
     {
-        var value = column.PropertyInfo.GetValueFast(entity);
-        if (_ado.Aop.OnDataExecuting != null)
-        {
-            var eventArgs = DataExecutingEventArgsPool.TryGet() ?? new DataExecutingEventArgs();
-            eventArgs.Reset(entity, column, GetTableName(), dataExecutingType, value);
-            _ado.Aop.OnDataExecuting?.Invoke(eventArgs);
-            value = eventArgs.Value;
-
-            eventArgs.Reset(default, default, default, default, default);
-            DataExecutingEventArgsPool.TryPut(eventArgs);
-        }
-        return value;
+        return AopHelper.GetAopValue(entity, column, GetTableName(), dataExecutingType, null, _ado.Aop, DataExecutingEventArgsPool, writeBackToEntity: false);
     }
 
 

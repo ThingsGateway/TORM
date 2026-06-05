@@ -16,6 +16,8 @@ namespace TORM;
 
 /// <summary>
 /// ADO.NET 基础操作实现
+/// <para>线程安全说明：此类持有单一 DbConnection，非线程安全。同一 OrmClient 实例不应在多线程中并发使用。</para>
+/// <para>多线程场景请使用 OrmClient.CopyNew() 为每个线程创建独立实例。</para>
 /// </summary>
 public class AdoProvider : IAdo
 {
@@ -268,7 +270,10 @@ public class AdoProvider : IAdo
     private static void SafeInvokeAop(Action action)
     {
         try { action(); }
-        catch { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[TORM] AOP callback exception: {ex}");
+        }
     }
 
     /// <inheritdoc/>

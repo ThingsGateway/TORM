@@ -115,6 +115,7 @@ public sealed class EntityInfo
 
     /// <summary>
     /// 创建一个使用指定表名的EntityInfo副本（用于分表场景）
+    /// <para>优化：ColumnNameKeys 与原实例共享引用，避免重建字典。</para>
     /// </summary>
     public EntityInfo WithTableName(string? tableName)
     {
@@ -127,7 +128,7 @@ public sealed class EntityInfo
             EntityType = EntityType,
             TableName = tableName,
             Columns = Columns,
-            ColumnNameKeys = BuildColumnMap(Columns),
+            ColumnNameKeys = ColumnNameKeys, // 复用原实例的列映射字典，避免重建
             PrimaryKeys = PrimaryKeys,
             NonPrimaryKeys = NonPrimaryKeys,
             SplitType = SplitType,

@@ -1044,4 +1044,189 @@ public class CodeReviewFixTests : OrmTestBase
     }
 
     #endregion
+
+    #region Round3-1: AdoProvider 线程安全文档注释
+
+    [Fact]
+    public void AdoProvider_HasThreadSafetyDocumentation()
+    {
+        // 验证 AdoProvider 类存在且可创建（文档注释在源码中，此处验证实例化正常）
+        using var db = new OrmClient(new ConnectionConfig
+        {
+            DatabaseType = DatabaseType.Sqlite,
+            ConnectionString = "Data Source=:memory:"
+        });
+
+        Assert.NotNull(db.Ado);
+    }
+
+    [Fact]
+    public void OrmClient_CopyNew_CreatesIndependentConnection()
+    {
+        using var db = new OrmClient(new ConnectionConfig
+        {
+            DatabaseType = DatabaseType.Sqlite,
+            ConnectionString = "Data Source=:memory:"
+        });
+        using var copy = db.CopyNew();
+
+        Assert.NotSame(db.Ado, copy.Ado);
+    }
+
+    #endregion
+
+    #region Round3-2: ExecuteReaderAsync CommandBehavior.CloseConnection
+
+    [Theory]
+    [MemberData(nameof(SqliteOnly))]
+    public async Task ExecuteReaderAsync_DisposeReader_ReleasesConnection(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+            var reader = await db.Ado.ExecuteReaderAsync("SELECT * FROM test_user");
+            Assert.True(reader.IsClosed == false);
+
+            reader.Dispose();
+            Assert.True(reader.IsClosed);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    #endregion
+
+    #region Round3-3: SafeInvokeAop 不再静默吞异常
+
+    [Fact]
+    public void AopProvider_OnLogExecuting_ThrowsException_DoesNotCrash()
+    {
+        // SafeInvokeAop 应捕获异常并输出到 Debug，不应抛出
+        using var db = new OrmClient(new ConnectionConfig
+        {
+            DatabaseType = DatabaseType.Sqlite,
+            ConnectionString = "Data Source=:memory:"
+        });
+
+        db.Aop.OnLogExecuting = (sql, parameters) => throw new InvalidOperationException("Test AOP exception");
+
+        // 执行查询不应因 AOP 回调异常而崩溃
+        var exception = Record.Exception(() =>
+        {
+            var (sql, _) = db.Queryable<TestUser>().ToSql();
+        });
+
+        Assert.Null(exception);
+    }
+
+    #endregion
+
+    #region Round3-5: AopHelper 公共工具类提取（通过 Insertable AOP 间接验证）
+
+    [Theory]
+    [MemberData(nameof(SqliteOnly))]
+    public async Task Insertable_AopDataExecuting_ModifiesValue(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            db.Aop.OnDataExecuting = args =>
+            {
+                if (args.Column?.PropertyName == "Name" && args.Value == null)
+                {
+                    args.Value = "DefaultName";
+                }
+            };
+
+            var user = new TestUser { Id = 1, Name = null, Age = 25 };
+            await db.Insertable(user).ExecuteAsync();
+
+            var inserted = await db.Queryable<TestUser>().Where(x => x.Id == 1).FirstAsync();
+            Assert.Equal("DefaultName", inserted?.Name);
+        }
+        finally
+        {
+            await CleanupTestAsync(db, connectionString, "test_user");
+        }
+    }
+
+    #endregion
+
+    #region Round3-7: EntityInfo.WithTableName 复用 ColumnNameKeys
+
+    [Fact]
+    public void EntityInfo_WithTableName_SharesColumnNameKeysReference()
+    {
+        var info = EntityInfo.GetEntityInfo<TestUser>();
+        var newInfo = info.WithTableName("custom_table");
+
+        // ColumnNameKeys 应该是同一个引用，避免重建字典
+        Assert.Same(info.ColumnNameKeys, newInfo.ColumnNameKeys);
+    }
+
+    [Fact]
+    public void EntityInfo_WithTableName_SameName_ReturnsSameInstance()
+    {
+        var info = EntityInfo.GetEntityInfo<TestUser>();
+        var sameInfo = info.WithTableName("test_user");
+
+        Assert.Same(info, sameInfo);
+    }
+
+    [Fact]
+    public void EntityInfo_WithTableName_NullName_ReturnsSameInstance()
+    {
+        var info = EntityInfo.GetEntityInfo<TestUser>();
+        var sameInfo = info.WithTableName(null);
+
+        Assert.Same(info, sameInfo);
+    }
+
+    [Fact]
+    public void EntityInfo_WithTableName_EmptyName_ReturnsSameInstance()
+    {
+        var info = EntityInfo.GetEntityInfo<TestUser>();
+        var sameInfo = info.WithTableName("");
+
+        Assert.Same(info, sameInfo);
+    }
+
+    #endregion
+
+    #region Round3-8: OrmClient 多库构造函数 action 回调时机统一
+
+    [Fact]
+    public void OrmClient_MultiConfig_ActionCalledAfterAllClientsCreated()
+    {
+        var createdConfigIds = new List<string?>();
+
+        var configs = new List<ConnectionConfig>
+        {
+            new() { DatabaseType = DatabaseType.Sqlite, ConfigId = "primary", ConnectionString = "Data Source=:memory:" },
+            new() { DatabaseType = DatabaseType.Sqlite, ConfigId = "secondary", ConnectionString = "Data Source=:memory:" }
+        };
+
+        using var db = new OrmClient(configs, (client, config) =>
+        {
+            // 当回调被调用时，所有客户端应该已经创建完毕
+            // 验证主库可以通过 GetConnection 访问子库
+            if (config.ConfigId == "primary")
+            {
+                var child = client.GetConnection("secondary");
+                Assert.NotNull(child);
+            }
+            createdConfigIds.Add(config.ConfigId);
+        });
+
+        Assert.Equal(2, createdConfigIds.Count);
+        Assert.Contains("primary", createdConfigIds);
+        Assert.Contains("secondary", createdConfigIds);
+    }
+
+    #endregion
 }

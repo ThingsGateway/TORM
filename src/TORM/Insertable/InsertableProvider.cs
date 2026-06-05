@@ -428,50 +428,9 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <param name="column">列信息</param>
     /// <param name="dataExecutingType">数据执行类型</param>
     /// <returns>AOP处理后的值</returns>
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
     protected virtual object? GetAopValue(T entity, EntityColumnInfo column, DataExecutingType dataExecutingType)
     {
-        var value = column.PropertyInfo.GetValueFast(entity);
-        if (_ado.Aop.OnDataExecuting != null)
-        {
-            var eventArgs = DataExecutingEventArgsPool.TryGet() ?? new DataExecutingEventArgs();
-            eventArgs.Reset(entity, column, GetTableName(), dataExecutingType, value);
-            _ado.Aop.OnDataExecuting?.Invoke(eventArgs);
-            value = eventArgs.Value;
-
-            eventArgs.Reset(default, default, default, default, default);
-            DataExecutingEventArgsPool.TryPut(eventArgs);
-        }
-
-        var type = column.PropertyType;
-        if (CanAssignValue(type, value))
-        {
-            column.PropertyInfo.SetValueFast(entity, value);
-        }
-        else
-        {
-            if (value != null && value.GetType() != type)
-            {
-                column.PropertyInfo.SetValueFast(entity, value.ChangeTypeEx(type));
-            }
-        }
-
-        return value;
-    }
-
-    /// <summary>
-    /// 判断值是否可以赋值给目标类型
-    /// </summary>
-    /// <param name="targetType">目标类型</param>
-    /// <param name="value">值</param>
-    /// <returns>是否可以赋值</returns>
-    protected static bool CanAssignValue(Type targetType, object? value)
-    {
-        if (value == null)
-            return !targetType.IsValueType || Nullable.GetUnderlyingType(targetType) != null;
-
-        var actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        return actualType.IsInstanceOfType(value);
+        return AopHelper.GetAopValue(entity, column, GetTableName(), dataExecutingType, null, _ado.Aop, DataExecutingEventArgsPool);
     }
 
     /// <summary>

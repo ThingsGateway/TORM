@@ -530,8 +530,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 queryable._tableNameOverride = tableNames[0];
                 return await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableNames[0]}': {ex.Message}");
                 return [];
             }
         }
@@ -556,8 +557,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
                 result.AddRange(items);
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableName}': {ex.Message}");
             }
         }
 
@@ -590,8 +592,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         {
             using var reader = await ToDatasWithSql(unionSql, parameters, result, cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[TORM] Split table UNION ALL query failed: {ex.Message}");
         }
         return result;
     }
@@ -843,8 +846,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                     result.Add(item);
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableName}': {ex.Message}");
             }
         }
 
@@ -1020,8 +1024,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 if (hasAny)
                     return true;
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"[TORM] Split table AnyAsync failed for table '{tableName}': {ex.Message}");
             }
         }
 
