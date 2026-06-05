@@ -22,7 +22,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
 {
     private readonly int _maxRowCount;
     private readonly ConcurrentDictionary<string, TableCacheInfo> _tableCache = new();
-    private readonly Lock _lock = new();
+    private readonly object _lock = new();
 
     /// <summary>
     /// 构造函数
