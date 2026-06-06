@@ -66,7 +66,7 @@ public interface IDbBind
     /// <summary>
     /// 将数据库读取的值转换为CLR类型的值
     /// </summary>
-    object? ConvertToClrValue(object? value, Type targetType);
+    object? ConvertToClrValue(object? value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type targetType);
 
     /// <summary>
     /// 将JSON列的CLR值序列化为数据库可接受的值

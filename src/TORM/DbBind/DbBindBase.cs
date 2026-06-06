@@ -93,7 +93,7 @@ public abstract class DbBindBase : IDbBind
     }
 
     /// <inheritdoc/>
-    public virtual object? ConvertToClrValue(object? value, Type targetType)
+    public virtual object? ConvertToClrValue(object? value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type targetType)
     {
         if (value == null || value == DBNull.Value)
             return null;
@@ -103,12 +103,12 @@ public abstract class DbBindBase : IDbBind
         if (type.IsEnum)
         {
             if (value is string enumStr)
-                return Enum.Parse(type, enumStr);
+                return Enum.TryParse(type, enumStr,true,out var result)?result: Activator.CreateInstance(type);
             return Enum.ToObject(type, Convert.ToInt64(value));
         }
-
+            
         if (type == typeof(bool) && value is not bool)
-            return Convert.ToInt64(value) != 0;
+            return value.ToLong() != 0;
 
         if (type == typeof(Guid) && value is string guidStr)
             return Guid.Parse(guidStr);

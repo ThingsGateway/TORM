@@ -585,6 +585,15 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
     private async Task<List<T>> ToListWithUnionAllAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken)
     {
+        var needPaging = _take.HasValue || _skip.HasValue;
+
+        // 优化：分页查询且表数量较多时，逐个表查询（最新表优先），
+        // 避免 UNION ALL 所有历史分表导致的全表扫描
+        if (needPaging && tableNames.Count > 1)
+        {
+            return await ToListWithPaginatedTablesAsync(tableNames, cancellationToken).ConfigureAwait(false);
+        }
+
         var unionSql = BuildUnionAllSql(tableNames, out var parameters);
 
         var result = new List<T>();
@@ -596,6 +605,59 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         {
             System.Diagnostics.Debug.WriteLine($"[TORM] Split table UNION ALL query failed: {ex.Message}");
         }
+        return result;
+    }
+
+    /// <summary>
+    /// 分页查询优化：逐个分表查询（最新表优先），收集到足够记录即停止，
+    /// 避免 UNION ALL 所有历史分表
+    /// </summary>
+    private async Task<List<T>> ToListWithPaginatedTablesAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken)
+    {
+        var skip = _skip ?? 0;
+        var take = _take ?? int.MaxValue;
+
+        var result = new List<T>();
+        var remainingSkip = skip;
+
+        foreach (var tableName in tableNames)
+        {
+            if (result.Count >= take) break;
+
+            try
+            {
+                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                CopyQueryState(queryable);
+                queryable._tableNameOverride = tableName;
+                queryable._skip = remainingSkip;
+                queryable._take = take - result.Count;
+
+                var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
+
+                if (items.Count > 0)
+                {
+                    result.AddRange(items);
+                    remainingSkip = 0; // 已拿到数据，后续表无需 skip
+                }
+                else if (remainingSkip > 0)
+                {
+                    // 该表可能因所有匹配记录被 skip 而返回空，需用 COUNT 确认
+                    var countQuery = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                    CopyQueryState(countQuery);
+                    countQuery._tableNameOverride = tableName;
+                    var tableCount = await countQuery.CountAsync(cancellationToken).ConfigureAwait(false);
+                    if (tableCount > 0)
+                    {
+                        remainingSkip = Math.Max(0, remainingSkip - tableCount);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableName}': {ex.Message}");
+            }
+        }
+
         return result;
     }
 

@@ -34,10 +34,22 @@ internal static class SplitTableResolver
             var tables = await rowCountSplitTableService.GetTableNamesAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
             result.AddRange(tables);
         }
-        else if (splitTableService != null && splitTableContext.StartTime.HasValue && splitTableContext.EndTime.HasValue)
+        else if (splitTableService != null)
         {
-            var tables = await GetTimeTablesAsync(baseTableName, splitTableContext, splitTableService, ado, cancellationToken).ConfigureAwait(false);
-            result.AddRange(tables);
+            // 当 StartTime 未指定时，默认查询数据库中所有已存在的分表
+            var startTime = splitTableContext.StartTime ?? DateTime.MinValue;
+            var endTime = splitTableContext.EndTime ?? DateTime.MaxValue;
+
+            if (startTime == DateTime.MinValue)
+            {
+                var tables = await GetExistingTablesByEndTimeAsync(baseTableName, splitTableService, endTime, ado, cancellationToken).ConfigureAwait(false);
+                result.AddRange(tables);
+            }
+            else
+            {
+                var tables = splitTableService.GetTableNames(baseTableName, startTime, endTime);
+                result.AddRange(tables);
+            }
         }
         else
         {
@@ -112,6 +124,10 @@ internal static class SplitTableResolver
                 result.Add(tableName);
             }
         }
+
+        // 按表名倒序排列（表名包含时间后缀，倒序即最新在前），
+        // 使分页查询优先从最新的分表取数据，避免 UNION ALL 所有历史分表
+        result.Sort((a, b) => string.CompareOrdinal(b, a));
 
         return result;
     }
