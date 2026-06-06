@@ -103,10 +103,10 @@ public abstract class DbBindBase : IDbBind
         if (type.IsEnum)
         {
             if (value is string enumStr)
-                return Enum.TryParse(type, enumStr,true,out var result)?result: Activator.CreateInstance(type);
+                return Enum.TryParse(type, enumStr, true, out var result) ? result : Activator.CreateInstance(type);
             return Enum.ToObject(type, Convert.ToInt64(value));
         }
-            
+
         if (type == typeof(bool) && value is not bool)
             return value.ToLong() != 0;
 
@@ -119,7 +119,9 @@ public abstract class DbBindBase : IDbBind
         if (type == typeof(TimeSpan) && value is string timeSpanString)
             return TimeSpan.Parse(timeSpanString);
 
-        return Convert.ChangeType(value, type);
+
+        return value.ChangeTypeEx(type);
+
     }
 
     /// <inheritdoc/>
