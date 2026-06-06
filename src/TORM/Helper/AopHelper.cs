@@ -37,7 +37,7 @@ internal static class AopHelper
         {
             var eventArgs = pool.TryGet() ?? new DataExecutingEventArgs();
             eventArgs.Reset(entity, column, tableName, dataExecutingType, value);
-            aop.OnDataExecuting?.Invoke(eventArgs);
+            aop.OnDataExecuting.Invoke(eventArgs);
             value = eventArgs.Value;
 
             eventArgs.Reset(default, default, default, default, default);
