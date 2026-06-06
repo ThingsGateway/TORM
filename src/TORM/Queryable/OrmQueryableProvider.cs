@@ -1014,6 +1014,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     {
         var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
 
+        if (tableNames.Count == 0)
+            return 0;
+
         if (tableNames.Count == 1)
         {
             var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
