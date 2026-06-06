@@ -135,7 +135,7 @@ public sealed class PostgreSqlDbBind : DbBindBase
     }
 
     /// <inheritdoc/>
-    public override object? ConvertToClrValue(object? value, Type targetType)
+    public override object? ConvertToClrValue(object? value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type targetType)
     {
         if (value == null || value == DBNull.Value)
             return null;
