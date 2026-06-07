@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using Npgsql;
+using NpgsqlTypes;
 using System.Data.Common;
 
 namespace TORM;
@@ -48,7 +49,14 @@ public sealed class PostgreSqlProvider : IDbProvider
     /// <inheritdoc/>
     public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
-        return new NpgsqlParameter(parameterName, parameterValue ?? DBNull.Value);
+        var param = new NpgsqlParameter(parameterName, parameterValue ?? DBNull.Value);
+        // 当值为 UTC 时间时，设置参数类型为 timestamptz，避免 Npgsql 默认推断为 timestamp
+        // 导致 PostgreSQL 在隐式转换时按服务器时区再次偏移
+        if (parameterValue is DateTime { Kind: DateTimeKind.Utc })
+        {
+            param.NpgsqlDbType = NpgsqlDbType.TimestampTz;
+        }
+        return param;
     }
 
     /// <inheritdoc/>
