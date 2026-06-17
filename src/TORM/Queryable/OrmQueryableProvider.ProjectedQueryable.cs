@@ -187,7 +187,8 @@ public partial class OrmQueryableProvider<T> where T : class
             var (sql, parameters) = _source.BuildSelectSql();
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._aggregateFunction != null))
+            // 单列选择：当 selectColumns 只有1列，且没有复杂投影映射或聚合函数时，直接读取第一列
+            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null))
             {
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
@@ -225,7 +226,8 @@ public partial class OrmQueryableProvider<T> where T : class
             var (sql, parameters) = _source.BuildSelectSql();
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._aggregateFunction != null))
+            // 单列选择：当 selectColumns 只有1列，且没有复杂投影映射或聚合函数时，直接读取第一列
+            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null))
             {
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
