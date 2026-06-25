@@ -589,10 +589,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     private async Task<List<T>> ToListWithUnionAllAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken)
     {
         var needPaging = _take.HasValue || _skip.HasValue;
+        var hasOrderBy = _orderByClauses.Count > 0;
 
         // 优化：分页查询且表数量较多时，逐个表查询（最新表优先），
         // 避免 UNION ALL 所有历史分表导致的全表扫描
-        if (needPaging && tableNames.Count > 1)
+        // 注意：仅在没有 OrderBy 时使用此优化，因为 OrderBy 需要全局排序，
+        // 逐表查询无法保证跨表的排序正确性
+        if (needPaging && tableNames.Count > 1 && !hasOrderBy)
         {
             return await ToListWithPaginatedTablesAsync(tableNames, cancellationToken).ConfigureAwait(false);
         }

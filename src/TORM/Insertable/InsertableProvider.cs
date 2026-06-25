@@ -122,7 +122,8 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <inheritdoc/>
     public IInsertable<T> SplitTable()
     {
-        _splitTableContext = SplitTableContext.Enabled;
+        if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
+            _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 

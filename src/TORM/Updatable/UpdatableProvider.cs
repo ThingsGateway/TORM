@@ -102,14 +102,16 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <inheritdoc/>
     public IUpdatable<T> SplitTable()
     {
-        _splitTableContext = SplitTableContext.Enabled;
+        if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
+            _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 
     /// <inheritdoc/>
     public IUpdatable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
-        _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
+        if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
+            _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
     }
 

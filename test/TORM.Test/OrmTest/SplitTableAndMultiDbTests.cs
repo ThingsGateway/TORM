@@ -2012,6 +2012,8 @@ public class CustomSplitTableServiceTests : OrmTestBase
 {
     private class CustomSplitTableService : ISplitTableService
     {
+        public bool Enable => true;
+
         public string GetTableName(string baseTableName, DateTime dateTime)
         {
             return $"{baseTableName}_custom_{dateTime:yyyyMMdd}";

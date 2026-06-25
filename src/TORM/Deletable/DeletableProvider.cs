@@ -89,14 +89,16 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <inheritdoc/>
     public IDeletable<T> SplitTable()
     {
-        _splitTableContext = SplitTableContext.Enabled;
+        if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
+            _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 
     /// <inheritdoc/>
     public IDeletable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
-        _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
+        if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
+            _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
         return this;
     }
 
