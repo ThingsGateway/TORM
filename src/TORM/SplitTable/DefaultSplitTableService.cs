@@ -25,7 +25,8 @@ public sealed class DefaultSplitTableService : ISplitTableService
     {
         _splitType = splitType;
     }
-
+    /// <inheritdoc/>
+    public bool Enable => _splitType != SplitTableType.None;
     /// <inheritdoc/>
     public string GetTableName(string baseTableName, DateTime dateTime)
     {

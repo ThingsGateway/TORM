@@ -147,4 +147,12 @@ public static class SplitTableHelper
     {
         return entityInfo.SplitType != SplitTableType.None && entityInfo.MaxRowCount > 0;
     }
+
+    /// <summary>
+    /// 判断是否启用了任何分表策略（时间分表或记录数分表）
+    /// </summary>
+    public static bool NeedTableSplit(EntityInfo entityInfo)
+    {
+        return entityInfo.SplitType != SplitTableType.None || entityInfo.MaxRowCount > 0;
+    }
 }

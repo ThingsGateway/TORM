@@ -84,7 +84,10 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <inheritdoc/>
     public IOrmQueryable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
-        _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
+        if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
+        {
+            _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
+        }
         return this;
     }
 

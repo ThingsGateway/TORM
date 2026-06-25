@@ -16,6 +16,10 @@ namespace TORM;
 public interface ISplitTableService
 {
     /// <summary>
+    /// 是否启用
+    /// </summary>
+    public bool Enable { get; }
+    /// <summary>
     /// 根据时间获取分表后缀
     /// </summary>
     /// <param name="baseTableName">基础表名</param>

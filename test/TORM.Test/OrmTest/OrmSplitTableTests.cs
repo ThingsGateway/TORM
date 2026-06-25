@@ -261,6 +261,9 @@ public class OrmSplitTableTests : OrmTestBase
 
     public class CustomSplitTableService : ISplitTableService
     {
+        /// <inheritdoc/>
+        public bool Enable => true;
+
         public string GetTableName(string baseTableName, DateTime dateTime)
         {
             // 简单的分表策略：根据日期后缀
