@@ -152,6 +152,58 @@ public class DbMaintenanceTests : OrmTestBase
         }
     }
 
+    [Fact]
+    public async Task DbMaintenance_SqliteConnectionStringOptions_AppliesJournalModeAndSynchronous()
+    {
+        var filePath = Path.Combine(Path.GetTempPath(), $"test_{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={filePath};Journal Mode=WAL;Synchronous=NORMAL";
+
+        try
+        {
+            using (var db = new OrmClient(new ConnectionConfig
+            {
+                DatabaseType = DatabaseType.Sqlite,
+                ConnectionString = connectionString
+            }))
+            {
+                var maintenance = Assert.IsType<SqliteDbMaintenance>(db.DbMaintenance);
+
+                Assert.Equal("WAL", maintenance.JournalMode);
+                Assert.Equal("NORMAL", maintenance.Synchronous);
+                Assert.DoesNotContain("Journal", db.ConnectionConfig.ConnectionString, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("Synchronous", db.ConnectionConfig.ConnectionString, StringComparison.OrdinalIgnoreCase);
+
+                await maintenance.CreateDatabaseAsync();
+
+                var journalMode = (await db.Ado.ExecuteScalarAsync("PRAGMA journal_mode;"))?.ToString();
+                var synchronous = Convert.ToInt32(await db.Ado.ExecuteScalarAsync("PRAGMA synchronous;"));
+
+                Assert.Equal("wal", journalMode, ignoreCase: true);
+                Assert.Equal(1, synchronous);
+            }
+        }
+        finally
+        {
+            TryDelete(filePath);
+            TryDelete($"{filePath}-wal");
+            TryDelete($"{filePath}-shm");
+        }
+
+        static void TryDelete(string path)
+        {
+            if (File.Exists(path))
+            {
+                try
+                {
+                    File.Delete(path);
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
     #endregion
 
     #region AddColumnAsync Tests

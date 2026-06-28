@@ -199,6 +199,34 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
         Assert.Contains("IS NULL", sql);
     }
 
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_IsNullOrWhiteSpace_GeneratesTrimNullAndEmptyCheck(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => string.IsNullOrWhiteSpace(x.Name))
+            .ToSql();
+
+        Assert.Contains("IS NULL", sql);
+        Assert.Contains("TRIM", sql.ToUpperInvariant());
+        Assert.Empty(parameters);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_NotContains_GeneratesNotLike(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => !x.Name!.Contains("test"))
+            .ToSql();
+
+        Assert.Contains("NOT LIKE", sql);
+        Assert.Single(parameters);
+        Assert.Equal("%test%", parameters.First().Value);
+    }
+
     #endregion
 
     #region Null Checks
@@ -259,6 +287,63 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
 
         Assert.Contains("IN", sql);
         Assert.Equal(3, parameters.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_NotListContains_GeneratesNotIn(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var ids = new List<int> { 1, 2, 3 };
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => !ids.Contains(x.Id))
+            .ToSql();
+
+        Assert.Contains("NOT IN", sql);
+        Assert.Equal(3, parameters.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_NotEmptyListContains_GeneratesAlwaysTrue(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var ids = Array.Empty<int>();
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => !ids.Contains(x.Id))
+            .ToSql();
+
+        Assert.Contains("1=1", sql);
+        Assert.Empty(parameters);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_ListContainsNullableValue_GeneratesIn(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var ages = new List<int> { 20, 30 };
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => ages.Contains(x.NullableAge!.Value))
+            .ToSql();
+
+        Assert.Contains("IN", sql);
+        Assert.Contains(db.DbProvider.QuoteName("NullableAge"), sql);
+        Assert.Equal(2, parameters.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_ListContainsDateTimeProperty_GeneratesIn(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var years = new List<int> { 2024, 2025 };
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => years.Contains(x.CreateTime.Year))
+            .ToSql();
+
+        Assert.Contains("IN", sql);
+        Assert.Equal(2, parameters.Count);
     }
 
     #endregion
@@ -427,6 +512,34 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
 
         Assert.Contains("%", sql);
         Assert.Contains("=", sql);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_MathAbs_GeneratesAbsFunction(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => Math.Abs(x.Age - 30) < 5)
+            .ToSql();
+
+        Assert.Contains("ABS", sql.ToUpperInvariant());
+        Assert.Contains("<", sql);
+        Assert.Equal(2, parameters.Count);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_MathRound_GeneratesRoundFunction(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => Math.Round(x.Score) == 90)
+            .ToSql();
+
+        Assert.Contains("ROUND", sql.ToUpperInvariant());
+        Assert.Contains("=", sql);
+        Assert.Single(parameters);
     }
 
     #endregion
@@ -601,6 +714,25 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             Assert.Contains("DAY", sql.ToUpper());
     }
 
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_DateTimeOffset_Year_GeneratesCorrectSql(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<ExpressionVisitorDateEntity>()
+            .Where(x => x.OffsetTime.Year == 2024)
+            .ToSql();
+
+        if (dbType == DatabaseType.Sqlite)
+            Assert.Contains("STRFTIME", sql.ToUpperInvariant());
+        else if (dbType == DatabaseType.SqlServer)
+            Assert.Contains("DATEPART", sql.ToUpperInvariant());
+        else
+            Assert.Contains("YEAR", sql.ToUpperInvariant());
+
+        Assert.Single(parameters);
+    }
+
     #endregion
 
     #region Nullable Type Handling
@@ -615,6 +747,19 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .ToSql();
 
         Assert.Contains("IS NOT NULL", sql);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_NotNullableHasValue_GeneratesIsNull(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        var (sql, parameters) = db.Queryable<TestUser>()
+            .Where(x => !x.NullableAge.HasValue)
+            .ToSql();
+
+        Assert.Contains("IS NULL", sql);
+        Assert.Empty(parameters);
     }
 
     [Theory]
@@ -776,4 +921,11 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
     }
 
     #endregion
+}
+
+public sealed class ExpressionVisitorDateEntity
+{
+    public int Id { get; set; }
+
+    public DateTimeOffset OffsetTime { get; set; }
 }

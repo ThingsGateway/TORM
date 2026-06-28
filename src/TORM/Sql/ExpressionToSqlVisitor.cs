@@ -49,7 +49,8 @@ internal sealed class ExpressionToSqlVisitor
         {
             BinaryExpression binary => VisitBinary(binary),
             UnaryExpression { NodeType: ExpressionType.Not } unary => VisitNot(unary),
-            UnaryExpression { NodeType: ExpressionType.Convert } unary => Visit(unary.Operand),
+            UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary => Visit(unary.Operand),
+            UnaryExpression { NodeType: ExpressionType.Negate or ExpressionType.NegateChecked } unary => VisitArithmetic(unary),
             MethodCallExpression method => VisitMethodCall(method),
             MemberExpression member => VisitMember(member),
             ConstantExpression constant => constant.Value is true ? "1=1" : "1=0",
@@ -122,7 +123,9 @@ internal sealed class ExpressionToSqlVisitor
 
         var memberType = member.Expression.Type;
         if (memberType == typeof(DateTime) || memberType == typeof(DateTime?) ||
-            Nullable.GetUnderlyingType(memberType) == typeof(DateTime))
+            memberType == typeof(DateTimeOffset) || memberType == typeof(DateTimeOffset?) ||
+            Nullable.GetUnderlyingType(memberType) is Type underlyingType &&
+            (underlyingType == typeof(DateTime) || underlyingType == typeof(DateTimeOffset)))
         {
             return propertyName is "Date" or "Year" or "Month" or "Day" or "Hour" or "Minute" or "Second";
         }
@@ -134,7 +137,12 @@ internal sealed class ExpressionToSqlVisitor
         var innerExpr = member.Expression!;
         string colSql;
 
-        if (innerExpr is MemberExpression memExpr && IsParameterMember(memExpr))
+        if (innerExpr is MemberExpression nullableValueExpr && IsNullableValue(nullableValueExpr) &&
+            nullableValueExpr.Expression is MemberExpression nullableMember && IsParameterMember(nullableMember))
+        {
+            colSql = GetColumnQuotedName(nullableMember);
+        }
+        else if (innerExpr is MemberExpression memExpr && IsParameterMember(memExpr))
         {
             colSql = GetColumnQuotedName(memExpr);
         }
@@ -169,6 +177,17 @@ internal sealed class ExpressionToSqlVisitor
 
     private string VisitNot(UnaryExpression node)
     {
+        if (node.Operand is MethodCallExpression methodCall && TryVisitMethodCall(methodCall, negated: true, out var negatedSql))
+        {
+            return negatedSql;
+        }
+
+        if (node.Operand is MemberExpression nullableHasValue && IsNullableHasValue(nullableHasValue) &&
+            nullableHasValue.Expression is MemberExpression nullableMember && IsParameterMember(nullableMember))
+        {
+            return $"{GetColumnQuotedName(nullableMember)} IS NULL";
+        }
+
         // NOT(bool成员) => col = @false
         if (node.Operand is MemberExpression member && IsParameterMember(member) && member.Type == typeof(bool))
         {
@@ -191,6 +210,13 @@ internal sealed class ExpressionToSqlVisitor
 
         if (sqlOp != null)
         {
+            if (IsComparisonOperator(node.NodeType) && ContainsParameterExpression(node.Left) && ContainsParameterExpression(node.Right))
+            {
+                var leftSql = VisitArithmetic(node.Left);
+                var rightSql = VisitArithmetic(node.Right);
+                return $"{leftSql} {sqlOp} {rightSql}";
+            }
+
             if (IsParameterMemberExcludingDateTimeProperty(node.Left))
             {
                 var member = GetMemberExpression(node.Left);
@@ -300,6 +326,16 @@ internal sealed class ExpressionToSqlVisitor
             return $"COALESCE({leftSql}, {rightSql})";
         }
 
+        if (expr is UnaryExpression { NodeType: ExpressionType.Negate or ExpressionType.NegateChecked } unary)
+        {
+            return $"-({VisitArithmetic(unary.Operand)})";
+        }
+
+        if (expr is MethodCallExpression methodCall)
+        {
+            return VisitMethodCall(methodCall);
+        }
+
         if (expr is BinaryExpression binary)
         {
             return VisitBinary(binary);
@@ -364,7 +400,71 @@ internal sealed class ExpressionToSqlVisitor
         }
 
         // 作为值计算
+        if (node.Method.Name == "IsNullOrWhiteSpace" && node.Method.DeclaringType == typeof(string)
+            && node.Arguments.Count == 1 && IsParameterMember(node.Arguments[0]))
+        {
+            var member = GetMemberExpression(node.Arguments[0]);
+            var colSql = _dbProvider.QuoteName(FindColumn(member).ColumnName);
+            return $"({colSql} IS NULL OR TRIM({colSql}) = '')";
+        }
+
+        if (IsSupportedMathMethod(node))
+        {
+            return VisitMathMethod(node);
+        }
+
         return AddParameter(Evaluate(node), node.Type);
+    }
+
+    private bool TryVisitMethodCall(MethodCallExpression node, bool negated, [NotNullWhen(true)] out string? sql)
+    {
+        if (node.Object != null && IsParameterMember(node.Object) && node.Method.DeclaringType == typeof(string))
+        {
+            var member = GetMemberExpression(node.Object);
+            var col = FindColumn(member);
+            var colSql = _dbProvider.QuoteName(col.ColumnName);
+            var value = node.Arguments.Count > 0 ? Evaluate(node.Arguments[0])?.ToString() ?? string.Empty : string.Empty;
+
+            sql = node.Method.Name switch
+            {
+                "Contains" => $"{colSql} {(negated ? "NOT LIKE" : "LIKE")} {AddParameter($"%{value}%", typeof(string))}",
+                "StartsWith" => $"{colSql} {(negated ? "NOT LIKE" : "LIKE")} {AddParameter($"{value}%", typeof(string))}",
+                "EndsWith" => $"{colSql} {(negated ? "NOT LIKE" : "LIKE")} {AddParameter($"%{value}", typeof(string))}",
+                "Equals" => $"{colSql} {(negated ? "<>" : "=")} {AddParameter(value, typeof(string))}",
+                _ => null
+            };
+
+            return sql != null;
+        }
+
+        if (node.Method.Name == "Contains" && node.Object != null && !IsParameterMember(node.Object)
+            && node.Arguments.Count == 1 && ContainsParameterExpression(node.Arguments[0]))
+        {
+            sql = VisitListContains(node.Object, node.Arguments[0], negated);
+            return true;
+        }
+
+        if (node.Method.Name == "Contains" && node.Object == null
+            && node.Arguments.Count == 2 && !ContainsParameterExpression(node.Arguments[0]) && ContainsParameterExpression(node.Arguments[1]))
+        {
+            sql = VisitListContains(node.Arguments[0], node.Arguments[1], negated);
+            return true;
+        }
+
+        if ((node.Method.Name == "IsNullOrEmpty" || node.Method.Name == "IsNullOrWhiteSpace") && node.Method.DeclaringType == typeof(string)
+            && node.Arguments.Count == 1 && IsParameterMember(node.Arguments[0]))
+        {
+            var member = GetMemberExpression(node.Arguments[0]);
+            var colSql = _dbProvider.QuoteName(FindColumn(member).ColumnName);
+            var emptySql = node.Method.Name == "IsNullOrWhiteSpace" ? $"TRIM({colSql})" : colSql;
+            sql = negated
+                ? $"({colSql} IS NOT NULL AND {emptySql} <> '')"
+                : $"({colSql} IS NULL OR {emptySql} = '')";
+            return true;
+        }
+
+        sql = null;
+        return false;
     }
 
     private string VisitSubstring(string colSql, MethodCallExpression node)
@@ -382,21 +482,16 @@ internal sealed class ExpressionToSqlVisitor
         return $"REPLACE({colSql}, {AddParameter(oldValue, typeof(string))}, {AddParameter(newValue, typeof(string))})";
     }
 
-    private string VisitListContains(Expression listExpression, Expression columnExpression)
+    private string VisitListContains(Expression listExpression, Expression columnExpression, bool negated = false)
     {
         string colSql;
         Type columnType;
 
-        if (columnExpression is MemberExpression member)
+        if (columnExpression is MemberExpression member && IsParameterMemberExcludingDateTimeProperty(member))
         {
             var col = FindColumn(member);
             colSql = _dbProvider.QuoteName(col.ColumnName);
             columnType = col.PropertyType;
-        }
-        else if (columnExpression is BinaryExpression { NodeType: ExpressionType.Coalesce } coalesce)
-        {
-            colSql = VisitArithmetic(columnExpression);
-            columnType = coalesce.Type;
         }
         else
         {
@@ -416,9 +511,27 @@ internal sealed class ExpressionToSqlVisitor
         }
 
         if (paramNames.Count == 0)
-            return "1=0";
+            return negated ? "1=1" : "1=0";
 
-        return $"{colSql} IN ({string.Join(", ", paramNames)})";
+        return $"{colSql} {(negated ? "NOT IN" : "IN")} ({string.Join(", ", paramNames)})";
+    }
+
+    private static bool IsSupportedMathMethod(MethodCallExpression node)
+    {
+        return node.Method.DeclaringType == typeof(Math) &&
+               node.Arguments.Count == 1 &&
+               node.Method.Name is "Abs" or "Round";
+    }
+
+    private string VisitMathMethod(MethodCallExpression node)
+    {
+        var argumentSql = VisitArithmetic(node.Arguments[0]);
+        return node.Method.Name switch
+        {
+            "Abs" => $"ABS({argumentSql})",
+            "Round" => $"ROUND({argumentSql})",
+            _ => throw new NotSupportedException($"Unsupported Math method: {node.Method.Name}")
+        };
     }
 
     private string GetColumnQuotedName(MemberExpression member)

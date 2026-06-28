@@ -19,6 +19,7 @@ namespace TORM;
 public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
 {
     private readonly string? _journalMode;
+    private readonly string? _synchronous;
 
     /// <summary>
     /// 构造函数
@@ -28,7 +29,8 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
     public SqliteDbMaintenance(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
         (_journalMode, var cleanedConnectionString) = ParseAndRemoveJournalMode(ado.ConnectionConfig.ConnectionString);
-        //驱动可能不支持直接在连接字符串中设置日志模式，因此从连接字符串中提取并移除日志模式参数，后续通过PRAGMA命令设置
+        (_synchronous, cleanedConnectionString) = ParseAndRemoveSynchronous(cleanedConnectionString);
+        // 驱动可能不支持直接在连接字符串中设置日志模式和同步模式，因此先提取并移除相关参数，后续通过 PRAGMA 命令设置
         ado.ConnectionConfig.ConnectionString = cleanedConnectionString;
     }
 
@@ -36,6 +38,11 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
     /// 日志模式（如 WAL、DELETE、MEMORY、OFF 等），null 表示未指定
     /// </summary>
     public string? JournalMode => _journalMode;
+
+    /// <summary>
+    /// SQLite 同步模式（如 OFF、NORMAL、FULL、EXTRA 等），null 表示未指定
+    /// </summary>
+    public string? Synchronous => _synchronous;
 
     /// <inheritdoc/>
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)
@@ -53,6 +60,11 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
         {
             await SetJournalModeAsync(_journalMode, cancellationToken).ConfigureAwait(false);
         }
+
+        if (!string.IsNullOrEmpty(_synchronous))
+        {
+            await SetSynchronousAsync(_synchronous, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -68,6 +80,25 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
             var result = (await Ado.ExecuteScalarAsync($"PRAGMA journal_mode={mode};", null, cancellationToken).ConfigureAwait(false))?.ToString();
 
             return result?.Equals(mode, StringComparison.OrdinalIgnoreCase) == true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 设置同步模式
+    /// </summary>
+    /// <param name="mode">同步模式（如 OFF、NORMAL、FULL、EXTRA）</param>
+    /// <param name="cancellationToken">取消令牌</param>
+    /// <returns>是否成功设置</returns>
+    public async Task<bool> SetSynchronousAsync(string mode, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await Ado.ExecuteNonQueryAsync($"PRAGMA synchronous={mode};", null, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch
         {
@@ -112,6 +143,26 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
 
         return (null, connectionString);
     }
+
+    private static (string? Synchronous, string CleanedConnectionString) ParseAndRemoveSynchronous(string connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return (null, connectionString);
+
+        var match = SynchronousRegex().Match(connectionString);
+        if (match.Success)
+        {
+            var synchronous = match.Groups["mode"].Value.Trim();
+            var cleaned = SynchronousRegex().Replace(connectionString, "").Trim();
+            while (cleaned.Contains(";;"))
+                cleaned = cleaned.Replace(";;", ";");
+            cleaned = cleaned.TrimStart(';').TrimEnd(';');
+            return (synchronous, cleaned);
+        }
+
+        return (null, connectionString);
+    }
+
     /// <inheritdoc/>
     public override async Task<bool> TableExistsAsync(string tableName, CancellationToken cancellationToken = default)
     {
@@ -305,4 +356,7 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
 
     [GeneratedRegex(@"Journal\s*Mode\s*=\s*(?<mode>[^;]+)", RegexOptions.IgnoreCase, "zh-CN")]
     private static partial Regex JournalModeRegex();
+
+    [GeneratedRegex(@"Synchronous\s*=\s*(?<mode>[^;]+)", RegexOptions.IgnoreCase, "zh-CN")]
+    private static partial Regex SynchronousRegex();
 }
