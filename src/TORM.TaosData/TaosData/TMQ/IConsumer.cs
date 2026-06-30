@@ -1,4 +1,4 @@
-namespace TDengine.TMQ
+﻿namespace TDengine.TMQ
 {
     /// <summary>
     /// TMQ消费者接口

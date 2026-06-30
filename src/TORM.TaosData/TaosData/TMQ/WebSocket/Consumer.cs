@@ -1,4 +1,4 @@
-using TDengine.Driver;
+﻿using TDengine.Driver;
 using TDengine.Driver.Impl.WebSocketMethods;
 using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 using TDengineHelper;

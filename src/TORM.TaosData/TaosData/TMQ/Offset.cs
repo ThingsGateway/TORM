@@ -1,4 +1,4 @@
-namespace TDengine.TMQ
+﻿namespace TDengine.TMQ
 {
     /// <summary>
     /// 偏移量结构体

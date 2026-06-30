@@ -1,4 +1,4 @@
-namespace TDengine.TMQ
+﻿namespace TDengine.TMQ
 {
     /// <summary>
     /// 序列化上下文类

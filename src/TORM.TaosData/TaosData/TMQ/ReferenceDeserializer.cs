@@ -1,4 +1,4 @@
-namespace TDengine.TMQ
+﻿namespace TDengine.TMQ
 {
     /// <summary>
     /// 引用类型反序列化器

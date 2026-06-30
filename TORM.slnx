@@ -1,4 +1,4 @@
-<Solution>
+﻿<Solution>
   <Folder Name="/analyzer/">
     <Project Path="analyzer/TORM.Generators/TORM.Generators.csproj" />
   </Folder>

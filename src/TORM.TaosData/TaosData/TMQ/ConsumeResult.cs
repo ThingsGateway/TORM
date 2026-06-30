@@ -1,4 +1,4 @@
-using TDengine.Driver;
+﻿using TDengine.Driver;
 
 namespace TDengine.TMQ
 {

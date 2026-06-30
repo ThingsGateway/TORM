@@ -1,4 +1,4 @@
-using Xunit;
+﻿using Xunit;
 using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;

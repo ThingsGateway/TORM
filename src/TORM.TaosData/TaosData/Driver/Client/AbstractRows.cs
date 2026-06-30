@@ -1,4 +1,4 @@
-namespace TDengine.Driver.Client
+﻿namespace TDengine.Driver.Client
 {
     /// <summary>
     /// 抽象数据行类，提供数据行读取的基础实现

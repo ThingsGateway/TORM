@@ -1,4 +1,4 @@
-namespace TORM.AotDemo;
+﻿namespace TORM.AotDemo;
 
 public enum UserStatus
 {

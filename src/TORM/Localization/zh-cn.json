@@ -1,4 +1,4 @@
-{
+﻿{
   "DatabaseType": {
     "MySql": { "description": "MySQL" },
     "SqlServer": { "description": "SQL Server" },

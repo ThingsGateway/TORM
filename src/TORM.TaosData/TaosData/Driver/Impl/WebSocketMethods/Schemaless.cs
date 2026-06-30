@@ -1,4 +1,4 @@
-using TDengine.Driver.Impl.WebSocketMethods.Protocol;
+﻿using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 
 namespace TDengine.Driver.Impl.WebSocketMethods
 {

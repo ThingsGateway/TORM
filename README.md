@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
 <img src="logo.svg" width = "400" height = "200" alt="TORM Logo"/>
 </p>
 

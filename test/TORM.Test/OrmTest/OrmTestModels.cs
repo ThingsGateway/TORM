@@ -1,4 +1,4 @@
-namespace ThingsGatewayRuntime.Test.OrmTest;
+﻿namespace ThingsGatewayRuntime.Test.OrmTest;
 
 public class JsonPayload
 {

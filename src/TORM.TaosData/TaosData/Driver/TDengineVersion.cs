@@ -1,4 +1,4 @@
-namespace TDengine.Driver
+﻿namespace TDengine.Driver
 {
     /// <summary>
     /// TDengine版本工具类

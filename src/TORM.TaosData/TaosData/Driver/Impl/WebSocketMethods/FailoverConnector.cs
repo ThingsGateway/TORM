@@ -1,4 +1,4 @@
-namespace TDengine.Driver
+﻿namespace TDengine.Driver
 {
     internal static class FailoverConnector
     {

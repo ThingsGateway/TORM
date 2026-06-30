@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using TDengine.Driver.Impl.WebSocketMethods;
 using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 

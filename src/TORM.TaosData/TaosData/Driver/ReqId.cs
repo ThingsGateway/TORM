@@ -1,4 +1,4 @@
-namespace TDengine.Driver
+﻿namespace TDengine.Driver
 {
     /// <summary>
     /// 请求ID生成器
