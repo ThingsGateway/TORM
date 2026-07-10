@@ -172,7 +172,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <summary>
     /// 是否使用参数化查询
     /// </summary>
-    public bool UseParameterized { get; set; }
+    public bool UseParameterized { get; set; } = true;
     /// <summary>
     /// 设置是否使用参数化查询
     /// </summary>
@@ -259,13 +259,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         foreach (var tableName in tableNames)
         {
-            try
-            {
-                totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-            }
+            totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
         }
 
         return totalAffected;
@@ -281,6 +275,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         deletable._whereParameters = _whereParameters;
         deletable._inPrimaryKeyValues = _inPrimaryKeyValues;
         deletable._tableNameOverride = tableName;
+        deletable.UseParameterized = UseParameterized;
 
         return await deletable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
     }

@@ -28,10 +28,11 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
     /// <param name="dbProvider">数据库提供程序</param>
     public SqliteDbMaintenance(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
-        (_journalMode, var cleanedConnectionString) = ParseAndRemoveJournalMode(ado.ConnectionConfig.ConnectionString);
-        (_synchronous, cleanedConnectionString) = ParseAndRemoveSynchronous(cleanedConnectionString);
+        var options = NormalizeConnectionString(ado.ConnectionConfig.ConnectionString);
+        _journalMode = options.JournalMode;
+        _synchronous = options.Synchronous;
         // 驱动可能不支持直接在连接字符串中设置日志模式和同步模式，因此先提取并移除相关参数，后续通过 PRAGMA 命令设置
-        ado.ConnectionConfig.ConnectionString = cleanedConnectionString;
+        ado.ConnectionConfig.ConnectionString = options.CleanedConnectionString;
     }
 
     /// <summary>
@@ -123,6 +124,18 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
             return null;
 
         return path;
+    }
+
+    internal static string CleanConnectionString(string connectionString)
+    {
+        return NormalizeConnectionString(connectionString).CleanedConnectionString;
+    }
+
+    internal static (string CleanedConnectionString, string? JournalMode, string? Synchronous) NormalizeConnectionString(string connectionString)
+    {
+        var (journalMode, cleanedConnectionString) = ParseAndRemoveJournalMode(connectionString);
+        var (synchronous, finalConnectionString) = ParseAndRemoveSynchronous(cleanedConnectionString);
+        return (finalConnectionString, journalMode, synchronous);
     }
 
     private static (string? JournalMode, string CleanedConnectionString) ParseAndRemoveJournalMode(string connectionString)

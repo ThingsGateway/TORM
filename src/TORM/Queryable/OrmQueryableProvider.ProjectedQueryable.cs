@@ -128,6 +128,8 @@ public partial class OrmQueryableProvider<T> where T : class
 
         public async Task<List<TTarget>> ToListAsync(CancellationToken cancellationToken = default)
         {
+            if (_source._take == 0)
+                return [];
 
             var result = new List<TTarget>();
 
@@ -138,6 +140,9 @@ public partial class OrmQueryableProvider<T> where T : class
 
         public async Task<HashSet<TTarget>> ToHashSetAsync(CancellationToken cancellationToken = default)
         {
+            if (_source._take == 0)
+                return [];
+
             var result = new HashSet<TTarget>();
 
             using DbDataReader reader = await ToDatas(result, cancellationToken).ConfigureAwait(false);
@@ -217,12 +222,23 @@ public partial class OrmQueryableProvider<T> where T : class
 
         public async Task<TTarget?> FirstAsync(CancellationToken cancellationToken = default)
         {
-            _source._take = 1;
-            return (await ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
+            var oldTake = _source._take;
+            try
+            {
+                _source._take = 1;
+                return (await ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
+            }
+            finally
+            {
+                _source._take = oldTake;
+            }
         }
 
         public virtual async IAsyncEnumerable<TTarget> ToAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            if (_source._take == 0)
+                yield break;
+
             var (sql, parameters) = _source.BuildSelectSql();
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);

@@ -125,7 +125,15 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             using (var cts = new CancellationTokenSource())
             {
                 cts.CancelAfter(connTimeout);
-                _client.ConnectAsync(new Uri(addr), cts.Token).Wait(connTimeout);
+                try
+                {
+                    RunSync(_client.ConnectAsync(new Uri(addr), cts.Token));
+                }
+                catch (Exception ex)
+                {
+                    throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
+                        $"connect to {addr} fail: {ex.Message}");
+                }
             }
 
             if (_client.State != WebSocketState.Open)
@@ -211,22 +219,17 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <returns>响应数据</returns>
         protected byte[] SendBinaryBackBytes(byte[] request, ulong reqId)
         {
-            var task = Task.Run(async () => await AsyncSendBinaryBackByte(request, reqId).ConfigureAwait(false));
-            WaitAndThrowOriginalException(task);
-            return task.Result;
+            return RunSync(AsyncSendBinaryBackByte(request, reqId));
         }
 
-        private static void WaitAndThrowOriginalException(Task task)
+        private static T RunSync<T>(Task<T> task)
         {
-            try
-            {
-                task.Wait();
-            }
-            catch (AggregateException ex)
-            {
-                var firstException = ex.Flatten().InnerExceptions.First();
-                throw firstException;
-            }
+            return task.ConfigureAwait(false).GetAwaiter().GetResult();
+        }
+
+        private static void RunSync(Task task)
+        {
+            task.ConfigureAwait(false).GetAwaiter().GetResult();
         }
 
         private async Task<byte[]> AsyncSendBinaryBackByte(byte[] request, ulong reqId)
@@ -298,9 +301,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <returns>响应对象</returns>
         protected T SendBinaryBackJson<T>(byte[] request, ulong reqId) where T : IWSBaseResp
         {
-            var task = Task.Run(async () => await AsyncSendBinaryBackJson<T>(request, reqId).ConfigureAwait(false));
-            WaitAndThrowOriginalException(task);
-            return task.Result;
+            return RunSync(AsyncSendBinaryBackJson<T>(request, reqId));
         }
 
         private async Task<T> AsyncSendBinaryBackJson<T>(byte[] request, ulong reqId) where T : IWSBaseResp
@@ -349,10 +350,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <returns>响应对象</returns>
         protected T2 SendJsonBackJson<T1, T2>(string action, T1 req, ulong reqId) where T2 : IWSBaseResp
         {
-            var task = Task.Run(async () =>
-                await AsyncSendJsonBackJson<T1, T2>(action, req, reqId).ConfigureAwait(false));
-            WaitAndThrowOriginalException(task);
-            return task.Result;
+            return RunSync(AsyncSendJsonBackJson<T1, T2>(action, req, reqId));
         }
 
         private async Task<T2> AsyncSendJsonBackJson<T1, T2>(string action, T1 req, ulong reqId) where T2 : IWSBaseResp
@@ -421,9 +419,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <returns>响应数据</returns>
         protected byte[] SendJsonBackBytes<T>(string action, T req, ulong reqId)
         {
-            var task = Task.Run(async () => await AsyncSendJsonBackBytes(action, req, reqId).ConfigureAwait(false));
-            WaitAndThrowOriginalException(task);
-            return task.Result;
+            return RunSync(AsyncSendJsonBackBytes(action, req, reqId));
         }
 
         private async Task<byte[]> AsyncSendJsonBackBytes<T>(string action, T req, ulong reqId)
@@ -481,9 +477,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <returns>请求字符串</returns>
         protected string SendJson<T>(string action, T req, ulong reqId)
         {
-            var task = Task.Run(async () => await AsyncSendJson(action, req).ConfigureAwait(false));
-            WaitAndThrowOriginalException(task);
-            return task.Result;
+            return RunSync(AsyncSendJson(action, req));
         }
 
         private TaskCompletionSource<WsMessage> AddTask(ulong reqId)
@@ -697,9 +691,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             {
                 using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
                 {
-                    Task.Run(() =>
-                        _client.CloseAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token)
-                            .ConfigureAwait(false)).Wait(cts.Token);
+                    RunSync(_client.CloseAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token));
                 }
             }
             catch

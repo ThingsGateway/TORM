@@ -595,9 +595,9 @@ public class OrmUpdatableTests : OrmTestBase
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = CreateTestUser();
-        var (sql, _) = db.Updatable(user).UpdateColumns().ToSql();
+        var list = db.Updatable(user).UpdateColumns().ToSqlList();
 
-        Assert.Contains("UPDATE", sql);
+        Assert.Empty(list);
     }
 
     [Theory]
@@ -606,11 +606,11 @@ public class OrmUpdatableTests : OrmTestBase
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var user = CreateTestUser();
-        var (sql, _) = db.Updatable(user)
+        var list = db.Updatable(user)
             .IgnoreColumns("Name", "Age", "Score", "IsActive", "CreateTime", "NullableAge", "Status")
-            .ToSql();
+            .ToSqlList();
 
-        Assert.Contains("UPDATE", sql);
+        Assert.Empty(list);
     }
 
     [Theory]

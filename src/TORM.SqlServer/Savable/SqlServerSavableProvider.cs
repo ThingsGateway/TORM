@@ -88,21 +88,9 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
         var whereColumns = GetWhereColumns();
         var whereColumnNames = new HashSet<string>(whereColumns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
 
-        foreach (var col in whereColumns)
-        {
-            if (col.IsIdentity)
-                return false;
+        if (whereColumns.Any(c => c.IsIdentity))
+            return false;
 
-            if (col.IsPrimaryKey)
-                continue;
-
-            var hasUniqueIndex = _entityInfo.Indexes?.Any(idx =>
-                idx.IsUnique &&
-                whereColumnNames.IsSubsetOf(idx.Columns)) == true;
-
-            if (!hasUniqueIndex)
-                return false;
-        }
-        return true;
+        return HasExactUniqueConstraint(whereColumnNames);
     }
 }

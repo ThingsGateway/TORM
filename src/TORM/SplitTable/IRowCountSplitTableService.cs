@@ -45,3 +45,16 @@ public interface IRowCountSplitTableService
     /// <param name="count">插入的记录数</param>
     void NotifyInserted(string tableName, int count);
 }
+
+internal readonly record struct RowCountTableReservation(string TableName, int Count);
+
+internal interface IRowCountSplitTableReservationService
+{
+    Task<IReadOnlyList<RowCountTableReservation>> ReserveTablesAsync(
+        string baseTableName,
+        int requestedCount,
+        IAdo ado,
+        CancellationToken cancellationToken = default);
+
+    void ReleaseReservation(string tableName, int count);
+}

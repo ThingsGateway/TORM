@@ -503,6 +503,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// </summary>
     internal async Task<List<T>> ToListAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken = default)
     {
+        if (_take == 0)
+            return [];
+
         if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
         {
             return await ToListWithSplitTableAsync(cachedTableNames, cancellationToken).ConfigureAwait(false);
@@ -526,18 +529,10 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         if (tableNames.Count == 1)
         {
-            try
-            {
-                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                CopyQueryState(queryable);
-                queryable._tableNameOverride = tableNames[0];
-                return await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableNames[0]}': {ex.Message}");
-                return [];
-            }
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableNames[0];
+            return await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
         }
 
         var needPaging = _take.HasValue || _skip.HasValue;
@@ -551,19 +546,12 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var result = new List<T>();
         foreach (var tableName in tableNames)
         {
-            try
-            {
-                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                CopyQueryState(queryable);
-                queryable._tableNameOverride = tableName;
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableName;
 
-                var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
-                result.AddRange(items);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableName}': {ex.Message}");
-            }
+            var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
+            result.AddRange(items);
         }
 
         return result;
@@ -584,6 +572,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         target._take = _take;
         target._skip = _skip;
         target._whereIndex = _whereIndex;
+        target.UseParameterized = UseParameterized;
     }
 
     private async Task<List<T>> ToListWithUnionAllAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken)
@@ -603,14 +592,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var unionSql = BuildUnionAllSql(tableNames, out var parameters);
 
         var result = new List<T>();
-        try
-        {
-            using var reader = await ToDatasWithSql(unionSql, parameters, result, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[TORM] Split table UNION ALL query failed: {ex.Message}");
-        }
+        using var reader = await ToDatasWithSql(unionSql, parameters, result, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -630,37 +612,30 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         {
             if (result.Count >= take) break;
 
-            try
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableName;
+            queryable._skip = remainingSkip;
+            queryable._take = take - result.Count;
+
+            var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            if (items.Count > 0)
             {
-                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                CopyQueryState(queryable);
-                queryable._tableNameOverride = tableName;
-                queryable._skip = remainingSkip;
-                queryable._take = take - result.Count;
-
-                var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
-
-                if (items.Count > 0)
-                {
-                    result.AddRange(items);
-                    remainingSkip = 0; // 已拿到数据，后续表无需 skip
-                }
-                else if (remainingSkip > 0)
-                {
-                    // 该表可能因所有匹配记录被 skip 而返回空，需用 COUNT 确认
-                    var countQuery = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                    CopyQueryState(countQuery);
-                    countQuery._tableNameOverride = tableName;
-                    var tableCount = await countQuery.CountAsync(cancellationToken).ConfigureAwait(false);
-                    if (tableCount > 0)
-                    {
-                        remainingSkip = Math.Max(0, remainingSkip - tableCount);
-                    }
-                }
+                result.AddRange(items);
+                remainingSkip = 0; // 已拿到数据，后续表无需 skip
             }
-            catch (Exception ex)
+            else if (remainingSkip > 0)
             {
-                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableName}': {ex.Message}");
+                // 该表可能因所有匹配记录被 skip 而返回空，需用 COUNT 确认
+                var countQuery = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                CopyQueryState(countQuery);
+                countQuery._tableNameOverride = tableName;
+                var tableCount = await countQuery.CountAsync(cancellationToken).ConfigureAwait(false);
+                if (tableCount > 0)
+                {
+                    remainingSkip = Math.Max(0, remainingSkip - tableCount);
+                }
             }
         }
 
@@ -873,6 +848,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// </summary>
     public virtual async Task<HashSet<T>> ToHashSetAsync(CancellationToken cancellationToken = default)
     {
+        if (_take == 0)
+            return [];
+
         if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
         {
             return await ToHashSetWithSplitTableAsync(null, cancellationToken).ConfigureAwait(false);
@@ -902,21 +880,14 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var result = new HashSet<T>();
         foreach (var tableName in tableNames)
         {
-            try
-            {
-                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                CopyQueryState(queryable);
-                queryable._tableNameOverride = tableName;
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableName;
 
-                var items = await queryable.ToHashSetAsync(cancellationToken).ConfigureAwait(false);
-                foreach (var item in items)
-                {
-                    result.Add(item);
-                }
-            }
-            catch (Exception ex)
+            var items = await queryable.ToHashSetAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var item in items)
             {
-                System.Diagnostics.Debug.WriteLine($"[TORM] Split table query failed for table '{tableName}': {ex.Message}");
+                result.Add(item);
             }
         }
 
@@ -987,8 +958,16 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <inheritdoc/>
     public virtual async Task<T?> FirstAsync(CancellationToken cancellationToken = default)
     {
-        _take = 1;
-        return (await ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
+        var oldTake = _take;
+        try
+        {
+            _take = 1;
+            return (await ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
+        }
+        finally
+        {
+            _take = oldTake;
+        }
     }
 
     /// <inheritdoc/>
@@ -1032,6 +1011,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 queryable._whereParameters.Add(param.Key, param.Value);
             }
             queryable._tableNameOverride = tableNames[0];
+            queryable.UseParameterized = UseParameterized;
             return await queryable.CountAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -1064,19 +1044,40 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             return await AnyWithSplitTableAsync(null, cancellationToken).ConfigureAwait(false);
         }
 
-        var oldTake = _take;
-        try
+        var (sql, parameters) = BuildAnySql();
+        var (sql1, parameters1) = ToSqlString(sql, parameters);
+        var result = await _ado.ExecuteScalarAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
+        return result != null && result != DBNull.Value;
+    }
+
+    private (string Sql, Dictionary<string, object?> Parameters) BuildAnySql()
+    {
+        var effectiveEntityInfo = GetEffectiveEntityInfo();
+        var sb = new StringBuilder(256);
+
+        if (_dbProvider.DatabaseType == DatabaseType.SqlServer)
         {
-            _take = 1;
-            var (sql, parameters) = BuildSelectSql(countOnly: true);
-            var (sql1, parameters1) = ToSqlString(sql, parameters);
-            var result = await _ado.ExecuteScalarAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            return Convert.ToInt32(result) > 0;
+            sb.Append("SELECT TOP 1 1 FROM ");
         }
-        finally
+        else
         {
-            _take = oldTake;
+            sb.Append("SELECT 1 FROM ");
         }
+
+        sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+
+        if (_whereClauses.Count > 0)
+        {
+            sb.Append(" WHERE ");
+            sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+        }
+
+        if (_dbProvider.DatabaseType != DatabaseType.SqlServer)
+        {
+            sb.Append(" LIMIT 1");
+        }
+
+        return (sb.ToString(), _whereParameters);
     }
 
     private async Task<bool> AnyWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
@@ -1085,20 +1086,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         foreach (var tableName in tableNames)
         {
-            try
-            {
-                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-                CopyQueryState(queryable);
-                queryable._tableNameOverride = tableName;
+            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+            CopyQueryState(queryable);
+            queryable._tableNameOverride = tableName;
 
-                var hasAny = await queryable.AnyAsync(cancellationToken).ConfigureAwait(false);
-                if (hasAny)
-                    return true;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[TORM] Split table AnyAsync failed for table '{tableName}': {ex.Message}");
-            }
+            var hasAny = await queryable.AnyAsync(cancellationToken).ConfigureAwait(false);
+            if (hasAny)
+                return true;
         }
 
         return false;
@@ -1147,6 +1141,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <inheritdoc/>
     public virtual async IAsyncEnumerable<T> ToAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        if (_take == 0)
+            yield break;
+
         if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
         {
             await foreach (var item in ToAsyncEnumerableWithSplitTableAsync(null, cancellationToken).ConfigureAwait(false))
@@ -1205,7 +1202,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <summary>
     /// 是否使用参数化查询
     /// </summary>
-    public bool UseParameterized { get; set; }
+    public bool UseParameterized { get; set; } = true;
     /// <summary>
     /// 设置是否使用参数化查询
     /// </summary>

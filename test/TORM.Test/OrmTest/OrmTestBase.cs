@@ -170,6 +170,14 @@ public abstract class OrmTestBase
         if (dbType != DatabaseType.Sqlite)
         {
             await db.DbMaintenance.CreateDatabaseAsync();
+            await DropTablesByPatternAsync(db,
+                "split_log_%",
+                "split_log_week_%",
+                "split_log_quarter_%",
+                "split_log_year_%",
+                "split_log_day_%",
+                "row_count_log_%",
+                "hybrid_log_%").ConfigureAwait(false);
             await db.DbMaintenance.DropTableAsync<TestUser>();
             await db.DbMaintenance.DropTableAsync<TestOrder>();
             await db.DbMaintenance.DropTableAsync<TestJsonEntity>();
@@ -261,7 +269,12 @@ public abstract class OrmTestBase
     {
         if (connectionString.Contains("Data Source=") && !connectionString.Contains(":memory:"))
         {
-            var path = connectionString.Replace("Data Source=", "").Trim();
+            var path = connectionString.Replace("Data Source=", "", StringComparison.OrdinalIgnoreCase).Trim();
+            var semicolonIndex = path.IndexOf(';');
+            if (semicolonIndex >= 0)
+            {
+                path = path[..semicolonIndex].Trim();
+            }
             if (File.Exists(path)) try { File.Delete(path); } catch { }
         }
     }
@@ -274,6 +287,21 @@ public abstract class OrmTestBase
         foreach (var tableName in tableNames)
         {
             await db.DbMaintenance.DropTableAsync(tableName);
+        }
+    }
+
+    /// <summary>
+    /// 按名称模式删除测试残留分表。
+    /// </summary>
+    protected static async Task DropTablesByPatternAsync(OrmClient db, params string[] patterns)
+    {
+        foreach (var pattern in patterns)
+        {
+            var tableNames = await db.DbMaintenance.GetTableNamesByPatternAsync(pattern).ConfigureAwait(false);
+            foreach (var tableName in tableNames)
+            {
+                await db.DbMaintenance.DropTableAsync(tableName).ConfigureAwait(false);
+            }
         }
     }
 

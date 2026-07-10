@@ -357,13 +357,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         foreach (var tableName in tableNames)
         {
-            try
-            {
-                totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-            }
+            totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
         }
 
         return totalAffected;
@@ -385,6 +379,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         updatable._setColumnSqlExpressions = _setColumnSqlExpressions;
         updatable._setColumnSqlParams = _setColumnSqlParams;
         updatable._tableNameOverride = tableName;
+        updatable.UseParameterized = UseParameterized;
 
         return await updatable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -423,9 +418,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         if (updateColumns.Length == 0)
         {
-            var tableName = _dbProvider.QuoteName(GetTableName());
-            var sql = $"UPDATE {tableName} SET 1=1 WHERE 1=1";
-            return new() { (sql, new Dictionary<string, object?>()) };
+            return [];
         }
 
 
@@ -747,7 +740,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <summary>
     /// 是否使用参数化查询
     /// </summary>
-    public bool UseParameterized { get; set; }
+    public bool UseParameterized { get; set; } = true;
 
     /// <summary>
     /// 设置是否使用参数化查询

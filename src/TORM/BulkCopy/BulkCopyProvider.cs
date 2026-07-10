@@ -173,24 +173,12 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
             foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
             {
-                var finalTableName = await _rowCountSplitTableService.GetTableNameAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
-                await EnsureSplitTableExistsAsync(finalTableName, cancellationToken).ConfigureAwait(false);
-
-                var bulkCopy = CreateInstanceForTable(finalTableName);
-                var affected = await bulkCopy.BulkInsertAsync(groupEntities, cancellationToken).ConfigureAwait(false);
-                totalAffected += affected;
-                _rowCountSplitTableService.NotifyInserted(finalTableName, affected);
+                totalAffected += await BulkInsertRowCountSplitAsync(groupEntities, timeTableName, cancellationToken).ConfigureAwait(false);
             }
         }
         else if (_rowCountSplitTableService != null)
         {
-            var tableName = await _rowCountSplitTableService.GetTableNameAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
-
-            var bulkCopy = CreateInstanceForTable(tableName);
-            var affected = await bulkCopy.BulkInsertAsync(entityList, cancellationToken).ConfigureAwait(false);
-            totalAffected += affected;
-            _rowCountSplitTableService.NotifyInserted(tableName, affected);
+            totalAffected += await BulkInsertRowCountSplitAsync(entityList.ToArray(), baseTableName, cancellationToken).ConfigureAwait(false);
         }
         else if (_splitTableService != null)
         {
@@ -210,6 +198,92 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         }
 
         return totalAffected;
+    }
+
+    private async Task<int> BulkInsertRowCountSplitAsync(IReadOnlyList<T> entities, string baseTableName, CancellationToken cancellationToken)
+    {
+        if (_rowCountSplitTableService == null || entities.Count == 0)
+            return 0;
+
+        if (_rowCountSplitTableService is IRowCountSplitTableReservationService reservationService)
+        {
+            var reservations = await reservationService.ReserveTablesAsync(baseTableName, entities.Count, _ado, cancellationToken).ConfigureAwait(false);
+            var offset = 0;
+            var totalAffected = 0;
+
+            foreach (var reservation in reservations)
+            {
+                var chunk = entities.Skip(offset).Take(reservation.Count).ToArray();
+                try
+                {
+                    var affected = await BulkInsertChunkOnTableAsync(chunk, reservation.TableName, cancellationToken).ConfigureAwait(false);
+                    totalAffected += affected;
+                    if (affected < reservation.Count)
+                    {
+                        reservationService.ReleaseReservation(reservation.TableName, reservation.Count - affected);
+                    }
+                }
+                catch
+                {
+                    reservationService.ReleaseReservation(reservation.TableName, reservation.Count);
+                    throw;
+                }
+                offset += reservation.Count;
+            }
+
+            return totalAffected;
+        }
+
+        return await BulkInsertRowCountSplitFallbackAsync(entities, baseTableName, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> BulkInsertRowCountSplitFallbackAsync(IReadOnlyList<T> entities, string baseTableName, CancellationToken cancellationToken)
+    {
+        var totalAffected = 0;
+        var offset = 0;
+
+        while (offset < entities.Count)
+        {
+            var tableName = await _rowCountSplitTableService!.GetTableNameAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
+            var remainingCapacity = await GetRemainingRowCapacityAsync(tableName, cancellationToken).ConfigureAwait(false);
+            if (remainingCapacity <= 0)
+            {
+                _rowCountSplitTableService.NotifyInserted(tableName, _rowCountSplitTableService.MaxRowCount);
+                continue;
+            }
+
+            var count = Math.Min(remainingCapacity, entities.Count - offset);
+            var chunk = entities.Skip(offset).Take(count).ToArray();
+            var affected = await BulkInsertChunkOnTableAsync(chunk, tableName, cancellationToken).ConfigureAwait(false);
+            totalAffected += affected;
+            _rowCountSplitTableService.NotifyInserted(tableName, affected);
+            offset += count;
+        }
+
+        return totalAffected;
+    }
+
+    private async Task<int> BulkInsertChunkOnTableAsync(IReadOnlyList<T> entities, string tableName, CancellationToken cancellationToken)
+    {
+        await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
+
+        var bulkCopy = CreateInstanceForTable(tableName);
+        return await bulkCopy.BulkInsertAsync(entities, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> GetRemainingRowCapacityAsync(string tableName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var quotedTableName = _dbProvider.QuoteName(tableName);
+            var result = await _ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {quotedTableName}", null, cancellationToken).ConfigureAwait(false);
+            var currentCount = result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
+            return Math.Max(0, _rowCountSplitTableService!.MaxRowCount - currentCount);
+        }
+        catch
+        {
+            return _rowCountSplitTableService!.MaxRowCount;
+        }
     }
 
     /// <summary>

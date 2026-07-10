@@ -221,7 +221,7 @@ public class AdoProvider : IAdo
             var result = await command.ExecuteReaderAsync(CommandBehavior.Default, cancellationToken).ConfigureAwait(false);
 
             SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime()));
-            return result;
+            return new CommandBoundDbDataReader(result, command);
         }
         catch (Exception ex)
         {

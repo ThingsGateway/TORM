@@ -17,11 +17,11 @@ namespace TORM;
 /// 表名格式：{BaseTableName}_{Index}，如 MyTable_1, MyTable_2
 /// 混合策略时：{TimeTableName}_{Index}，如 MyTable_202401_1, MyTable_202401_2
 /// </summary>
-public sealed class RowCountSplitTableService : IRowCountSplitTableService
+public sealed class RowCountSplitTableService : IRowCountSplitTableService, IRowCountSplitTableReservationService
 {
     private readonly int _maxRowCount;
     private readonly ConcurrentDictionary<string, TableCacheInfo> _tableCache = new();
-    private readonly object _lock = new();
+    private readonly SemaphoreSlim _reservationLock = new(1, 1);
 
     /// <summary>
     /// 构造函数
@@ -52,7 +52,24 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
             }
         }
 
-        return await GetOrCreateTableAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
+        await _reservationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_tableCache.TryGetValue(cacheKey, out cacheInfo))
+            {
+                if (cacheInfo.CurrentCount < _maxRowCount)
+                {
+                    return cacheInfo.CurrentTableName;
+                }
+            }
+
+            var tableInfo = await GetOrCreateTableInfoAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
+            return tableInfo.CurrentTableName;
+        }
+        finally
+        {
+            _reservationLock.Release();
+        }
     }
 
     /// <inheritdoc/>
@@ -78,6 +95,9 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
     /// <param name="count">插入记录数</param>
     public void NotifyInserted(string tableName, int count)
     {
+        if (count <= 0)
+            return;
+
         var baseTableName = ExtractBaseTableName(tableName);
         if (baseTableName == null) return;
 
@@ -91,16 +111,77 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
         }
     }
 
-    private async Task<string> GetOrCreateTableAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)
+    async Task<IReadOnlyList<RowCountTableReservation>> IRowCountSplitTableReservationService.ReserveTablesAsync(
+        string baseTableName,
+        int requestedCount,
+        IAdo ado,
+        CancellationToken cancellationToken)
     {
-        lock (_lock)
+        if (requestedCount <= 0)
+            return [];
+
+        await _reservationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (_tableCache.TryGetValue(baseTableName, out var existingCache))
+            var result = new List<RowCountTableReservation>();
+            var remaining = requestedCount;
+
+            while (remaining > 0)
             {
-                if (existingCache.CurrentCount < _maxRowCount)
+                var cacheInfo = await GetReservationTableInfoAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
+                var available = _maxRowCount - cacheInfo.CurrentCount;
+                if (available <= 0)
                 {
-                    return existingCache.CurrentTableName;
+                    cacheInfo = MoveToNextTable(baseTableName, cacheInfo);
+                    available = _maxRowCount;
                 }
+
+                var reservedCount = Math.Min(remaining, available);
+                cacheInfo.CurrentCountField += reservedCount;
+                result.Add(new RowCountTableReservation(cacheInfo.CurrentTableName, reservedCount));
+                remaining -= reservedCount;
+            }
+
+            return result;
+        }
+        finally
+        {
+            _reservationLock.Release();
+        }
+    }
+
+    void IRowCountSplitTableReservationService.ReleaseReservation(string tableName, int count)
+    {
+        if (count <= 0)
+            return;
+
+        var baseTableName = ExtractBaseTableName(tableName);
+        if (baseTableName == null)
+            return;
+
+        if (!_tableCache.TryGetValue(baseTableName, out var cacheInfo) ||
+            !string.Equals(cacheInfo.CurrentTableName, tableName, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        int current;
+        int updated;
+        do
+        {
+            current = cacheInfo.CurrentCountField;
+            updated = Math.Max(0, current - count);
+        }
+        while (Interlocked.CompareExchange(ref cacheInfo.CurrentCountField, updated, current) != current);
+    }
+
+    private async Task<TableCacheInfo> GetOrCreateTableInfoAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)
+    {
+        if (_tableCache.TryGetValue(baseTableName, out var existingCache))
+        {
+            if (existingCache.CurrentCount < _maxRowCount)
+            {
+                return existingCache;
             }
         }
 
@@ -134,7 +215,30 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
 
         _tableCache[baseTableName] = cacheInfo;
 
-        return targetTableName;
+        return cacheInfo;
+    }
+
+    private async Task<TableCacheInfo> GetReservationTableInfoAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)
+    {
+        if (_tableCache.TryGetValue(baseTableName, out var existingCache))
+        {
+            return existingCache;
+        }
+
+        return await GetOrCreateTableInfoAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
+    }
+
+    private TableCacheInfo MoveToNextTable(string baseTableName, TableCacheInfo currentCache)
+    {
+        var currentIndex = ExtractTableIndex(currentCache.CurrentTableName, baseTableName);
+        var nextIndex = currentIndex > 0 ? currentIndex + 1 : 1;
+        var nextCache = new TableCacheInfo
+        {
+            CurrentTableName = $"{baseTableName}_{nextIndex}",
+            CurrentCountField = 0
+        };
+        _tableCache[baseTableName] = nextCache;
+        return nextCache;
     }
 
     private static async Task<(int MaxIndex, int MaxCount)> GetTableStatsAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)

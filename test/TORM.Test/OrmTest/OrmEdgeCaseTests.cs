@@ -221,12 +221,12 @@ public class OrmEdgeCaseTests : OrmTestBase
     public void Updatable_SetColumnsWithEmptyExpression_HandlesGracefully(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Updatable<TestUser>()
+        var list = db.Updatable<TestUser>()
             .SetColumns(x => new TestUser { })
             .Where(x => x.Id == 1)
-            .ToSql();
+            .ToSqlList();
 
-        Assert.Contains("UPDATE", sql);
+        Assert.Empty(list);
     }
 
     #endregion

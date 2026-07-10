@@ -44,14 +44,20 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         bulkCopy.DestinationTableName = GetTableName();
         bulkCopy.BatchSize = BatchSize;
 
-        using var dataTable = BuildDataTable(entities, insertColumns);
-        foreach (DataColumn dataColumn in dataTable.Columns)
+        foreach (var column in insertColumns)
         {
-            bulkCopy.ColumnMappings.Add(dataColumn.ColumnName, dataColumn.ColumnName);
+            bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
         }
 
-        await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
-        return dataTable.Rows.Count;
+        var totalRows = 0;
+        foreach (var batch in ChunkEntities(entities))
+        {
+            using var dataTable = BuildDataTable(batch, insertColumns);
+            await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
+            totalRows += dataTable.Rows.Count;
+        }
+
+        return totalRows;
     }
 
     /// <inheritdoc/>
@@ -223,6 +229,15 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         }
 
         return dataTable;
+    }
+
+    /// <summary>
+    /// 按 BatchSize 分块，避免一次性物化全部待写入数据。
+    /// </summary>
+    protected virtual IEnumerable<T[]> ChunkEntities(IEnumerable<T> entities)
+    {
+        var batchSize = BatchSize > 0 ? BatchSize : 100000;
+        return entities.Chunk(batchSize);
     }
 
     private string BuildCreateTempTableSql(string tempTableName, IReadOnlyList<EntityColumnInfo> columns)

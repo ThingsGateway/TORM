@@ -8,7 +8,9 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using System.Data.Common;
 using System.Linq.Expressions;
+using System.Text;
 using TouchSocket.Core;
 
 namespace TORM;
@@ -186,19 +188,24 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         var whereColumns = GetWhereColumns();
         var whereColumnNames = new HashSet<string>(whereColumns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
 
-        foreach (var col in whereColumns)
-        {
-            if (col.IsPrimaryKey)
-                continue;
+        return HasExactUniqueConstraint(whereColumnNames);
+    }
 
-            var hasUniqueIndex = _entityInfo.Indexes?.Any(idx =>
-                idx.IsUnique &&
-                whereColumnNames.IsSubsetOf(idx.Columns)) == true;
+    /// <summary>
+    /// 判断条件列是否精确匹配主键或唯一索引。
+    /// </summary>
+    protected bool HasExactUniqueConstraint(IReadOnlySet<string> whereColumnNames)
+    {
+        if (whereColumnNames.Count == 0)
+            return false;
 
-            if (!hasUniqueIndex)
-                return false;
-        }
-        return true;
+        var primaryKeyNames = new HashSet<string>(_entityInfo.PrimaryKeys.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
+        if (primaryKeyNames.Count > 0 && whereColumnNames.SetEquals(primaryKeyNames))
+            return true;
+
+        return _entityInfo.Indexes?.Any(idx =>
+            idx.IsUnique &&
+            whereColumnNames.SetEquals(idx.Columns)) == true;
     }
 
     /// <inheritdoc/>
@@ -210,35 +217,15 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
             return (new List<T>(), new List<T>());
 
         var whereColumns = GetWhereColumns();
-        var existingKeys = await QueryExistingKeysAsync(whereColumns, cancellationToken)
+        var existingKeys = await QueryExistingKeysAsync(whereColumns, entityList, cancellationToken)
             .ConfigureAwait(false);
         var toInsert = new List<T>(entityList.Count);
         var toUpdate = new List<T>(entityList.Count);
 
         foreach (var entity in entityList)
         {
-            bool exists = false;
-
-            foreach (var item in whereColumns)
-            {
-                var value = item.PropertyInfo.GetValueFast(entity);
-
-                if (!existingKeys.TryGetValue(item.ColumnName, out var hashSet))
-                    continue;
-
-                if (value == null || value == DBNull.Value)
-                {
-                    if (hashSet.Contains(null!))
-                        exists = true;
-                }
-                else if (hashSet.Contains(value))
-                {
-                    exists = true;
-                }
-
-                if (exists)
-                    break;
-            }
+            var key = CreateCompositeKey(entity, whereColumns);
+            var exists = existingKeys.Contains(key);
 
             if (exists)
                 toUpdate.Add(entity);
@@ -304,38 +291,139 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// 查询数据库中已存在的条件列值集合
     /// <para>优化策略：对每个条件列分别查询其 IN 值列表，但使用单次查询获取所有条件列的值。</para>
     /// </summary>
-    private async Task<Dictionary<string, HashSet<object>>> QueryExistingKeysAsync(IReadOnlyList<EntityColumnInfo> keyColumns, CancellationToken cancellationToken)
+    private async Task<HashSet<object?[]>> QueryExistingKeysAsync(IReadOnlyList<EntityColumnInfo> keyColumns, ICollection<T> entityList, CancellationToken cancellationToken)
     {
-        Dictionary<string, HashSet<object>> existingSet = new(keyColumns.Count);
+        var existingKeys = new HashSet<object?[]>(CompositeKeyComparer.Instance);
+        var effectiveEntityInfo = GetEffectiveEntityInfo();
+        var sql = new StringBuilder(512);
+        var parameters = new List<DbParameter>();
 
-        // 单主键场景：直接用 IN 查询该列值
-        // 多条件列场景：逐列查询，每列使用 IN 过滤减少数据量
-        foreach (var item in keyColumns)
+        sql.Append("SELECT ");
+        for (int i = 0; i < keyColumns.Count; i++)
         {
-            var ids = _entities.Select(e => item.PropertyInfo.GetValueFast(e)).Distinct().ToList();
-            if (ids.Count == 0)
+            if (i > 0) sql.Append(", ");
+            sql.Append(_dbProvider.QuoteName(keyColumns[i].ColumnName));
+        }
+        sql.Append(" FROM ");
+        sql.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+
+        var whereClauses = new List<string>(keyColumns.Count);
+        for (int i = 0; i < keyColumns.Count; i++)
+        {
+            var column = keyColumns[i];
+            var values = entityList
+                .Select(entity => column.PropertyInfo.GetValueFast(entity))
+                .Distinct()
+                .ToList();
+            var hasNull = values.Any(value => value == null || value == DBNull.Value);
+            var nonNullValues = values.Where(value => value != null && value != DBNull.Value).ToList();
+            var columnClauses = new List<string>(2);
+
+            if (nonNullValues.Count > 0)
             {
-                existingSet[item.ColumnName] = new HashSet<object>();
-                continue;
+                var parameterNames = new string[nonNullValues.Count];
+                for (int j = 0; j < nonNullValues.Count; j++)
+                {
+                    var parameterName = $"{_dbProvider.ParameterPrefix}k_{i}_{j}";
+                    parameterNames[j] = parameterName;
+                    var convertedValue = _dbProvider.DbBind.ConvertParameterValue(nonNullValues[j], column.PropertyType);
+                    parameters.Add(_dbProvider.CreateParameter(parameterName, convertedValue ?? DBNull.Value));
+                }
+
+                columnClauses.Add($"{_dbProvider.QuoteName(column.ColumnName)} IN ({string.Join(", ", parameterNames)})");
             }
 
-            ConditionalModel conditionalModel = new()
+            if (hasNull)
             {
-                FieldName = item.ColumnName,
-                FieldValue = ids,
-                ConditionalType = ConditionalType.In,
-            };
-            var datas = await _dbProvider.CreateQueryable<T>(_ado)
-                .Where(conditionalModel.GetFilterLambda<T>())
-                .Select<object>(item.ColumnName)
-                .Cast(item.PropertyType)
-                .ToHashSetAsync(cancellationToken)
-                .ConfigureAwait(false);
+                columnClauses.Add($"{_dbProvider.QuoteName(column.ColumnName)} IS NULL");
+            }
 
-            existingSet[item.ColumnName] = datas;
+            if (columnClauses.Count > 0)
+            {
+                whereClauses.Add($"({string.Join(" OR ", columnClauses)})");
+            }
         }
 
-        return existingSet;
+        if (whereClauses.Count > 0)
+        {
+            sql.Append(" WHERE ");
+            sql.AppendJoin(" AND ", whereClauses);
+        }
+
+        using var reader = await _ado.ExecuteReaderAsync(sql.ToString(), parameters.ToArray(), cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var key = new object?[keyColumns.Count];
+            for (int i = 0; i < keyColumns.Count; i++)
+            {
+                var rawValue = await reader.IsDBNullAsync(i, cancellationToken).ConfigureAwait(false) ? null : reader.GetValue(i);
+                key[i] = rawValue == null
+                    ? null
+                    : _dbProvider.DbBind.ConvertToClrValue(rawValue, keyColumns[i].PropertyType);
+            }
+            existingKeys.Add(key);
+        }
+
+        return existingKeys;
+    }
+
+    private static object?[] CreateCompositeKey(T entity, IReadOnlyList<EntityColumnInfo> keyColumns)
+    {
+        var key = new object?[keyColumns.Count];
+        for (int i = 0; i < keyColumns.Count; i++)
+        {
+            var value = keyColumns[i].PropertyInfo.GetValueFast(entity);
+            key[i] = value == DBNull.Value ? null : value;
+        }
+        return key;
+    }
+
+    private sealed class CompositeKeyComparer : IEqualityComparer<object?[]>
+    {
+        public static readonly CompositeKeyComparer Instance = new();
+
+        public bool Equals(object?[]? x, object?[]? y)
+        {
+            if (ReferenceEquals(x, y))
+                return true;
+            if (x == null || y == null || x.Length != y.Length)
+                return false;
+
+            for (int i = 0; i < x.Length; i++)
+            {
+                if (x[i] is byte[] leftBytes && y[i] is byte[] rightBytes)
+                {
+                    if (!leftBytes.SequenceEqual(rightBytes))
+                        return false;
+                    continue;
+                }
+
+                if (!Equals(x[i], y[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        public int GetHashCode(object?[] obj)
+        {
+            var hashCode = new HashCode();
+            foreach (var item in obj)
+            {
+                if (item is byte[] bytes)
+                {
+                    foreach (var value in bytes)
+                    {
+                        hashCode.Add(value);
+                    }
+                }
+                else
+                {
+                    hashCode.Add(item);
+                }
+            }
+            return hashCode.ToHashCode();
+        }
     }
 
     /// <summary>

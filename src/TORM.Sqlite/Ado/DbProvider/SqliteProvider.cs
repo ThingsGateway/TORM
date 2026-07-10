@@ -42,7 +42,7 @@ public sealed class SqliteProvider : IDbProvider
     /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)
     {
-        return new SqliteConnection(connectionString);
+        return new SqliteConnection(SqliteDbMaintenance.CleanConnectionString(connectionString));
     }
 
     /// <inheritdoc/>

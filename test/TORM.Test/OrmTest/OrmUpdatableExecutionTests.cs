@@ -178,6 +178,7 @@ public class OrmUpdatableExecutionTests : OrmTestBase
 
             var newUser = new TestUser { Name = "Alice", Age = 30 };
             var affected = await db.Updatable(newUser)
+                .UpdateColumns(nameof(TestUser.Age))
                 .WhereColumns("Name")
                 .ExecuteAsync();
 
