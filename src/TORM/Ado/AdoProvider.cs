@@ -288,8 +288,8 @@ public class AdoProvider : IAdo
         if (DbConnection != null)
         {
             await DbConnection.DisposeAsync().ConfigureAwait(false);
-            DbConnection = null!;
             await DbProvider.AdoCleanAsync(this).ConfigureAwait(false);
+            DbConnection = null!;
         }
     }
 
@@ -299,9 +299,12 @@ public class AdoProvider : IAdo
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _transaction?.Dispose();
         _transaction = null;
-        DbConnection?.Dispose();
-        DbConnection = null!;
-        DbProvider?.AdoClean(this);
+        if (DbConnection != null)
+        {
+            DbConnection.Dispose();
+            DbProvider?.AdoClean(this);
+            DbConnection = null!;
+        }
     }
 
 }
