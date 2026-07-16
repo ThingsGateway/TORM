@@ -8,15 +8,15 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
+using System.Data.Common;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace TORM;
 
 /// <summary>
 /// SQLite数据库维护实现
 /// </summary>
-public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
+public sealed class SqliteDbMaintenance : DbMaintenanceBase
 {
     private readonly string? _journalMode;
     private readonly string? _synchronous;
@@ -112,14 +112,15 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
         if (string.IsNullOrWhiteSpace(connectionString))
             return null;
 
-        // 正则匹配 Data Source=xxx;
-        var match = SqlitePath().Match(connectionString);
-        if (!match.Success)
+        var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        var key = FindOptionKey(builder, "DataSource", "Filename");
+        if (key == null)
             return null;
 
-        var path = match.Groups["path"].Value.Trim();
+        var path = Convert.ToString(builder[key], System.Globalization.CultureInfo.InvariantCulture)?.Trim();
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
 
-        // 内存数据库特殊处理
         if (path.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
             return null;
 
@@ -133,47 +134,38 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
 
     internal static (string CleanedConnectionString, string? JournalMode, string? Synchronous) NormalizeConnectionString(string connectionString)
     {
-        var (journalMode, cleanedConnectionString) = ParseAndRemoveJournalMode(connectionString);
-        var (synchronous, finalConnectionString) = ParseAndRemoveSynchronous(cleanedConnectionString);
-        return (finalConnectionString, journalMode, synchronous);
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return (connectionString, null, null);
+
+        var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        var journalMode = RemoveOption(builder, "JournalMode");
+        var synchronous = RemoveOption(builder, "Synchronous");
+        return (builder.ConnectionString, journalMode, synchronous);
     }
 
-    private static (string? JournalMode, string CleanedConnectionString) ParseAndRemoveJournalMode(string connectionString)
+    /// <summary>
+    /// 从结构化连接串中读取并移除指定选项，返回值供数据库创建后应用 PRAGMA。
+    /// </summary>
+    private static string? RemoveOption(DbConnectionStringBuilder builder, params string[] normalizedNames)
     {
-        if (string.IsNullOrWhiteSpace(connectionString))
-            return (null, connectionString);
+        var key = FindOptionKey(builder, normalizedNames);
+        if (key == null)
+            return null;
 
-        var match = JournalModeRegex().Match(connectionString);
-        if (match.Success)
-        {
-            var journalMode = match.Groups["mode"].Value.Trim();
-            var cleaned = JournalModeRegex().Replace(connectionString, "").Trim();
-            while (cleaned.Contains(";;"))
-                cleaned = cleaned.Replace(";;", ";");
-            cleaned = cleaned.TrimStart(';').TrimEnd(';');
-            return (journalMode, cleaned);
-        }
-
-        return (null, connectionString);
+        var value = Convert.ToString(builder[key], System.Globalization.CultureInfo.InvariantCulture)?.Trim();
+        builder.Remove(key);
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    private static (string? Synchronous, string CleanedConnectionString) ParseAndRemoveSynchronous(string connectionString)
+    /// <summary>
+    /// 按忽略空格和大小写的规则查找连接串选项原始键名。
+    /// </summary>
+    private static string? FindOptionKey(DbConnectionStringBuilder builder, params string[] normalizedNames)
     {
-        if (string.IsNullOrWhiteSpace(connectionString))
-            return (null, connectionString);
-
-        var match = SynchronousRegex().Match(connectionString);
-        if (match.Success)
-        {
-            var synchronous = match.Groups["mode"].Value.Trim();
-            var cleaned = SynchronousRegex().Replace(connectionString, "").Trim();
-            while (cleaned.Contains(";;"))
-                cleaned = cleaned.Replace(";;", ";");
-            cleaned = cleaned.TrimStart(';').TrimEnd(';');
-            return (synchronous, cleaned);
-        }
-
-        return (null, connectionString);
+        var names = normalizedNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return builder.Keys
+            .Cast<string>()
+            .FirstOrDefault(key => names.Contains(key.Replace(" ", string.Empty, StringComparison.Ordinal)));
     }
 
     /// <inheritdoc/>
@@ -364,12 +356,4 @@ public sealed partial class SqliteDbMaintenance : DbMaintenanceBase
         return indexes;
     }
 
-    [GeneratedRegex(@"Data Source\s*=\s*(?<path>[^;]+)", RegexOptions.IgnoreCase, "zh-CN")]
-    private static partial Regex SqlitePath();
-
-    [GeneratedRegex(@"Journal\s*Mode\s*=\s*(?<mode>[^;]+)", RegexOptions.IgnoreCase, "zh-CN")]
-    private static partial Regex JournalModeRegex();
-
-    [GeneratedRegex(@"Synchronous\s*=\s*(?<mode>[^;]+)", RegexOptions.IgnoreCase, "zh-CN")]
-    private static partial Regex SynchronousRegex();
 }

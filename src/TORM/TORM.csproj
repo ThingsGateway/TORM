@@ -28,11 +28,16 @@
 		<EmbeddedResource Include="Localization\*.json" />
 	</ItemGroup>
 
-	<ItemGroup Condition="! $([System.String]::Copy('$(SolutionName)').StartsWith('ThingsGatewayRuntimeAll'))">
+	<!-- 检测同级 TUtility 源码，存在时直接使用项目引用，不再依赖解决方案名称。 -->
+	<PropertyGroup>
+		<UseLocalWorkspaceReferences Condition="Exists('..\..\..\TUtility\src\TUtility\TUtility.csproj')">true</UseLocalWorkspaceReferences>
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(UseLocalWorkspaceReferences)' != 'true'">
 		<PackageReference Include="TUtility" Version="$(TUtilityVersion)" />
 	</ItemGroup>
 
-	<ItemGroup Condition="  $([System.String]::Copy('$(SolutionName)').StartsWith('ThingsGatewayRuntimeAll'))">
+	<ItemGroup Condition="'$(UseLocalWorkspaceReferences)' == 'true'">
 		<ProjectReference Include="..\..\..\TUtility\src\TUtility\TUtility.csproj" />
 	</ItemGroup>
 
