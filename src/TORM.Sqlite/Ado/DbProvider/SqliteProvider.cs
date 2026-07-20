@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using Microsoft.Data.Sqlite;
+using System.Collections.Concurrent;
 using System.Data.Common;
 
 namespace TORM;
@@ -18,8 +19,28 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteProvider : IDbProvider
 {
+    /// <summary>
+    /// 按连接串跟踪仍在使用 SQLite 连接池的提供程序实例，确保仅最后一个实例释放时清理连接池。
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, SqlitePoolUsage> PoolUsages = new(StringComparer.Ordinal);
+
     private ISqlBuilder? _sqlBuilder;
     private IDbBind? _dbBind;
+
+    /// <summary>
+    /// 串行化当前提供程序实例的连接池登记与释放，避免重复计数。
+    /// </summary>
+    private readonly object _poolUsageLock = new();
+
+    /// <summary>
+    /// 当前提供程序实例登记的连接池键。
+    /// </summary>
+    private string? _poolUsageKey;
+
+    /// <summary>
+    /// 当前提供程序实例持有的连接池使用状态。
+    /// </summary>
+    private SqlitePoolUsage? _poolUsage;
 
     /// <inheritdoc/>
     public DatabaseType DatabaseType => DatabaseType.Sqlite;
@@ -42,7 +63,9 @@ public sealed class SqliteProvider : IDbProvider
     /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)
     {
-        return new SqliteConnection(SqliteDbMaintenance.CleanConnectionString(connectionString));
+        var cleanedConnectionString = SqliteDbMaintenance.CleanConnectionString(connectionString);
+        RegisterPoolUsage(cleanedConnectionString);
+        return new SqliteConnection(cleanedConnectionString);
     }
 
     /// <inheritdoc/>
@@ -80,17 +103,106 @@ public sealed class SqliteProvider : IDbProvider
         => new SqliteCodeFirst(ado, this, dbMaintenance);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// 同连接串仍有其他客户端时只归还自身连接；最后一个客户端释放时清理共享池并释放数据库文件句柄。
+    /// </remarks>
     public void AdoClean(IAdo ado)
     {
-        try
+        SqlitePoolUsage? usage;
+        string? usageKey;
+        lock (_poolUsageLock)
         {
-            if (ado.DbConnection is SqliteConnection sqliteConnection)
-                Microsoft.Data.Sqlite.SqliteConnection.ClearPool(sqliteConnection);
+            usage = _poolUsage;
+            usageKey = _poolUsageKey;
+            _poolUsage = null;
+            _poolUsageKey = null;
         }
-        catch
-        {
 
+        if (usage == null || usageKey == null || ado.DbConnection is not SqliteConnection sqliteConnection)
+        {
+            return;
         }
+
+        lock (usage.SyncRoot)
+        {
+            usage.OwnerCount--;
+            if (usage.OwnerCount > 0)
+            {
+                return;
+            }
+
+            usage.IsRetired = true;
+            try
+            {
+                SqliteConnection.ClearPool(sqliteConnection);
+            }
+            finally
+            {
+                RemovePoolUsage(usageKey, usage);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 为当前提供程序实例登记连接池使用权，并避开正在退出的旧状态对象。
+    /// </summary>
+    private void RegisterPoolUsage(string connectionString)
+    {
+        lock (_poolUsageLock)
+        {
+            if (_poolUsage != null)
+            {
+                return;
+            }
+
+            while (true)
+            {
+                var usage = PoolUsages.GetOrAdd(connectionString, static _ => new SqlitePoolUsage());
+                lock (usage.SyncRoot)
+                {
+                    if (usage.IsRetired)
+                    {
+                        RemovePoolUsage(connectionString, usage);
+                        continue;
+                    }
+
+                    usage.OwnerCount++;
+                    _poolUsageKey = connectionString;
+                    _poolUsage = usage;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 仅在字典仍引用指定状态对象时移除连接池使用记录，防止误删后续登记的新状态。
+    /// </summary>
+    private static void RemovePoolUsage(string connectionString, SqlitePoolUsage usage)
+    {
+        ((ICollection<KeyValuePair<string, SqlitePoolUsage>>)PoolUsages)
+            .Remove(new KeyValuePair<string, SqlitePoolUsage>(connectionString, usage));
+    }
+
+    /// <summary>
+    /// 保存单个 SQLite 连接池的活动提供程序数量与退出状态。
+    /// </summary>
+    private sealed class SqlitePoolUsage
+    {
+        /// <summary>
+        /// 串行化同一连接池的登记、释放和清理。
+        /// </summary>
+        public object SyncRoot { get; } = new();
+
+        /// <summary>
+        /// 当前仍持有该连接池使用权的提供程序数量。
+        /// </summary>
+        public int OwnerCount { get; set; }
+
+        /// <summary>
+        /// 指示该状态是否已经进入最终清理，后续登记必须创建新状态。
+        /// </summary>
+        public bool IsRetired { get; set; }
     }
 
     /// <inheritdoc/>

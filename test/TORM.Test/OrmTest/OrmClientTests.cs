@@ -196,6 +196,68 @@ public class OrmClientTests : OrmTestBase
         // 如果没有抛出异常，测试通过
     }
 
+    /// <summary>
+    /// 释放同库的另一个 SQLite 客户端时，不得让仍在使用的连接句柄失效。
+    /// </summary>
+    [Fact]
+    public async Task OrmClient_DisposeSqlitePeer_DoesNotInvalidateOpenConnection()
+    {
+        var filePath = Path.Combine(Path.GetTempPath(), $"torm_sqlite_concurrency_{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={filePath}";
+        try
+        {
+            await using (var activeClient = new OrmClient(new ConnectionConfig
+            {
+                DatabaseType = DatabaseType.Sqlite,
+                ConnectionString = connectionString
+            }))
+            {
+                await activeClient.CodeFirst!.InitTableAsync<TestUser>();
+                await activeClient.Insertable(CreateTestUser()).ExecuteAsync();
+                await activeClient.Ado.GetOpenedConnectionAsync();
+                await Task.WhenAll(
+                    QuerySqliteRepeatedlyAsync(activeClient, 200),
+                    DisposeSqlitePeersRepeatedlyAsync(connectionString, 200));
+            }
+
+            File.Delete(filePath);
+            Assert.False(File.Exists(filePath));
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    /// <summary>
+    /// 在固定客户端上连续查询，放大连接池被并发清理时的竞态窗口。
+    /// </summary>
+    private static async Task QuerySqliteRepeatedlyAsync(OrmClient client, int count)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            var user = await client.Queryable<TestUser>().FirstAsync();
+            Assert.NotNull(user);
+            Assert.Equal("Alice", user.Name);
+        }
+    }
+
+    /// <summary>
+    /// 反复创建和释放同连接串客户端，模拟多个历史请求交错结束的场景。
+    /// </summary>
+    private static async Task DisposeSqlitePeersRepeatedlyAsync(string connectionString, int count)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            await using var peerClient = new OrmClient(new ConnectionConfig
+            {
+                DatabaseType = DatabaseType.Sqlite,
+                ConnectionString = connectionString
+            });
+            await peerClient.Ado.GetOpenedConnectionAsync();
+        }
+    }
+
     #endregion
 
     #region OrmClient - Transaction
