@@ -85,4 +85,10 @@ public sealed class MySqlSqlBuilder : SqlBuilderBase
     {
         return $"{leftSql} DIV {rightSql}";
     }
+
+    /// <inheritdoc/>
+    public override string GetTimeBucketIndexExpression(string quotedColumnSql, string originParameterSql, string bucketMillisecondsParameterSql)
+    {
+        return $"TIMESTAMPDIFF(MICROSECOND, {originParameterSql}, {quotedColumnSql}) DIV ({bucketMillisecondsParameterSql} * 1000)";
+    }
 }

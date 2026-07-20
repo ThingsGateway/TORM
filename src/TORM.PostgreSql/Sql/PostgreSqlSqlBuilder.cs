@@ -105,4 +105,16 @@ public sealed class PostgreSqlSqlBuilder : SqlBuilderBase
             _ => throw new NotSupportedException($"Unsupported DateTime property: {datePart}")
         };
     }
+
+    /// <inheritdoc/>
+    public override string GetTimeBucketIndexExpression(string quotedColumnSql, string originParameterSql, string bucketMillisecondsParameterSql)
+    {
+        return $"FLOOR(EXTRACT(EPOCH FROM ({quotedColumnSql} - {originParameterSql})) * 1000 / {bucketMillisecondsParameterSql})::bigint";
+    }
+
+    /// <inheritdoc/>
+    public override string GetBooleanToIntegerExpression(string quotedColumnSql)
+    {
+        return $"CASE WHEN {quotedColumnSql} THEN 1 ELSE 0 END";
+    }
 }

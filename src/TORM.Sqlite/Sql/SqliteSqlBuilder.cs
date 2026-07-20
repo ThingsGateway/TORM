@@ -102,4 +102,10 @@ public sealed class SqliteSqlBuilder : SqlBuilderBase
             _ => throw new NotSupportedException($"Unsupported DateTime property: {datePart}")
         };
     }
+
+    /// <inheritdoc/>
+    public override string GetTimeBucketIndexExpression(string quotedColumnSql, string originParameterSql, string bucketMillisecondsParameterSql)
+    {
+        return $"CAST((((CAST(strftime('%s', {quotedColumnSql}) AS INTEGER) - CAST(strftime('%s', {originParameterSql}) AS INTEGER)) * 1000) + CAST(substr(strftime('%f', {quotedColumnSql}), 4, 3) AS INTEGER) - CAST(substr(strftime('%f', {originParameterSql}), 4, 3) AS INTEGER)) / {bucketMillisecondsParameterSql} AS INTEGER)";
+    }
 }

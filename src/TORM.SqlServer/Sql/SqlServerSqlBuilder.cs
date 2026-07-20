@@ -157,4 +157,10 @@ public sealed class SqlServerSqlBuilder : SqlBuilderBase
         var lengthPart = length >= 0 ? $", {length}" : "";
         return $"SUBSTRING({quotedColumnSql}, {startIndex}{lengthPart})";
     }
+
+    /// <inheritdoc/>
+    public override string GetTimeBucketIndexExpression(string quotedColumnSql, string originParameterSql, string bucketMillisecondsParameterSql)
+    {
+        return $"DATEDIFF_BIG(MILLISECOND, {originParameterSql}, {quotedColumnSql}) / {bucketMillisecondsParameterSql}";
+    }
 }

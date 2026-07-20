@@ -1,0 +1,296 @@
+using System.Globalization;
+using System.Linq.Expressions;
+using System.Text;
+
+namespace TORM;
+
+/// <summary>
+/// 为实体查询提供数据库侧时间桶聚合能力。
+/// </summary>
+public partial class OrmQueryableProvider<T> where T : class
+{
+    /// <summary>
+    /// 数据库结果中桶编号列的固定别名。
+    /// </summary>
+    private const string TimeBucketIndexAlias = "_torm_bucket_index";
+
+    /// <summary>
+    /// 数据库结果中聚合数值列的固定别名。
+    /// </summary>
+    private const string TimeBucketValueAlias = "_torm_bucket_value";
+
+    /// <summary>
+    /// 数据库结果中聚合状态列的固定别名。
+    /// </summary>
+    private const string TimeBucketStateAlias = "_torm_bucket_state";
+
+    /// <summary>
+    /// 联合数据源中桶内排序时间列的固定别名。
+    /// </summary>
+    private const string TimeBucketTimeAlias = "_torm_bucket_time";
+
+    /// <summary>
+    /// 首末值窗口查询中行号列的固定别名。
+    /// </summary>
+    private const string TimeBucketRowNumberAlias = "_torm_bucket_row_number";
+
+    /// <inheritdoc/>
+    public async Task<List<OrmTimeBucketResult<TValue>>> ToTimeBucketListAsync<TValue>(
+        Expression<Func<T, DateTime>> timeSelector,
+        Expression<Func<T, TValue>> valueSelector,
+        Expression<Func<T, bool>> stateSelector,
+        OrmTimeBucketQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(timeSelector);
+        ArgumentNullException.ThrowIfNull(valueSelector);
+        ArgumentNullException.ThrowIfNull(stateSelector);
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.BucketMilliseconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(query.BucketMilliseconds), "时间桶宽度必须大于零。");
+        if (query.Take <= 0)
+            throw new ArgumentOutOfRangeException(nameof(query.Take), "时间桶返回上限必须大于零。");
+
+        var tables = await GetTimeBucketTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        if (tables.Count == 0)
+            return [];
+
+        var timeColumn = ResolveTimeBucketColumn(timeSelector);
+        var valueColumn = ResolveTimeBucketColumn(valueSelector);
+        var stateColumn = ResolveTimeBucketColumn(stateSelector);
+        var parameters = new Dictionary<string, object?>(_whereParameters);
+        var originParameter = AddTimeBucketParameter(parameters, "origin", query.Origin, typeof(DateTime));
+        var bucketParameter = AddTimeBucketParameter(parameters, "milliseconds", query.BucketMilliseconds, typeof(int));
+        var sql = BuildTimeBucketSql(
+            tables,
+            timeColumn,
+            valueColumn,
+            stateColumn,
+            originParameter,
+            bucketParameter,
+            query.Aggregation,
+            query.Take);
+        var (commandSql, commandParameters) = ToSqlString(sql, parameters);
+        var result = new List<OrmTimeBucketResult<TValue>>();
+        using var reader = await _ado.ExecuteReaderAsync(commandSql, commandParameters, cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            result.Add(new OrmTimeBucketResult<TValue>
+            {
+                BucketIndex = Convert.ToInt64(reader[TimeBucketIndexAlias], CultureInfo.InvariantCulture),
+                Value = ConvertTimeBucketValue<TValue>(reader[TimeBucketValueAlias]),
+                State = Convert.ToInt32(reader[TimeBucketStateAlias], CultureInfo.InvariantCulture) != 0
+            });
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 解析当前查询实际覆盖的普通表或分表名称。
+    /// </summary>
+    /// <param name="cancellationToken">分表元数据读取取消令牌。</param>
+    /// <returns>参与当前时间桶查询的物理表名。</returns>
+    private async Task<IReadOnlyList<string>> GetTimeBucketTableNamesAsync(CancellationToken cancellationToken)
+    {
+        if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
+            return await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+        return [GetTableName()];
+    }
+
+    /// <summary>
+    /// 从单列选择表达式解析实体列元数据。
+    /// </summary>
+    /// <typeparam name="TProperty">列的 CLR 类型。</typeparam>
+    /// <param name="selector">单列选择表达式。</param>
+    /// <returns>对应的实体列元数据。</returns>
+    private EntityColumnInfo ResolveTimeBucketColumn<TProperty>(Expression<Func<T, TProperty>> selector)
+    {
+        var propertyNames = ExpressionHelper.ExtractPropertyNames(selector);
+        if (propertyNames.Count != 1)
+            throw new NotSupportedException("时间桶查询的每个选择器必须只包含一个实体属性。");
+        var propertyName = propertyNames.Single();
+        return _entityInfo.Columns.FirstOrDefault(column => string.Equals(column.PropertyName, propertyName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"属性 {propertyName} 未映射到数据库列。");
+    }
+
+    /// <summary>
+    /// 添加不会与筛选参数冲突的时间桶内部参数。
+    /// </summary>
+    /// <param name="parameters">当前查询参数。</param>
+    /// <param name="suffix">内部参数用途后缀。</param>
+    /// <param name="value">参数值。</param>
+    /// <param name="propertyType">参数对应的实体属性类型。</param>
+    /// <returns>可直接写入 SQL 的参数名。</returns>
+    private string AddTimeBucketParameter(Dictionary<string, object?> parameters, string suffix, object value, Type propertyType)
+    {
+        var index = 0;
+        string parameterName;
+        do
+        {
+            parameterName = $"{_dbProvider.ParameterPrefix}torm_bucket_{suffix}_{index++}";
+        }
+        while (parameters.ContainsKey(parameterName));
+        parameters.Add(parameterName, _dbProvider.DbBind.ConvertParameterValue(value, propertyType));
+        return parameterName;
+    }
+
+    /// <summary>
+    /// 构建跨物理分表联合后再统一聚合的时间桶 SQL。
+    /// </summary>
+    /// <param name="tables">参与查询的物理表。</param>
+    /// <param name="timeColumn">时间列元数据。</param>
+    /// <param name="valueColumn">数值列元数据。</param>
+    /// <param name="stateColumn">状态列元数据。</param>
+    /// <param name="originParameter">查询起点参数名。</param>
+    /// <param name="bucketParameter">桶宽参数名。</param>
+    /// <param name="aggregation">数值聚合方式。</param>
+    /// <param name="take">最多返回的桶数量。</param>
+    /// <returns>可由当前数据库提供程序执行的参数化 SQL。</returns>
+    private string BuildTimeBucketSql(
+        IReadOnlyList<string> tables,
+        EntityColumnInfo timeColumn,
+        EntityColumnInfo valueColumn,
+        EntityColumnInfo stateColumn,
+        string originParameter,
+        string bucketParameter,
+        OrmTimeBucketAggregation aggregation,
+        int take)
+    {
+        var quotedTime = _dbProvider.QuoteName(timeColumn.ColumnName);
+        var quotedValue = _dbProvider.QuoteName(valueColumn.ColumnName);
+        var quotedState = _dbProvider.QuoteName(stateColumn.ColumnName);
+        var bucketExpression = _dbProvider.SqlBuilder.GetTimeBucketIndexExpression(quotedTime, originParameter, bucketParameter);
+        var stateExpression = _dbProvider.SqlBuilder.GetBooleanToIntegerExpression(quotedState);
+        var builder = new StringBuilder(1024 + tables.Count * 256);
+        builder.Append("WITH _torm_bucket_source AS (");
+        for (var index = 0; index < tables.Count; index++)
+        {
+            if (index > 0)
+                builder.Append(" UNION ALL ");
+            builder.Append("SELECT ");
+            builder.Append(bucketExpression);
+            builder.Append(" AS ");
+            builder.Append(TimeBucketIndexAlias);
+            builder.Append(", ");
+            builder.Append(quotedTime);
+            builder.Append(" AS ");
+            builder.Append(TimeBucketTimeAlias);
+            builder.Append(", ");
+            builder.Append(quotedValue);
+            builder.Append(" AS ");
+            builder.Append(TimeBucketValueAlias);
+            builder.Append(", ");
+            builder.Append(stateExpression);
+            builder.Append(" AS ");
+            builder.Append(TimeBucketStateAlias);
+            builder.Append(" FROM ");
+            builder.Append(QuoteTimeBucketTable(tables[index]));
+            AppendTimeBucketWhere(builder);
+        }
+        builder.Append(')');
+        AppendTimeBucketAggregate(builder, aggregation);
+        _dbProvider.SqlBuilder.AppendPageSql(builder, take, null, $"{TimeBucketIndexAlias} ASC");
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// 为单个物理表追加当前查询已经收集的筛选条件。
+    /// </summary>
+    /// <param name="builder">正在构建的时间桶 SQL。</param>
+    private void AppendTimeBucketWhere(StringBuilder builder)
+    {
+        if (_whereClauses.Count == 0)
+            return;
+        builder.Append(" WHERE ");
+        builder.AppendJoin(" AND ", _whereClauses.Select(clause => $"({clause})"));
+    }
+
+    /// <summary>
+    /// 根据聚合方式追加普通聚合或首末值窗口查询。
+    /// </summary>
+    /// <param name="builder">正在构建的时间桶 SQL。</param>
+    /// <param name="aggregation">数值聚合方式。</param>
+    private static void AppendTimeBucketAggregate(StringBuilder builder, OrmTimeBucketAggregation aggregation)
+    {
+        if (aggregation is OrmTimeBucketAggregation.First or OrmTimeBucketAggregation.Last)
+        {
+            var direction = aggregation == OrmTimeBucketAggregation.First ? "ASC" : "DESC";
+            builder.Append(", _torm_bucket_ranked AS (SELECT ");
+            builder.Append(TimeBucketIndexAlias);
+            builder.Append(", ");
+            builder.Append(TimeBucketValueAlias);
+            builder.Append(", ");
+            builder.Append(TimeBucketStateAlias);
+            builder.Append(", ROW_NUMBER() OVER (PARTITION BY ");
+            builder.Append(TimeBucketIndexAlias);
+            builder.Append(" ORDER BY ");
+            builder.Append(TimeBucketTimeAlias);
+            builder.Append(' ');
+            builder.Append(direction);
+            builder.Append(") AS ");
+            builder.Append(TimeBucketRowNumberAlias);
+            builder.Append(" FROM _torm_bucket_source) SELECT ");
+            builder.Append(TimeBucketIndexAlias);
+            builder.Append(", ");
+            builder.Append(TimeBucketValueAlias);
+            builder.Append(", ");
+            builder.Append(TimeBucketStateAlias);
+            builder.Append(" FROM _torm_bucket_ranked WHERE ");
+            builder.Append(TimeBucketRowNumberAlias);
+            builder.Append(" = 1");
+            return;
+        }
+
+        var aggregateFunction = aggregation switch
+        {
+            OrmTimeBucketAggregation.Average => "AVG",
+            OrmTimeBucketAggregation.Minimum => "MIN",
+            OrmTimeBucketAggregation.Maximum => "MAX",
+            _ => throw new ArgumentOutOfRangeException(nameof(aggregation), aggregation, "不支持的时间桶聚合方式。")
+        };
+        builder.Append(" SELECT ");
+        builder.Append(TimeBucketIndexAlias);
+        builder.Append(", ");
+        builder.Append(aggregateFunction);
+        builder.Append('(');
+        builder.Append(TimeBucketValueAlias);
+        builder.Append(") AS ");
+        builder.Append(TimeBucketValueAlias);
+        builder.Append(", MIN(");
+        builder.Append(TimeBucketStateAlias);
+        builder.Append(") AS ");
+        builder.Append(TimeBucketStateAlias);
+        builder.Append(" FROM _torm_bucket_source GROUP BY ");
+        builder.Append(TimeBucketIndexAlias);
+    }
+
+    /// <summary>
+    /// 安全引用可能携带模式前缀的物理表名。
+    /// </summary>
+    /// <param name="tableName">物理表名。</param>
+    /// <returns>按当前数据库方言引用后的表名。</returns>
+    private string QuoteTimeBucketTable(string tableName)
+    {
+        return string.Join('.', tableName.Split('.').Select(part =>
+        {
+            var escaped = part.Replace(_dbProvider.QuoteRight, _dbProvider.QuoteRight + _dbProvider.QuoteRight, StringComparison.Ordinal);
+            return $"{_dbProvider.QuoteLeft}{escaped}{_dbProvider.QuoteRight}";
+        }));
+    }
+
+    /// <summary>
+    /// 把数据库聚合值转换为调用方选择列的 CLR 类型。
+    /// </summary>
+    /// <typeparam name="TValue">目标数值类型。</typeparam>
+    /// <param name="value">数据库读取值。</param>
+    /// <returns>完成数据库类型归一化后的数值。</returns>
+    private static TValue ConvertTimeBucketValue<TValue>(object value)
+    {
+        if (value == DBNull.Value)
+            return default!;
+        if (value is TValue typedValue)
+            return typedValue;
+        var targetType = Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue);
+        return (TValue)Convert.ChangeType(value, targetType, CultureInfo.InvariantCulture);
+    }
+}

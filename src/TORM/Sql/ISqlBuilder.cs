@@ -114,4 +114,20 @@ public interface ISqlBuilder
     /// <param name="rightSql">右侧表达式SQL</param>
     /// <returns>数据库方言对应的整数除法SQL表达式</returns>
     string GetIntegerDivideExpression(string leftSql, string rightSql);
+
+    /// <summary>
+    /// 获取以指定起点和毫秒宽度计算零基时间桶编号的 SQL 表达式。
+    /// </summary>
+    /// <param name="quotedColumnSql">已经引用的时间列。</param>
+    /// <param name="originParameterSql">查询起点参数。</param>
+    /// <param name="bucketMillisecondsParameterSql">桶宽毫秒参数。</param>
+    /// <returns>数据库方言对应的整数桶编号表达式。</returns>
+    string GetTimeBucketIndexExpression(string quotedColumnSql, string originParameterSql, string bucketMillisecondsParameterSql);
+
+    /// <summary>
+    /// 获取把布尔列转换为零或一的 SQL 表达式。
+    /// </summary>
+    /// <param name="quotedColumnSql">已经引用的布尔列。</param>
+    /// <returns>数据库方言对应的整数状态表达式。</returns>
+    string GetBooleanToIntegerExpression(string quotedColumnSql);
 }

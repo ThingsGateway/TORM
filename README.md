@@ -136,20 +136,40 @@ Job=.NET 10.0  Runtime=.NET 10.0
 
 > 注：实际性能因数据库类型、数据量、硬件配置等因素会有所不同。建议在实际项目环境中进行测试。
 
-#### 运行性能测试
 
-```bash
-cd benchmark/TORM.Benchmark
-dotnet run -c Release
+## 项目结构
+
+```text
+TORM/
+|-- analyzer/TORM.Generators/     源生成器
+|-- src/TORM/                     ORM 核心
+|-- src/TORM.Sqlite/              SQLite 驱动
+|-- src/TORM.MySql/               MySQL/MariaDB 驱动
+|-- src/TORM.SqlServer/           SQL Server 驱动
+|-- src/TORM.PostgreSql/          PostgreSQL 驱动
+|-- src/TORM.QuestDb/             QuestDB 驱动
+|-- src/TORM.TaosData/            TDengine 驱动
+|-- samples/TORM.AotDemo/         AOT 示例
+|-- benchmark/TORM.Benchmark/     BenchmarkDotNet 基准项目
+`-- test/TORM.Test/               自动化测试
 ```
 
-### 🚀 快速开始
-
-#### 安装 NuGet 包
+## 构建与测试
 
 ```bash
-dotnet add package TORM
+dotnet restore TORM.slnx
+dotnet build TORM.slnx -c Release
+dotnet test test/TORM.Test/TORM.Test.csproj -c Release
 ```
+
+运行基准测试：
+
+```bash
+dotnet run -c Release --project benchmark/TORM.Benchmark/TORM.Benchmark.csproj
+```
+
+
+
 
 #### 基础配置
 
@@ -349,35 +369,16 @@ ormClient.Aop.OnDataExecuting = (args) =>
     }
 };
 ```
+Release 构建会生成 NuGet 包并输出到上级 `nupkgs` 目录。
 
-### 🏗️ 项目结构
+## 相关资源
 
-```
-TORM/
-├── src/TORM/                    # 核心库
-│   ├── Ado/                     # ADO.NET 基础设施
-│   ├── Aop/                     # AOP 拦截器
-│   ├── Attributes/              # 实体特性
-│   ├── BulkCopy/                # 批量操作
-│   ├── Client/                  # ORM 客户端
-│   ├── CodeFirst/               # Code First
-│   ├── Queryable/               # 查询提供器
-│   ├── Insertable/              # 插入提供器
-│   ├── Updatable/              # 更新提供器
-│   ├── Deletable/               # 删除提供器
-│   ├── Savable/                # 保存提供器
-│   ├── SplitTable/              # 分表支持
-│   ├── Sql/                     # SQL 构建
-│   └── TaosData/                # TDengine 支持
-│       ├── Driver/              # TDengine 驱动
-│       └── TMQ/                 # TMQ 消息队列
-├── benchmark/TORM.Benchmark/    # 性能测试
-└── test/TORM.Test/              # 单元测试
-```
+- 官方文档：https://runtime.thingsgateway.cn/
+- Gitee：https://gitee.com/ThingsGateway/TORM
+- GitHub：https://github.com/kimdiego2098/ThingsGateway
+- QQ 群：605534569
 
+## 许可证
 
-
-### 📄 开源协议
-
-本项目基于 [Apache 2.0](LICENSE) 协议开源。
+本项目使用 [Apache-2.0](LICENSE) 协议。
 

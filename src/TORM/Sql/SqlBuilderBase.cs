@@ -308,4 +308,16 @@ public abstract class SqlBuilderBase : ISqlBuilder
     {
         return $"{leftSql} / {rightSql}";
     }
+
+    /// <inheritdoc/>
+    public virtual string GetTimeBucketIndexExpression(string quotedColumnSql, string originParameterSql, string bucketMillisecondsParameterSql)
+    {
+        throw new NotSupportedException($"Database {DbProvider.DatabaseType} does not support time bucket queries");
+    }
+
+    /// <inheritdoc/>
+    public virtual string GetBooleanToIntegerExpression(string quotedColumnSql)
+    {
+        return $"CASE WHEN {quotedColumnSql} = 1 THEN 1 ELSE 0 END";
+    }
 }
