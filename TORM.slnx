@@ -5,6 +5,9 @@
   <Folder Name="/benchmark/">
     <Project Path="benchmark/TORM.Benchmark/TORM.Benchmark.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/TORM.AotDemo/TORM.AotDemo.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/TORM.MySql/TORM.MySql.csproj" />
     <Project Path="src/TORM.PostgreSql/TORM.PostgreSql.csproj" />
