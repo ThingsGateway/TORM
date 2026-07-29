@@ -45,6 +45,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     {
         var instance = new MySqlBulkCopyProvider<T>(_ado, _dbProvider);
         instance._whereColumnNames = _whereColumnNames;
+        instance._updateColumnNames = _updateColumnNames;
         instance._tableNameOverride = tableName;
         instance.BatchSize = BatchSize;
         return instance;
@@ -108,7 +109,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         if (primaryKeys.Count == 0)
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no primary key defined, cannot execute bulk insert or update");
 
-        var updateColumns = _entityInfo.NonPrimaryKeys.Where(c => !c.IsIdentity).ToArray();
+        var updateColumns = GetUpdateColumns(primaryKeys);
         if (updateColumns.Length == 0)
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 

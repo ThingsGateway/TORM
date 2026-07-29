@@ -229,5 +229,43 @@ public class BulkCopyTests : OrmTestBase
         }
     }
 
+    /// <summary>
+    /// 验证批量合并为新增记录写入全部列，同时仅更新已有记录的指定列。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task BulkCopy_BulkMergeAsync_UpdateColumnsPreservesOtherColumns(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.DbMaintenance.CreateDatabaseAsync();
+            await db.DbMaintenance.DropTableAsync(EntityInfo.GetEntityInfo<TestSavableEntity>().TableName);
+            await db.CodeFirst!.InitTableAsync<TestSavableEntity>();
+            await db.Insertable(new TestSavableEntity { Id = 1, Name = "original", Score = 10 }).ExecuteAsync();
+
+            var entities = new List<TestSavableEntity>
+            {
+                new() { Id = 1, Name = "changed", Score = 20 },
+                new() { Id = 2, Name = "inserted", Score = 30 },
+            };
+            var affected = await db.BulkCopy<TestSavableEntity>()
+                .UpdateColumns(a => new { a.Score })
+                .BulkMergeAsync(entities);
+
+            Assert.True(affected > 0);
+            var results = await db.Queryable<TestSavableEntity>().OrderBy(a => a.Id).ToListAsync();
+            Assert.Equal(2, results.Count);
+            Assert.Equal("original", results[0].Name);
+            Assert.Equal(20, results[0].Score);
+            Assert.Equal("inserted", results[1].Name);
+            Assert.Equal(30, results[1].Score);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
     #endregion
 }

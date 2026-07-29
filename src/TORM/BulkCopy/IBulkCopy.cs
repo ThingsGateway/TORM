@@ -23,6 +23,16 @@ public interface IBulkCopy<T> where T : class
     int BatchSize { get; set; }
 
     /// <summary>
+    /// 指定批量更新或合并时写入的列；批量合并新增记录仍写入全部可插入列
+    /// </summary>
+    IBulkCopy<T> UpdateColumns(params string[] columns);
+
+    /// <summary>
+    /// 指定批量更新或合并时写入的列；批量合并新增记录仍写入全部可插入列
+    /// </summary>
+    IBulkCopy<T> UpdateColumns(Expression<Func<T, object>> expression);
+
+    /// <summary>
     /// 指定判断记录是否存在的条件列（替代默认的主键匹配）
     /// </summary>
     IBulkCopy<T> WhereColumns(params string[] columns);

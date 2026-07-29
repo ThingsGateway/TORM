@@ -65,6 +65,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     {
         var instance = new SqlServerBulkCopyProvider<T>(_ado, _dbProvider);
         instance._whereColumnNames = _whereColumnNames;
+        instance._updateColumnNames = _updateColumnNames;
         instance._tableNameOverride = tableName;
         instance.BatchSize = BatchSize;
         return instance;

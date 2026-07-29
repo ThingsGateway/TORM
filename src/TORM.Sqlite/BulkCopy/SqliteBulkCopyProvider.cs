@@ -41,6 +41,7 @@ public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcces
     {
         var instance = new SqliteBulkCopyProvider<T>(_ado, _dbProvider);
         instance._whereColumnNames = _whereColumnNames;
+        instance._updateColumnNames = _updateColumnNames;
         instance._tableNameOverride = tableName;
         instance.BatchSize = BatchSize;
         return instance;
@@ -54,6 +55,13 @@ public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcces
             updatable.As(_tableNameOverride);
         if (_whereColumnNames != null)
             updatable.WhereColumns(_whereColumnNames.ToArray());
+        if (_updateColumnNames != null)
+        {
+            var updateColumns = GetUpdateColumns(GetWhereColumns());
+            if (updateColumns.Length == 0)
+                throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
+            updatable.UpdateColumns(updateColumns.Select(c => c.PropertyName).ToArray());
+        }
         return updatable.ExecuteAsync(cancellationToken);
     }
 
@@ -65,6 +73,13 @@ public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcces
             savable.As(_tableNameOverride);
         if (_whereColumnNames != null)
             savable.WhereColumns(_whereColumnNames);
+        if (_updateColumnNames != null)
+        {
+            var updateColumns = GetUpdateColumns(GetWhereColumns());
+            if (updateColumns.Length == 0)
+                throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
+            savable.UpdateColumns(updateColumns.Select(c => c.PropertyName).ToArray());
+        }
         return savable.ExecuteAsync(cancellationToken);
     }
 }

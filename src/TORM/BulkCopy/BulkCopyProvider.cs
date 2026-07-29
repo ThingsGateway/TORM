@@ -34,6 +34,10 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     protected HashSet<string>? _whereColumnNames;
     /// <summary>
+    /// 批量更新或合并时写入的列名称集合
+    /// </summary>
+    protected HashSet<string>? _updateColumnNames;
+    /// <summary>
     /// 表名覆盖
     /// </summary>
     protected string? _tableNameOverride;
@@ -111,6 +115,20 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     protected EntityInfo GetEffectiveEntityInfo() => _tableNameOverride != null ? _entityInfo.WithTableName(_tableNameOverride) : _entityInfo;
 
     /// <inheritdoc/>
+    public IBulkCopy<T> UpdateColumns(params string[] columns)
+    {
+        _updateColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
+        return this;
+    }
+
+    /// <inheritdoc/>
+    public IBulkCopy<T> UpdateColumns(Expression<Func<T, object>> expression)
+    {
+        _updateColumnNames = ExpressionHelper.ExtractPropertyNames(expression);
+        return this;
+    }
+
+    /// <inheritdoc/>
     public IBulkCopy<T> WhereColumns(params string[] columns)
     {
         _whereColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
@@ -147,8 +165,11 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     protected EntityColumnInfo[] GetUpdateColumns(IReadOnlyList<EntityColumnInfo> keyColumns)
     {
-        var keyColumnSet = new HashSet<string>(keyColumns.Select(c => c.ColumnName));
-        return _entityInfo.Columns.Where(c => !c.IsIdentity && !keyColumnSet.Contains(c.ColumnName)).ToArray();
+        var keyColumnSet = new HashSet<string>(keyColumns.Select(c => c.ColumnName), StringComparer.OrdinalIgnoreCase);
+        var columns = _entityInfo.Columns.Where(c => !c.IsIdentity && !keyColumnSet.Contains(c.ColumnName));
+        if (_updateColumnNames != null)
+            columns = columns.Where(c => _updateColumnNames.Contains(c.PropertyName));
+        return columns.ToArray();
     }
 
     /// <summary>
