@@ -26,7 +26,7 @@
 	<ItemGroup>
 		<!--在glibc较低的linux系统上可运行-->
 		<PackageReference Include="Microsoft.Data.Sqlite" Version="$(NET10Version)" />
-		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.4" />
+		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
 		<PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
 	</ItemGroup>
 
