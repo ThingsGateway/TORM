@@ -774,6 +774,29 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
         Assert.Contains(">", sql);
     }
 
+    /// <summary>
+    /// 验证闭包中的可空值成员在表达式求值时保持 Value 与 HasValue 语义。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void ExpressionVisitor_CapturedNullableMembers_GenerateCorrectParameters(DatabaseType dbType)
+    {
+        using var db = CreateNoConnectionStringClient(dbType);
+        int? filterAge = 25;
+        var (_, valueParameters) = db.Queryable<TestUser>()
+            .Where(x => x.Age == filterAge.Value)
+            .ToSql();
+
+        Assert.Equal(25, valueParameters.Single().Value);
+
+        int? emptyFilterAge = null;
+        var (_, hasValueParameters) = db.Queryable<TestUser>()
+            .Where(_ => emptyFilterAge.HasValue)
+            .ToSql();
+
+        Assert.Equal(0, Convert.ToInt32(hasValueParameters.Single().Value));
+    }
+
     #endregion
 
     #region Complex Expressions

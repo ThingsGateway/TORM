@@ -728,9 +728,17 @@ internal sealed class ExpressionToSqlVisitor
         return obj;
     }
 
+    /// <summary>
+    /// 求取闭包成员值，并在 AOT 反射路径中还原可空值类型装箱后丢失的 HasValue 与 Value 语义。
+    /// </summary>
     private static object? EvaluateMember(MemberExpression member)
     {
         var instance = member.Expression != null ? Evaluate(member.Expression) : null;
+        if (IsNullableHasValue(member))
+            return instance != null;
+        if (IsNullableValue(member))
+            return instance ?? throw new InvalidOperationException("Nullable object must have a value.");
+
         return GetMemberValue(member.Member, instance);
     }
 
