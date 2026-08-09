@@ -230,6 +230,54 @@ public class OrmClientTests : OrmTestBase
     }
 
     /// <summary>
+    /// SQLite 文件生命周期等待必须持续到同连接串的最后一个客户端完成连接池清理。
+    /// </summary>
+    [Fact]
+    public async Task SqliteProvider_WaitForPoolRelease_WaitsForLastClient()
+    {
+        var filePath = Path.Combine(Path.GetTempPath(), $"torm_sqlite_release_{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={filePath};journal mode=WAL";
+        OrmClient? firstClient = null;
+        OrmClient? secondClient = null;
+        try
+        {
+            firstClient = new OrmClient(new ConnectionConfig
+            {
+                DatabaseType = DatabaseType.Sqlite,
+                ConnectionString = connectionString
+            });
+            secondClient = new OrmClient(new ConnectionConfig
+            {
+                DatabaseType = DatabaseType.Sqlite,
+                ConnectionString = connectionString
+            });
+            await firstClient.Ado.GetOpenedConnectionAsync();
+
+            var releaseTask = SqliteProvider.WaitForPoolReleaseAsync(connectionString);
+            Assert.False(releaseTask.IsCompleted);
+
+            await firstClient.DisposeAsync();
+            firstClient = null;
+            Assert.False(releaseTask.IsCompleted);
+
+            await secondClient.DisposeAsync();
+            secondClient = null;
+            await releaseTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+            File.Delete(filePath);
+            Assert.False(File.Exists(filePath));
+        }
+        finally
+        {
+            if (firstClient != null)
+                await firstClient.DisposeAsync();
+            if (secondClient != null)
+                await secondClient.DisposeAsync();
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    /// <summary>
     /// 在固定客户端上连续查询，放大连接池被并发清理时的竞态窗口。
     /// </summary>
     private static async Task QuerySqliteRepeatedlyAsync(OrmClient client, int count)

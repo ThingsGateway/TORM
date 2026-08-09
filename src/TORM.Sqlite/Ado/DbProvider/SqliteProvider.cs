@@ -69,6 +69,38 @@ public sealed class SqliteProvider : IDbProvider
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// 在客户端尚未首次打开连接时即登记池使用权，防止文件释放等待遗漏延迟打开的客户端。
+    /// </remarks>
+    public IAdo CreateAdo(ConnectionConfig config)
+    {
+        RegisterPoolUsage(SqliteDbMaintenance.CleanConnectionString(config.ConnectionString));
+        return new AdoProvider(config, this);
+    }
+
+    /// <summary>
+    /// 等待指定连接串的全部 SQLite 提供程序释放，并完成共享连接池清理。
+    /// </summary>
+    /// <param name="connectionString">包含 TORM SQLite 选项的原始连接串。</param>
+    /// <param name="cancellationToken">等待取消令牌。</param>
+    public static async Task WaitForPoolReleaseAsync(string connectionString, CancellationToken cancellationToken = default)
+    {
+        var usageKey = SqliteDbMaintenance.CleanConnectionString(connectionString);
+        if (!PoolUsages.TryGetValue(usageKey, out var usage))
+        {
+            return;
+        }
+
+        Task releaseTask;
+        lock (usage.SyncRoot)
+        {
+            releaseTask = usage.Released.Task;
+        }
+
+        await releaseTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
     public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
         return new SqliteParameter(parameterName, parameterValue ?? DBNull.Value);
@@ -118,7 +150,7 @@ public sealed class SqliteProvider : IDbProvider
             _poolUsageKey = null;
         }
 
-        if (usage == null || usageKey == null || ado.DbConnection is not SqliteConnection sqliteConnection)
+        if (usage == null || usageKey == null)
         {
             return;
         }
@@ -134,11 +166,20 @@ public sealed class SqliteProvider : IDbProvider
             usage.IsRetired = true;
             try
             {
-                SqliteConnection.ClearPool(sqliteConnection);
+                if (ado.DbConnection is SqliteConnection sqliteConnection)
+                {
+                    SqliteConnection.ClearPool(sqliteConnection);
+                }
+                else
+                {
+                    using var poolConnection = new SqliteConnection(usageKey);
+                    SqliteConnection.ClearPool(poolConnection);
+                }
             }
             finally
             {
                 RemovePoolUsage(usageKey, usage);
+                usage.Released.TrySetResult(true);
             }
         }
     }
@@ -203,6 +244,11 @@ public sealed class SqliteProvider : IDbProvider
         /// 指示该状态是否已经进入最终清理，后续登记必须创建新状态。
         /// </summary>
         public bool IsRetired { get; set; }
+
+        /// <summary>
+        /// 在最后一个提供程序清理共享连接池后唤醒文件生命周期等待者。
+        /// </summary>
+        public TaskCompletionSource<bool> Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     /// <inheritdoc/>

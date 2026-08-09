@@ -277,6 +277,9 @@ public class AdoProvider : IAdo
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// 即使当前客户端尚未创建底层连接，也要通知提供程序释放客户端级资源登记。
+    /// </remarks>
     public virtual async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
@@ -286,25 +289,26 @@ public class AdoProvider : IAdo
             _transaction = null;
         }
         if (DbConnection != null)
-        {
             await DbConnection.DisposeAsync().ConfigureAwait(false);
-            await DbProvider.AdoCleanAsync(this).ConfigureAwait(false);
-            DbConnection = null!;
-        }
+
+        await DbProvider.AdoCleanAsync(this).ConfigureAwait(false);
+        DbConnection = null!;
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// 即使当前客户端尚未创建底层连接，也要通知提供程序释放客户端级资源登记。
+    /// </remarks>
     public virtual void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _transaction?.Dispose();
         _transaction = null;
         if (DbConnection != null)
-        {
             DbConnection.Dispose();
-            DbProvider?.AdoClean(this);
-            DbConnection = null!;
-        }
+
+        DbProvider?.AdoClean(this);
+        DbConnection = null!;
     }
 
 }
