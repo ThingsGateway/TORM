@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using Microsoft.CodeAnalysis;
+
 using System.Text;
 
 namespace TORM.Generators;

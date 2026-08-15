@@ -1,4 +1,5 @@
 ﻿using System.Runtime.InteropServices;
+
 using TDengine.Driver.Impl.NativeMethods;
 
 namespace TDengine.Driver.Client.Native

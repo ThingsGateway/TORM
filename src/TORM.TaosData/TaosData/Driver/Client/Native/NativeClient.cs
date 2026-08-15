@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Text;
+
 using TDengine.Driver.Impl.NativeMethods;
 
 namespace TDengine.Driver.Client.Native

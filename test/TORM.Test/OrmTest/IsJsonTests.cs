@@ -1,5 +1,7 @@
 ﻿using System.Text.Json;
+
 using Xunit;
+
 using DatabaseType = TORM.DatabaseType;
 
 namespace ThingsGatewayRuntime.Test.OrmTest;

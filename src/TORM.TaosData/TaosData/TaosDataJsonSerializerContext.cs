@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using System.Text.Json.Serialization;
+
 using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 
 namespace TDengine.Driver;

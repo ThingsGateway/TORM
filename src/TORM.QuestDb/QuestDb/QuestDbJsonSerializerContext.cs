@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using QuestDbDriver;
+
 using System.Text.Json.Serialization;
 
 namespace TORM;

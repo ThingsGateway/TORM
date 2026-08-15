@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using QuestDbDriver;
+
 using Xunit;
 
 namespace ThingsGatewayRuntime.Test.QuestDbTests;

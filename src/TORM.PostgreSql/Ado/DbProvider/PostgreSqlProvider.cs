@@ -9,7 +9,9 @@
 //------------------------------------------------------------------------------
 
 using Npgsql;
+
 using NpgsqlTypes;
+
 using System.Data.Common;
 
 namespace TORM;
