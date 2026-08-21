@@ -267,21 +267,32 @@ public partial class OrmQueryableProvider<T> where T : class
             }
         }
 
+        /// <summary>
+        /// 根据投影或选择列构建结果集列名映射，避免每次读取时扫描目标实体全部列。
+        /// </summary>
         private Dictionary<string, EntityColumnInfo> BuildColumnMap()
         {
             var targetEntityInfo = EntityInfo.GetEntityInfo<TTarget>();
 
             if (_source._projectionMappings != null)
             {
-                return targetEntityInfo.Columns
-                    .Where(c => _source._projectionMappings.Any(m => m.TargetProperty.Equals(c.PropertyName, StringComparison.OrdinalIgnoreCase)))
-                    .ToDictionary(c => c.PropertyName, c => c, StringComparer.OrdinalIgnoreCase);
+                var columnMap = new Dictionary<string, EntityColumnInfo>(_source._projectionMappings.Count, StringComparer.OrdinalIgnoreCase);
+                foreach (var mapping in _source._projectionMappings)
+                {
+                    if (targetEntityInfo.ParameterColumnKeys.TryGetValue(mapping.TargetProperty, out var column))
+                        columnMap.TryAdd(column.PropertyName, column);
+                }
+                return columnMap;
             }
             else if (_source._selectColumns != null)
             {
-                return targetEntityInfo.Columns
-                    .Where(c => _source._selectColumns.Contains(c.PropertyName))
-                    .ToDictionary(c => c.ColumnName, c => c, StringComparer.OrdinalIgnoreCase);
+                var columnMap = new Dictionary<string, EntityColumnInfo>(_source._selectColumns.Count, StringComparer.OrdinalIgnoreCase);
+                foreach (var columnName in _source._selectColumns)
+                {
+                    if (targetEntityInfo.ParameterColumnKeys.TryGetValue(columnName, out var column))
+                        columnMap.TryAdd(column.ColumnName, column);
+                }
+                return columnMap;
             }
             else
             {

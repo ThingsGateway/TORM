@@ -164,11 +164,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 direction = "ASC";
             }
 
-            var col = _entityInfo.Columns.FirstOrDefault(c =>
-                string.Equals(c.PropertyName, propName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(c.ColumnName, propName, StringComparison.OrdinalIgnoreCase));
-
-            if (col != null)
+            if (_entityInfo.ParameterColumnKeys.TryGetValue(propName, out var col))
             {
                 var dir = string.Equals(direction, "DESC", StringComparison.OrdinalIgnoreCase) ? "DESC" : "ASC";
                 _orderByClauses.Add($"{_dbProvider.QuoteName(col.ColumnName)} {dir}");
@@ -183,8 +179,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var columns = ExpressionHelper.ExtractPropertyNames(expression);
         foreach (var propName in columns)
         {
-            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName == propName);
-            if (col != null)
+            if (_entityInfo.ParameterColumnKeys.TryGetValue(propName, out var col))
             {
                 _orderByClauses.Add($"{_dbProvider.QuoteName(col.ColumnName)} ASC");
             }
@@ -204,8 +199,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var columns = ExpressionHelper.ExtractPropertyNames(expression);
         foreach (var propName in columns)
         {
-            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName == propName);
-            if (col != null)
+            if (_entityInfo.ParameterColumnKeys.TryGetValue(propName, out var col))
             {
                 _orderByClauses.Add($"{_dbProvider.QuoteName(col.ColumnName)} DESC");
             }
@@ -316,8 +310,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         else if (_selectColumns?.Count == 1)
         {
             var columnName = _selectColumns.First();
-            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
-            if (col == null)
+            if (!_entityInfo.ParameterColumnKeys.TryGetValue(columnName, out var col))
                 throw new InvalidOperationException($"Column {columnName} is not mapped to any property");
 
             if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
@@ -349,8 +342,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             {
                 if (i > 0) sb.Append(", ");
                 var mapping = _projectionMappings[i];
-                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(mapping.SourceProperty, StringComparison.OrdinalIgnoreCase));
-                if (col != null)
+                if (_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
                 {
                     sb.Append(_dbProvider.QuoteName(col.ColumnName));
                     if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
@@ -422,8 +414,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         if (_selectColumns?.Count == 1)
         {
             var columnName = _selectColumns.First();
-            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
-            if (col != null)
+            if (_entityInfo.ParameterColumnKeys.TryGetValue(columnName, out var col))
             {
                 innerSb.Append(_dbProvider.QuoteName(col.ColumnName));
             }
@@ -469,8 +460,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         else if (_selectColumns?.Count == 1)
         {
             var columnName = _selectColumns.First();
-            var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(columnName, StringComparison.OrdinalIgnoreCase) || c.ColumnName.Equals(columnName, StringComparison.OrdinalIgnoreCase));
-            if (col != null)
+            if (_entityInfo.ParameterColumnKeys.TryGetValue(columnName, out var col))
             {
                 if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
                 {
@@ -714,8 +704,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             {
                 if (i > 0) sb.Append(", ");
                 var mapping = _projectionMappings[i];
-                var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName.Equals(mapping.SourceProperty, StringComparison.OrdinalIgnoreCase));
-                if (col != null)
+                if (_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
                 {
                     sb.Append(_dbProvider.QuoteName(col.ColumnName));
                     if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
@@ -791,11 +780,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             var columnName = parts[0].Trim('"', '[', ']');
             var isDescending = parts.Length > 1 && parts[1].Equals("DESC", StringComparison.OrdinalIgnoreCase);
 
-            var col = _entityInfo.Columns.FirstOrDefault(c =>
-                string.Equals(c.ColumnName, columnName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(c.PropertyName, columnName, StringComparison.OrdinalIgnoreCase));
-
-            if (col == null) continue;
+            if (!_entityInfo.ParameterColumnKeys.TryGetValue(columnName, out var col)) continue;
 
             var parameter = Expression.Parameter(typeof(T), "x");
             var property = Expression.Property(parameter, col.PropertyInfo);

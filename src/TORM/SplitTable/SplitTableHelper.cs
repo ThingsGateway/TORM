@@ -57,8 +57,7 @@ public static class SplitTableHelper
         if (string.IsNullOrEmpty(entityInfo.SplitColumn))
             throw new InvalidOperationException($"Entity {entityInfo.EntityType.Name} configured for table splitting but SplitColumn not specified");
 
-        var col = entityInfo.Columns.FirstOrDefault(c => c.PropertyName == entityInfo.SplitColumn);
-        if (col == null)
+        if (!entityInfo.ParameterColumnKeys.TryGetValue(entityInfo.SplitColumn, out var col))
             throw new InvalidOperationException($"Entity {entityInfo.EntityType.Name} split column not found in {entityInfo.SplitColumn}");
 
         var value = col.PropertyInfo.GetValueFast(entity);

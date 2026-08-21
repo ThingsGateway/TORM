@@ -1,5 +1,8 @@
 ﻿using System.Text.Json;
 
+using Npgsql;
+using NpgsqlTypes;
+
 using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
@@ -80,6 +83,51 @@ public class IsJsonTests : OrmTestBase
 
         var payloadParam = parameters.First(p => p.Key.Contains("Payload"));
         Assert.True(payloadParam.Value is null or DBNull);
+    }
+
+    /// <summary>
+    /// 验证 PostgreSQL 批量插入会为 JSON 列绑定 jsonb 参数类型。
+    /// </summary>
+    [Fact]
+    public void IsJson_PostgreSqlInsertable_BindsJsonbParameters()
+    {
+        using var db = CreateNoConnectionStringClient(DatabaseType.PostgreSql);
+        var insertable = db.InsertableRange(new[]
+        {
+            new TestJsonEntity
+            {
+                Id = 1,
+                Name = "test-1",
+                Payload = new JsonPayload { Key = "k1", Value = 42 },
+                Tags = [1, 2, 3]
+            },
+            new TestJsonEntity
+            {
+                Id = 2,
+                Name = "test-2",
+                Payload = new JsonPayload { Key = "k2", Value = 43 },
+                Tags = [4, 5, 6]
+            }
+        }).BatchSize(2);
+        insertable.SetUseParameterized();
+        Assert.True(insertable.UseParameterized);
+        var (sql, values) = insertable.ToSqlList().Single();
+        var (_, parameters) = insertable.ToSqlString(sql, values);
+
+        var jsonParameters = parameters.Where(parameter =>
+            parameter.ParameterName.Contains("Payload", StringComparison.OrdinalIgnoreCase)
+            || parameter.ParameterName.Contains("Tags", StringComparison.OrdinalIgnoreCase));
+        var jsonParameterList = jsonParameters.ToList();
+        Assert.Equal(4, jsonParameterList.Count);
+        Assert.All(jsonParameterList, parameter =>
+            Assert.Equal(NpgsqlDbType.Jsonb, Assert.IsType<NpgsqlParameter>(parameter).NpgsqlDbType));
+
+        var nameParameters = parameters.Where(parameter =>
+            parameter.ParameterName.Contains("Name", StringComparison.OrdinalIgnoreCase));
+        var nameParameterList = nameParameters.ToList();
+        Assert.Equal(2, nameParameterList.Count);
+        Assert.All(nameParameterList, parameter =>
+            Assert.NotEqual(NpgsqlDbType.Jsonb, Assert.IsType<NpgsqlParameter>(parameter).NpgsqlDbType));
     }
 
     #endregion

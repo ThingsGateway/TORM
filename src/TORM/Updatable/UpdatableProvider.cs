@@ -767,7 +767,10 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         if (UseParameterized)
         {
-            var dbParameters = parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
+            var dbParameters = parameters.Select(p => CreateParameter(
+                p.Key,
+                p.Value ?? DBNull.Value,
+                ResolveParameterColumn(p.Key))).ToArray();
             return (sql, dbParameters);
         }
         else
@@ -776,6 +779,41 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             var formattedSql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, sql, parameters, _dbProvider.DbBind);
             return (formattedSql, Array.Empty<DbParameter>());
         }
+    }
+
+    /// <summary>
+    /// 根据参数名解析对应的实体列，供数据库 provider 设置列专用参数类型。
+    /// </summary>
+    /// <param name="parameterName">SQL 参数名。</param>
+    /// <returns>匹配的实体列；无法匹配时返回空值。</returns>
+    protected virtual EntityColumnInfo? ResolveParameterColumn(string parameterName)
+    {
+        var normalizedName = parameterName;
+        var parameterPrefix = _dbProvider.ParameterPrefix;
+        if (normalizedName.StartsWith(parameterPrefix, StringComparison.Ordinal))
+            normalizedName = normalizedName[parameterPrefix.Length..];
+
+        if (_entityInfo.ParameterColumnKeys.TryGetValue(normalizedName, out var column))
+            return column;
+
+        var separatorIndex = normalizedName.LastIndexOf('_');
+        if (separatorIndex <= 0 || !int.TryParse(normalizedName[(separatorIndex + 1)..], out _))
+            return null;
+
+        var baseName = normalizedName[..separatorIndex];
+        return _entityInfo.ParameterColumnKeys.TryGetValue(baseName, out column) ? column : null;
+    }
+
+    /// <summary>
+    /// 创建更新参数；具体数据库可依据列元数据补充 provider 专用类型信息。
+    /// </summary>
+    /// <param name="parameterName">SQL 参数名。</param>
+    /// <param name="parameterValue">参数值。</param>
+    /// <param name="column">参数对应的实体列。</param>
+    /// <returns>创建的数据库参数。</returns>
+    protected virtual DbParameter CreateParameter(string parameterName, object? parameterValue, EntityColumnInfo? column)
+    {
+        return _dbProvider.CreateParameter(parameterName, parameterValue ?? DBNull.Value);
     }
 
     /// <summary>

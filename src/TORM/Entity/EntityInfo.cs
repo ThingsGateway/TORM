@@ -45,6 +45,11 @@ public sealed class EntityInfo
     public IReadOnlyList<EntityColumnInfo> Columns { get; init; } = [];
 
     /// <summary>
+    /// 参数名到列信息的映射，同时支持数据库列名和实体属性名。
+    /// </summary>
+    public Dictionary<string, EntityColumnInfo> ParameterColumnKeys { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// 主键列
     /// </summary>
     public IReadOnlyList<EntityColumnInfo> PrimaryKeys { get; init; } = [];
@@ -130,6 +135,7 @@ public sealed class EntityInfo
             TableName = tableName,
             Columns = Columns,
             ColumnNameKeys = ColumnNameKeys, // 复用原实例的列映射字典，避免重建
+            ParameterColumnKeys = ParameterColumnKeys,
             PrimaryKeys = PrimaryKeys,
             NonPrimaryKeys = NonPrimaryKeys,
             SplitType = SplitType,
@@ -153,6 +159,21 @@ public sealed class EntityInfo
         var map = new Dictionary<string, EntityColumnInfo>(columns.Count, StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < columns.Count; i++)
             map.TryAdd(columns[i].ColumnName, columns[i]);
+        return map;
+    }
+
+    /// <summary>
+    /// 构建参数名到列信息的映射，避免批量参数转换时重复扫描全部列。
+    /// </summary>
+    internal static Dictionary<string, EntityColumnInfo> BuildParameterColumnMap(IReadOnlyList<EntityColumnInfo> columns)
+    {
+        var map = new Dictionary<string, EntityColumnInfo>(columns.Count * 2, StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < columns.Count; i++)
+        {
+            var column = columns[i];
+            map.TryAdd(column.ColumnName, column);
+            map.TryAdd(column.PropertyName, column);
+        }
         return map;
     }
     private static readonly ConcurrentDictionary<Type, EntityInfo> s_cache = new();
@@ -262,6 +283,7 @@ public sealed class EntityInfo
             TableName = tableName,
             Columns = columns,
             ColumnNameKeys = BuildColumnMap(columns),
+            ParameterColumnKeys = BuildParameterColumnMap(columns),
             PrimaryKeys = primaryKeys,
             NonPrimaryKeys = nonPrimaryKeys,
             SplitType = tableAttr?.SplitType ?? SplitTableType.None,

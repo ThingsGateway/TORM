@@ -542,9 +542,9 @@ internal sealed class ExpressionToSqlVisitor
 
     private EntityColumnInfo FindColumn(MemberExpression member)
     {
-        var col = _entityInfo.Columns.FirstOrDefault(c => c.PropertyName == member.Member.Name)
-            ?? throw new InvalidOperationException($"Property {member.Member.Name} is not mapped to any column");
-        return col;
+        return _entityInfo.ParameterColumnKeys.TryGetValue(member.Member.Name, out var column)
+            ? column
+            : throw new InvalidOperationException($"Property {member.Member.Name} is not mapped to any column");
     }
 
     private string AddParameter(object? value, Type propertyType)

@@ -119,6 +119,18 @@ public class EntityInfoTests : OrmTestBase
         Assert.Contains("Age", info.ColumnNameKeys.Keys);
     }
 
+    /// <summary>
+    /// 验证参数列映射同时支持实体属性名、数据库列名和大小写差异。
+    /// </summary>
+    [Fact]
+    public void EntityInfo_ParameterColumnKeys_ContainsBothNameAliases()
+    {
+        var info = EntityInfo.GetEntityInfo<TestUser>();
+
+        Assert.Same(info.ParameterColumnKeys["Name"], info.ParameterColumnKeys["user_name"]);
+        Assert.Same(info.ParameterColumnKeys["name"], info.ParameterColumnKeys["USER_NAME"]);
+    }
+
     #endregion
 
     #region IsJson Tests

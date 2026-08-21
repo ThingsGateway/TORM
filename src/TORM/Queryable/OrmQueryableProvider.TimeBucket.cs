@@ -109,8 +109,9 @@ public partial class OrmQueryableProvider<T> where T : class
         if (propertyNames.Count != 1)
             throw new NotSupportedException("时间桶查询的每个选择器必须只包含一个实体属性。");
         var propertyName = propertyNames.Single();
-        return _entityInfo.Columns.FirstOrDefault(column => string.Equals(column.PropertyName, propertyName, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException($"属性 {propertyName} 未映射到数据库列。");
+        return _entityInfo.ParameterColumnKeys.TryGetValue(propertyName, out var column)
+            ? column
+            : throw new InvalidOperationException($"属性 {propertyName} 未映射到数据库列。");
     }
 
     /// <summary>
