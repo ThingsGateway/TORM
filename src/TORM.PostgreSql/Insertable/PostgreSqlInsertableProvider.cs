@@ -8,10 +8,11 @@
 //  QQ群：605534569
 //------------------------------------------------------------------------------
 
-using System.Data.Common;
-
 using Npgsql;
+
 using NpgsqlTypes;
+
+using System.Data.Common;
 
 namespace TORM;
 

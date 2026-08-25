@@ -1,7 +1,8 @@
-﻿using System.Text.Json;
+﻿using Npgsql;
 
-using Npgsql;
 using NpgsqlTypes;
+
+using System.Text.Json;
 
 using Xunit;
 
