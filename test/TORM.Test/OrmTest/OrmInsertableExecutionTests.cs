@@ -102,8 +102,8 @@ public class OrmInsertableExecutionTests : OrmTestBase
             Assert.NotNull(result);
             Assert.Equal("Alice", result.Name);
             Assert.Equal(25, result.Age);
-            Assert.Equal(90.5, result.Score); // Score��û�б�����
-            Assert.Null(result.NullableAge); // �����ԵĿɿ���Ӧ��Ϊnull
+            Assert.Equal(90.5, result.Score); // Score 列没有被忽略
+            Assert.Null(result.NullableAge); // 被忽略的可空列应该为 null
         }
         finally
         {
@@ -120,10 +120,10 @@ public class OrmInsertableExecutionTests : OrmTestBase
         {
             await db.CodeFirst!.InitTableAsync<TestUser>();
 
-            // ���б��Ӧ��ִ�в������������0��-1��ȡ����ʵ�֣�
+            // 空列表不应该执行插入操作，返回 0 或 -1（取决于实现）
             var affected = await db.InsertableRange(Array.Empty<TestUser>()).ExecuteAsync();
 
-            Assert.True(affected <= 0); // �������0��-1
+            Assert.True(affected <= 0); // 允许返回 0 或 -1
         }
         finally
         {
