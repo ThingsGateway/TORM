@@ -14,13 +14,25 @@ namespace TDengine.Driver.Client.Websocket
         private int _disposed;
         private readonly TimeZoneInfo _tz;
         private readonly ConnectionStringBuilder _builder;
-        private readonly IReadOnlyList<FailoverAddress> _failoverAddresses;
+        /// <summary>
+        /// 当前连接可尝试的种子及动态发现地址。
+        /// </summary>
+        private List<FailoverAddress> _failoverAddresses;
         private readonly object _reconnectLock = new object();
+        /// <summary>
+        /// 保护动态故障转移地址列表的同步锁。
+        /// </summary>
+        private readonly object _addressLock = new object();
 
         /// <summary>
         /// 是否自动重连
         /// </summary>
         internal bool AutoReconnect => _builder.AutoReconnect;
+
+        /// <summary>
+        /// 是否启用taosAdapter高可用实例发现。
+        /// </summary>
+        internal bool AdapterHA => _builder.AdapterHA;
 
 
         /// <summary>
@@ -32,9 +44,17 @@ namespace TDengine.Driver.Client.Websocket
             Debug.Assert(builder.Protocol == TDengineConstant.ProtocolWebSocket);
             _builder = builder;
             _tz = builder.GetTimeZone();
-            _failoverAddresses = builder.GetFailoverAddresses();
+            var seedAddresses = builder.GetFailoverAddresses();
+            IReadOnlyList<FailoverAddress> initialAddresses = seedAddresses;
+            if (AdapterHA)
+            {
+                initialAddresses = AdapterClusterRegistry.ExpandIfKnown(seedAddresses);
+            }
 
-            if (!FailoverConnector.TryOpen(_failoverAddresses, 1, 0, false, null, OpenWsConnection,
+            _failoverAddresses = new List<FailoverAddress>(initialAddresses);
+
+            if (!FailoverConnector.TryOpen(GetFailoverAddresses(), 1, 0, false, null,
+                    OpenWsConnectionWithDiscovery,
                     out var connection, out var lease, out var lastException))
             {
                 if (lastException != null)
@@ -143,13 +163,18 @@ namespace TDengine.Driver.Client.Websocket
             ObjectDisposedException.ThrowIf(IsDisposed(), this);
         }
 
-        private Connection OpenWsConnection(FailoverAddress address)
+        private Connection OpenWsConnectionWithDiscovery(FailoverAddress address)
         {
             Connection currentConnection = null;
             try
             {
                 currentConnection = CreateConnection(address);
-                currentConnection.Connect();
+                var response = currentConnection.Connect(AdapterHA);
+                if (AdapterHA && response?.ListInstances is { Length: > 0 })
+                {
+                    SyncDiscoveredAddresses(response.ListInstances);
+                }
+
                 return currentConnection;
             }
             catch
@@ -161,6 +186,58 @@ namespace TDengine.Driver.Client.Websocket
 
                 throw;
             }
+        }
+
+        /// <summary>
+        /// 获取当前故障转移地址快照，避免重连期间枚举被并发修改。
+        /// </summary>
+        /// <returns>故障转移地址快照</returns>
+        private IReadOnlyList<FailoverAddress> GetFailoverAddresses()
+        {
+            lock (_addressLock)
+            {
+                return _failoverAddresses.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// 合并连接响应中的实例列表，并更新进程级集群发现缓存。
+        /// </summary>
+        /// <param name="instances">taosAdapter返回的实例端点</param>
+        private void SyncDiscoveredAddresses(string[] instances)
+        {
+            var discovered = AdapterHAHelper.ParseInstances(instances, TDengineConstant.ProtocolWebSocket,
+                _builder.UseSSL);
+            if (discovered == null)
+            {
+                return;
+            }
+
+            lock (_addressLock)
+            {
+                var seeds = _builder.GetFailoverAddresses();
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var merged = new List<FailoverAddress>();
+                for (var i = 0; i < seeds.Count; i++)
+                {
+                    if (keys.Add(seeds[i].CacheKey))
+                    {
+                        merged.Add(seeds[i]);
+                    }
+                }
+
+                for (var i = 0; i < discovered.Count; i++)
+                {
+                    if (keys.Add(discovered[i].CacheKey))
+                    {
+                        merged.Add(discovered[i]);
+                    }
+                }
+
+                _failoverAddresses = merged;
+            }
+
+            AdapterClusterRegistry.RegisterCluster(_builder.GetFailoverAddresses(), GetFailoverAddresses());
         }
 
         private void Reconnect(bool force = false, Connection old = null)
@@ -196,8 +273,8 @@ namespace TDengine.Driver.Client.Websocket
                 }
 
 #pragma warning disable CA2000 // 丢失范围之前释放对象
-                if (!FailoverConnector.TryOpen(_failoverAddresses, _builder.ReconnectRetryCount,
-                        _builder.ReconnectIntervalMs, true, preferredAddress!, OpenWsConnection,
+                if (!FailoverConnector.TryOpen(GetFailoverAddresses(), _builder.ReconnectRetryCount,
+                        _builder.ReconnectIntervalMs, true, preferredAddress!, OpenWsConnectionWithDiscovery,
                         out var connection, out var lease, out var lastException))
                 {
                     lock (_reconnectLock)

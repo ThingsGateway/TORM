@@ -48,5 +48,12 @@ namespace TDengine.Driver.Impl.WebSocketMethods.Protocol
         /// </summary>
         // bearer_token
         [JsonPropertyName("bearer_token")] public string BearerToken { get; set; }
+
+        /// <summary>
+        /// 是否请求taosAdapter实例列表。
+        /// </summary>
+        [JsonPropertyName("list_instances")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ListInstances { get; set; }
     }
 }

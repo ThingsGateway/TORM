@@ -31,5 +31,10 @@ namespace TDengine.Driver.Impl.WebSocketMethods.Protocol
         /// 耗时
         /// </summary>
         [JsonPropertyName("timing")] public long Timing { get; set; }
+
+        /// <summary>
+        /// taosAdapter返回的实例地址列表。
+        /// </summary>
+        [JsonPropertyName("list_instances")] public string[] ListInstances { get; set; }
     }
 }

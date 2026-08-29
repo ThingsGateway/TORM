@@ -49,8 +49,18 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// </summary>
         public void Connect()
         {
+            Connect(false);
+        }
+
+        /// <summary>
+        /// 连接到服务器并按需请求taosAdapter实例列表。
+        /// </summary>
+        /// <param name="listInstances">是否请求实例列表</param>
+        /// <returns>连接响应</returns>
+        public WSConnResp Connect(bool listInstances)
+        {
             var reqId = _GetReqId();
-            SendJsonBackJson<WSConnReq, WSConnResp>(WSAction.Conn, new WSConnReq
+            return SendJsonBackJson<WSConnReq, WSConnResp>(WSAction.Conn, new WSConnReq
             {
                 ReqId = reqId,
                 User = _user,
@@ -59,7 +69,8 @@ namespace TDengine.Driver.Impl.WebSocketMethods
                 Timezone = _timezone,
                 App = TDengineConstant.ProcessName,
                 Connector = TDengineConstant.WsConnectorInfo,
-                BearerToken = _bearerToken
+                BearerToken = _bearerToken,
+                ListInstances = listInstances ? true : null
             }, reqId);
         }
 

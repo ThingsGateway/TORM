@@ -110,7 +110,19 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <returns>订阅响应</returns>
         public WSTMQSubscribeResp Subscribe(List<string> topics, TMQOptions options)
         {
-            return Subscribe(_GetReqId(), topics, options);
+            return Subscribe(_GetReqId(), topics, options, false);
+        }
+
+        /// <summary>
+        /// 订阅主题并按需请求taosAdapter实例列表。
+        /// </summary>
+        /// <param name="topics">主题列表</param>
+        /// <param name="options">TMQ选项</param>
+        /// <param name="listInstances">是否请求实例列表</param>
+        /// <returns>订阅响应</returns>
+        public WSTMQSubscribeResp Subscribe(List<string> topics, TMQOptions options, bool listInstances)
+        {
+            return Subscribe(_GetReqId(), topics, options, listInstances);
         }
 
         /// <summary>
@@ -121,6 +133,20 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <param name="options">TMQ选项</param>
         /// <returns>订阅响应</returns>
         public WSTMQSubscribeResp Subscribe(ulong reqId, List<string> topics, TMQOptions options)
+        {
+            return Subscribe(reqId, topics, options, false);
+        }
+
+        /// <summary>
+        /// 使用指定请求ID订阅主题并按需请求taosAdapter实例列表。
+        /// </summary>
+        /// <param name="reqId">请求ID</param>
+        /// <param name="topics">主题列表</param>
+        /// <param name="options">TMQ选项</param>
+        /// <param name="listInstances">是否请求实例列表</param>
+        /// <returns>订阅响应</returns>
+        public WSTMQSubscribeResp Subscribe(ulong reqId, List<string> topics, TMQOptions options,
+            bool listInstances)
         {
             return SendJsonBackJson<WSTMQSubscribeReq, WSTMQSubscribeResp>(WSTMQAction.TMQSubscribe,
                 new WSTMQSubscribeReq
@@ -138,7 +164,8 @@ namespace TDengine.Driver.Impl.WebSocketMethods
                     WithTableName = options.MsgWithTableName,
                     SessionTimeoutMs = options.SessionTimeoutMs,
                     MaxPollIntervalMs = options.MaxPollIntervalMs,
-                    Config = options.GetOtherProperties()
+                    Config = options.GetOtherProperties(),
+                    ListInstances = listInstances ? true : null
                 }, reqId);
         }
 
@@ -540,6 +567,11 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// </summary>
         public string ConnectionTimezone => Get("connectionTimezone");
 
+        /// <summary>
+        /// 是否启用taosAdapter高可用实例发现。
+        /// </summary>
+        public string TDAdapterHA => Get("ws.adapterHA");
+
 
         internal IReadOnlyList<FailoverAddress> GetFailoverAddresses()
         {
@@ -654,6 +686,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             { "ws.autoReconnect", true },
             { "ws.reconnect.retry.count", true },
             { "ws.reconnect.interval.ms", true },
+            { "ws.adapterHA", true },
             { "session.timeout.ms", true },
             { "max.poll.interval.ms", true },
             { "connectionTimezone", true },

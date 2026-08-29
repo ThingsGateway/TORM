@@ -27,6 +27,7 @@ namespace TDengine.Driver
         private const string ReconnectIntervalMsKey = "reconnectIntervalMs";
         private const string ConnectionTimezoneKey = "connectionTimezone";
         private const string BearerTokenKey = "bearerToken";
+        private const string AdapterHAKey = "adapterHA";
 
 
         /// <summary>
@@ -107,6 +108,10 @@ namespace TDengine.Driver
             /// </summary>
             BearerToken,
             /// <summary>
+            /// 是否启用taosAdapter高可用实例发现
+            /// </summary>
+            AdapterHA,
+            /// <summary>
             /// 总数
             /// </summary>
             Total
@@ -130,6 +135,7 @@ namespace TDengine.Driver
         private int _reconnectIntervalMs = 2000;
         private TimeZoneInfo _connectionTimezone = null;
         private string _bearerToken = string.Empty;
+        private bool _adapterHA;
 
 #pragma warning disable CA1859 // 尽可能使用具体类型以提高性能
         private static readonly IReadOnlyList<string> KeysList;
@@ -157,6 +163,7 @@ namespace TDengine.Driver
             list[(int)KeysEnum.ReconnectIntervalMs] = ReconnectIntervalMsKey;
             list[(int)KeysEnum.ConnectionTimezone] = ConnectionTimezoneKey;
             list[(int)KeysEnum.BearerToken] = BearerTokenKey;
+            list[(int)KeysEnum.AdapterHA] = AdapterHAKey;
             KeysList = list;
 
             KeysDict = new Dictionary<string, KeysEnum>((int)KeysEnum.Total, StringComparer.OrdinalIgnoreCase)
@@ -179,6 +186,7 @@ namespace TDengine.Driver
                 [ReconnectIntervalMsKey] = KeysEnum.ReconnectIntervalMs,
                 [ConnectionTimezoneKey] = KeysEnum.ConnectionTimezone,
                 [BearerTokenKey] = KeysEnum.BearerToken,
+                [AdapterHAKey] = KeysEnum.AdapterHA,
             };
         }
 
@@ -267,6 +275,9 @@ namespace TDengine.Driver
                                 break;
                             case KeysEnum.BearerToken:
                                 BearerToken = value;
+                                break;
+                            case KeysEnum.AdapterHA:
+                                AdapterHA = Convert.ToBoolean(value);
                                 break;
                             default:
                                 throw new ArgumentOutOfRangeException(nameof(index), index, "get value error");
@@ -493,6 +504,15 @@ namespace TDengine.Driver
             set => base[BearerTokenKey] = _bearerToken = value;
         }
 
+        /// <summary>
+        /// 是否在WebSocket连接中请求taosAdapter实例列表并启用动态故障转移。
+        /// </summary>
+        public bool AdapterHA
+        {
+            get => _adapterHA;
+            set => base[AdapterHAKey] = _adapterHA = value;
+        }
+
 
         /// <summary>
         /// 获取键集合
@@ -561,6 +581,8 @@ namespace TDengine.Driver
                     return ConnectionTimezone;
                 case KeysEnum.BearerToken:
                     return BearerToken;
+                case KeysEnum.AdapterHA:
+                    return AdapterHA;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(index), index, "get value error");
             }
@@ -647,6 +669,9 @@ namespace TDengine.Driver
                     return;
                 case KeysEnum.BearerToken:
                     _bearerToken = string.Empty;
+                    return;
+                case KeysEnum.AdapterHA:
+                    _adapterHA = false;
                     return;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(index), index, null);
@@ -806,6 +831,7 @@ namespace TDengine.Driver
                 AppendIfNotEmpty(ref sb, ConnectionTimezoneKey, _connectionTimezone.Id);
 
             AppendIfNotEmpty(ref sb, BearerTokenKey, _bearerToken);
+            AppendIf(ref sb, AdapterHAKey, _adapterHA, _adapterHA);
 
             if (sb.Length > 0 && sb[sb.Length - 1] == ';')
             {

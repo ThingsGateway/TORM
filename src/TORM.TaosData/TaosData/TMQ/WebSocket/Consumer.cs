@@ -16,7 +16,18 @@ namespace TDengine.TMQ.WebSocket
         private volatile TMQConnection _connection;
         private volatile FailoverAddressLease _addressLease;
         private int _closed;
-        private readonly IReadOnlyList<FailoverAddress> _failoverAddresses;
+        /// <summary>
+        /// 当前消费者可尝试的种子及动态发现地址。
+        /// </summary>
+        private List<FailoverAddress> _failoverAddresses;
+        /// <summary>
+        /// 保护动态故障转移地址列表的同步锁。
+        /// </summary>
+        private readonly object _addressLock = new object();
+        /// <summary>
+        /// 是否启用taosAdapter高可用实例发现。
+        /// </summary>
+        private readonly bool _adapterHA;
         private readonly bool _autoCommit;
         private readonly int _autoCommitInterval;
         private DateTime _nextCommitTime;
@@ -67,7 +78,15 @@ namespace TDengine.TMQ.WebSocket
                 this.valueDeserializer = builder.ValueDeserializer;
             }
 
-            _failoverAddresses = _options.GetFailoverAddresses();
+            _adapterHA = _options.TDAdapterHA == "true";
+            var seedAddresses = _options.GetFailoverAddresses();
+            IReadOnlyList<FailoverAddress> initialAddresses = seedAddresses;
+            if (_adapterHA)
+            {
+                initialAddresses = AdapterClusterRegistry.ExpandIfKnown(seedAddresses);
+            }
+
+            _failoverAddresses = new List<FailoverAddress>(initialAddresses);
 
             if (_options.EnableAutoCommit == "true")
             {
@@ -105,8 +124,8 @@ namespace TDengine.TMQ.WebSocket
                     throw new ArgumentException($"Invalid connection timezone {_options.ConnectionTimezone}", e);
                 }
             }
-            if (!FailoverConnector.TryOpen(_failoverAddresses, 1, 0, false, null,
-                    address => OpenTmqConnection(address, false), out var connection, out var lease,
+            if (!FailoverConnector.TryOpen(GetFailoverAddressesCopy(), 1, 0, false, null,
+                    address => OpenTmqConnectionWithDiscovery(address, false), out var connection, out var lease,
                     out var lastException))
             {
                 if (lastException != null)
@@ -122,7 +141,13 @@ namespace TDengine.TMQ.WebSocket
             _addressLease = lease;
         }
 
-        private TMQConnection OpenTmqConnection(FailoverAddress address, bool resubscribeTopics)
+        /// <summary>
+        /// 打开TMQ连接，并在重订阅时同步taosAdapter发现的实例。
+        /// </summary>
+        /// <param name="address">连接地址</param>
+        /// <param name="resubscribeTopics">是否重订阅已有主题</param>
+        /// <returns>TMQ连接</returns>
+        private TMQConnection OpenTmqConnectionWithDiscovery(FailoverAddress address, bool resubscribeTopics)
         {
             TMQConnection connection = null;
             try
@@ -130,7 +155,11 @@ namespace TDengine.TMQ.WebSocket
                 connection = new TMQConnection(_options, address);
                 if (resubscribeTopics && _topics != null)
                 {
-                    connection.Subscribe(_topics, _options);
+                    var response = connection.Subscribe(_topics, _options, _adapterHA);
+                    if (_adapterHA && response?.ListInstances is { Length: > 0 })
+                    {
+                        SyncDiscoveredAddresses(response.ListInstances);
+                    }
                 }
 
                 return connection;
@@ -144,6 +173,58 @@ namespace TDengine.TMQ.WebSocket
 
                 throw;
             }
+        }
+
+        /// <summary>
+        /// 获取当前故障转移地址快照，避免重连期间枚举被并发修改。
+        /// </summary>
+        /// <returns>故障转移地址快照</returns>
+        private IReadOnlyList<FailoverAddress> GetFailoverAddressesCopy()
+        {
+            lock (_addressLock)
+            {
+                return _failoverAddresses.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// 合并订阅响应中的实例列表，并更新进程级集群发现缓存。
+        /// </summary>
+        /// <param name="instances">taosAdapter返回的实例端点</param>
+        private void SyncDiscoveredAddresses(string[] instances)
+        {
+            var discovered = AdapterHAHelper.ParseInstances(instances, TDengineConstant.ProtocolWebSocket,
+                _options.TDUseSSL == "true");
+            if (discovered == null)
+            {
+                return;
+            }
+
+            lock (_addressLock)
+            {
+                var seeds = _options.GetFailoverAddresses();
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var merged = new List<FailoverAddress>();
+                for (var i = 0; i < seeds.Count; i++)
+                {
+                    if (keys.Add(seeds[i].CacheKey))
+                    {
+                        merged.Add(seeds[i]);
+                    }
+                }
+
+                for (var i = 0; i < discovered.Count; i++)
+                {
+                    if (keys.Add(discovered[i].CacheKey))
+                    {
+                        merged.Add(discovered[i]);
+                    }
+                }
+
+                _failoverAddresses = merged;
+            }
+
+            AdapterClusterRegistry.RegisterCluster(_options.GetFailoverAddresses(), GetFailoverAddressesCopy());
         }
 
         private bool IsClosed()
@@ -279,8 +360,9 @@ namespace TDengine.TMQ.WebSocket
                 }
 
 #pragma warning disable CA2000 // 丢失范围之前释放对象
-                if (!FailoverConnector.TryOpen(_failoverAddresses, _reconnectRetryCount, _reconnectRetryIntervalMs,
-                        true, preferredAddress!, address => OpenTmqConnection(address, true), out var connection,
+                if (!FailoverConnector.TryOpen(GetFailoverAddressesCopy(), _reconnectRetryCount,
+                        _reconnectRetryIntervalMs, true, preferredAddress!,
+                        address => OpenTmqConnectionWithDiscovery(address, true), out var connection,
                         out var lease, out var lastException))
                 {
                     lock (_reconnectLock)
@@ -517,7 +599,11 @@ namespace TDengine.TMQ.WebSocket
             try
             {
                 var connection = GetConnectionOrThrowClosed();
-                connection.Subscribe(topics, _options);
+                var response = connection.Subscribe(topics, _options, _adapterHA);
+                if (_adapterHA && response?.ListInstances is { Length: > 0 })
+                {
+                    SyncDiscoveredAddresses(response.ListInstances);
+                }
                 _topics = topics;
             }
             catch (Exception e)
@@ -531,7 +617,11 @@ namespace TDengine.TMQ.WebSocket
                 ThrowIfClosed();
                 Reconnect();
                 var newConnection = GetConnectionOrThrowClosed();
-                newConnection.Subscribe(topics, _options);
+                var retryResponse = newConnection.Subscribe(topics, _options, _adapterHA);
+                if (_adapterHA && retryResponse?.ListInstances is { Length: > 0 })
+                {
+                    SyncDiscoveredAddresses(retryResponse.ListInstances);
+                }
                 _topics = topics;
             }
         }
