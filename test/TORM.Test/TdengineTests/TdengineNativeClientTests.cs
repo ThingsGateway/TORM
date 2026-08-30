@@ -152,6 +152,26 @@ public sealed class TdengineNativeClientTests
     }
 
     /// <summary>
+    /// 验证 TDengine 连接池限制并发租约、归还后可复用，并在释放后拒绝新租约。
+    /// </summary>
+    [Fact]
+    public void ClientPool_RealServer_EnforcesLeaseLifecycle()
+    {
+        using var pool = new TdengineClientPool(TdengineConnectionOptions.Parse(GetConnectionString()), 1);
+        using var first = pool.Rent();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        Assert.Throws<OperationCanceledException>(() => pool.Rent(cancellation.Token));
+
+        first.Dispose();
+        using var second = pool.Rent();
+        Assert.NotNull(second.ExecuteScalar("SELECT 1"));
+        second.Dispose();
+        pool.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => pool.Rent());
+    }
+
+    /// <summary>
     /// 验证真实 WebSocket Schemaless 写入返回明确提交状态和请求标识。
     /// </summary>
     [Fact]

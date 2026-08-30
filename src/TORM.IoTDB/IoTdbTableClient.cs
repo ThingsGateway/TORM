@@ -127,7 +127,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// 使用动态列定义写入表模型 Tablet，供 Gateway 宽表 writer 使用。
     /// </summary>
-    public async Task<int> InsertAsync(string tableName, IReadOnlyList<string> columns, IReadOnlyList<IoTdbColumnCategory> categories, IReadOnlyList<IoTdbDataType> dataTypes, IReadOnlyList<IReadOnlyList<object?>> rows, IReadOnlyList<long> timestamps, CancellationToken cancellationToken = default)
+    public async Task<int> InsertAsync(string tableName, IReadOnlyList<string> columns, IReadOnlyList<IoTdbColumnCategory> categories, IReadOnlyList<IoTdbDataType> dataTypes, List<List<object?>> rows, List<long> timestamps, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
         if (columns.Count == 0 || columns.Count != categories.Count || columns.Count != dataTypes.Count || rows.Count != timestamps.Count)
@@ -142,16 +142,12 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
             _ => throw new ArgumentException("IoTDB dynamic Tablet does not accept TIME in the column list.", nameof(categories))
         }).ToList();
         var nativeTypes = dataTypes.Select(IoTdbValueConverter.ToNativeType).ToList();
-        var valueRows = new List<List<object?>>(rows.Count);
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            var source = rows[rowIndex];
-            var row = new List<object?>(source.Count);
-            for (var columnIndex = 0; columnIndex < source.Count; columnIndex++)
-                row.Add(source[columnIndex]);
-            valueRows.Add(row);
+            if (rows[rowIndex].Count != columns.Count)
+                throw new ArgumentException("IoTDB dynamic Tablet row width must match the column count.", nameof(rows));
         }
-        var tablet = new Tablet(tableName, columns as List<string> ?? columns.ToList(), nativeCategories, nativeTypes, valueRows, timestamps as List<long> ?? timestamps.ToList());
+        var tablet = new Tablet(tableName, columns as List<string> ?? columns.ToList(), nativeCategories, nativeTypes, rows, timestamps);
         await ExecuteStatusAsync(() => _pool.InsertAsync(tablet), "insert dynamic table tablet").ConfigureAwait(false);
         return rows.Count;
     }
@@ -179,6 +175,18 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
         using var dataSet = await _pool.ExecuteQueryStatementAsync(sql).ConfigureAwait(false);
         await foreach (var row in IoTdbQueryResult.ReadRowsAsync(dataSet, cancellationToken).ConfigureAwait(false))
             yield return row;
+    }
+
+    /// <summary>
+    /// 执行表模型查询并通过一次列计划直接映射目标记录，标准窄表查询不创建中间字典。
+    /// </summary>
+    public async Task<List<T>> ExecuteMappedQueryAsync<T>(string sql, Func<IReadOnlyList<string>, Func<IoTdbRowView, T>> mapperFactory, CancellationToken cancellationToken = default, int maxRows = IoTdbQueryResult.DefaultMaxMaterializedRows)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentNullException.ThrowIfNull(mapperFactory);
+        await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+        using var dataSet = await _pool.ExecuteQueryStatementAsync(sql).ConfigureAwait(false);
+        return await IoTdbQueryResult.ReadMappedAsync(dataSet, mapperFactory, cancellationToken, maxRows).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -119,6 +119,40 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
+    /// 将已经按固定 measurement 计划组织的动态行直接写入树模型 Tablet，不复制调用方拥有的行容器。
+    /// </summary>
+    public async Task<int> InsertTabletAsync(string devicePath, IReadOnlyList<string> measurements, IReadOnlyList<IoTdbDataType> dataTypes, List<List<object?>> rows, List<long> timestamps, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(devicePath);
+        ArgumentNullException.ThrowIfNull(measurements);
+        ArgumentNullException.ThrowIfNull(dataTypes);
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(timestamps);
+        if (measurements.Count == 0 || measurements.Count != dataTypes.Count || rows.Count != timestamps.Count)
+            throw new ArgumentException("IoTDB dynamic tree Tablet measurements, types, rows and timestamps must have matching lengths.");
+        for (var index = 0; index < measurements.Count; index++)
+            IoTdbIdentifier.Validate(measurements[index], nameof(measurements));
+        for (var index = 0; index < rows.Count; index++)
+        {
+            if (rows[index].Count != measurements.Count)
+                throw new ArgumentException("IoTDB dynamic tree Tablet row width must match the measurement count.", nameof(rows));
+            for (var columnIndex = 0; columnIndex < measurements.Count; columnIndex++)
+                rows[index][columnIndex] = IoTdbValueConverter.ConvertValue(rows[index][columnIndex], dataTypes[columnIndex]);
+        }
+        if (rows.Count == 0)
+            return 0;
+        var path = IoTdbIdentifier.ResolveDevicePath(_options.RootPath!, devicePath);
+        var nativeTypes = new List<TSDataType>(dataTypes.Count);
+        for (var index = 0; index < dataTypes.Count; index++)
+            nativeTypes.Add(IoTdbValueConverter.ToNativeType(dataTypes[index]));
+        var nativeMeasurements = measurements as List<string> ?? measurements.ToList();
+        await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+        var tablet = new Tablet(path, nativeMeasurements, nativeTypes, rows, timestamps);
+        await ExecuteStatusAsync(() => _pool.InsertTabletAsync(tablet), "insert dynamic tree tablet").ConfigureAwait(false);
+        return rows.Count;
+    }
+
+    /// <summary>
     /// 将单条实体作为树模型 Record 写入。
     /// </summary>
     public async Task<int> InsertRecordAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)] T>(string devicePath, T entity, CancellationToken cancellationToken = default) where T : class
