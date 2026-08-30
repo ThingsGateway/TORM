@@ -5162,14 +5162,10 @@ public class RowCountSplitTableExtendedTests : OrmTestBase
 
             await db.InsertableRange(entities).SplitTable().ExecuteAsync();
 
-            var result = await db.Queryable<RowCountLogEntity>()
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Queryable<RowCountLogEntity>()
                 .Split()
                 .OrderBy(x => x.Id)
-                .Skip(-1)
-                .Take(5)
-                .ToListAsync();
-
-            Assert.Equal(5, result.Count);
+                .Skip(-1));
         }
         finally
         {

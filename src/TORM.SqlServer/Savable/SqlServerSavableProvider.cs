@@ -80,9 +80,13 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <summary>
     /// 检查是否可以使用原生UPSERT
     /// </summary>
+    /// <remarks>显式更新仅忽略插入列时使用传统路径，保证插入默认值和更新值同时正确。</remarks>
     protected override bool CanUseNativeUpsert()
     {
         if (_useLegacyMode)
+            return false;
+
+        if (_updateColumns != null && _entityInfo.Columns.Any(column => column.IsOnlyIgnoreInsert && _updateColumns.Contains(column.PropertyName)))
             return false;
 
         var whereColumns = GetWhereColumns();

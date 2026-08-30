@@ -36,7 +36,7 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
             return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
         }
 
-        var insertColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var insertColumns = GetInsertColumns();
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var npgsqlConnection = (NpgsqlConnection)connection;
 
@@ -150,13 +150,13 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
     }
 
     /// <inheritdoc/>
+    /// <remarks>临时表保留全部源列，冲突更新可直接读取仅更新列。</remarks>
     public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
-
         // PostgreSQL: 创建临时表 → COPY → INSERT ... ON CONFLICT ... DO UPDATE
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
         var tempTableName = $"tmp_{GetTableName()}_{Guid.NewGuid():N}";
@@ -186,7 +186,7 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
                     await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
                 }
 
-                var upsertSql = BuildInsertOnConflictFromTempSql(tempTableName, allColumns, updateColumns, keyColumns);
+                var upsertSql = BuildInsertOnConflictFromTempSql(tempTableName, GetInsertColumns(), updateColumns, keyColumns);
 
                 var result = await _ado.ExecuteNonQueryAsync(upsertSql, null, cancellationToken).ConfigureAwait(false);
 
@@ -300,7 +300,22 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
         for (int i = 0; i < updateColumns.Count; i++)
         {
             if (i > 0) sb.Append(", ");
-            sb.Append($"\"{updateColumns[i].ColumnName}\" = EXCLUDED.\"{updateColumns[i].ColumnName}\"");
+            var column = updateColumns[i];
+            sb.Append($"\"{column.ColumnName}\" = ");
+            if (!column.IsOnlyIgnoreInsert)
+            {
+                sb.Append($"EXCLUDED.\"{column.ColumnName}\"");
+                continue;
+            }
+            sb.Append($"(SELECT source.\"{column.ColumnName}\" FROM \"{tempTableName}\" source WHERE ");
+            for (var keyIndex = 0; keyIndex < primaryKeys.Count; keyIndex++)
+            {
+                if (keyIndex > 0)
+                    sb.Append(" AND ");
+                var key = primaryKeys[keyIndex].ColumnName;
+                sb.Append($"source.\"{key}\" = EXCLUDED.\"{key}\"");
+            }
+            sb.Append(')');
         }
         return sb.ToString();
     }

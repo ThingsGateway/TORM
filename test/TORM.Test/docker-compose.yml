@@ -1,0 +1,100 @@
+services:
+  # MySQL开启本地文件导入，覆盖原生MySqlBulkLoader路径。
+  mysql:
+    image: mysql:8.4
+    container_name: torm-test-mysql
+    restart: unless-stopped
+    command: ["--local-infile=1"]
+    environment:
+      MYSQL_ROOT_PASSWORD: TormTestMySql_2026!
+      MYSQL_DATABASE: torm_test
+    ports:
+      - "3307:3306"
+    volumes:
+      - torm-test-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -pTormTestMySql_2026! --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # PostgreSQL提供关系型方言、索引和COPY集成测试。
+  postgres:
+    image: postgres:17-alpine
+    container_name: torm-test-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: TormTestPg_2026!
+      POSTGRES_DB: torm_test
+    ports:
+      - "5434:5432"
+    volumes:
+      - torm-test-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d torm_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # SQL Server使用Developer许可验证MERGE、BulkCopy和索引行为。
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: torm-test-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: TormTestSql_2026!A1
+      MSSQL_PID: Developer
+    ports:
+      - "14333:1433"
+    volumes:
+      - torm-test-sqlserver:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'TormTestSql_2026!A1' -C -Q 'SELECT 1' || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P 'TormTestSql_2026!A1' -Q 'SELECT 1'"]
+      interval: 10s
+      timeout: 10s
+      retries: 36
+
+  # QuestDB开放REST、ILP和PG Wire端口验证真实CSV导入。
+  questdb:
+    image: questdb/questdb:8.2.2
+    container_name: torm-test-questdb
+    restart: unless-stopped
+    ports:
+      - "19000:9000"
+      - "19009:9009"
+      - "18812:8812"
+    volumes:
+      - torm-test-questdb:/var/lib/questdb
+
+  # IoTDB 2.0.8提供树模型和表模型Native API真实协议测试。
+  iotdb:
+    image: apache/iotdb:2.0.8-standalone
+    container_name: torm-test-iotdb
+    restart: unless-stopped
+    environment:
+      dn_rpc_address: "0.0.0.0"
+    ports:
+      - "16667:6667"
+      - "6667:6667"
+    volumes:
+      - torm-test-iotdb:/iotdb/data
+
+  # TDengine 3.4.2.5提供WebSocket、Native和Schemaless原生客户端测试。
+  tdengine:
+    image: tdengine/tsdb:3.4.2.5
+    container_name: torm-test-tdengine
+    restart: unless-stopped
+    ports:
+      - "16030:6030"
+      - "16041:6041"
+    volumes:
+      - torm-test-tdengine:/var/lib/taos
+volumes:
+  torm-test-mysql:
+  torm-test-postgres:
+  torm-test-sqlserver:
+  torm-test-questdb:
+  torm-test-iotdb:
+  torm-test-tdengine:

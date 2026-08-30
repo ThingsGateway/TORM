@@ -252,7 +252,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     {
         var sb = new StringBuilder(256);
         sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD COLUMN {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
-        if (!column.IsNullable) sb.Append(" NOT NULL DEFAULT ''");
+        if (!column.IsNullable) sb.Append(" NOT NULL");
         await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
     }
 
@@ -298,12 +298,27 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> IndexExistsAsync(string indexName, CancellationToken cancellationToken = default)
+    public override async Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT COUNT(1) FROM sqlite_master WHERE type='index' AND name=@indexName";
-        var param = Ado.CreateParameter("@indexName", indexName);
-        var result = await Ado.ExecuteScalarAsync(sql, [param], cancellationToken).ConfigureAwait(false);
+        var schemaName = schema ?? "main";
+        var masterTable = string.Equals(schemaName, "temp", StringComparison.OrdinalIgnoreCase)
+            ? "sqlite_temp_master"
+            : $"{DbProvider.QuoteName(schemaName)}.sqlite_master";
+        var sql = $"SELECT COUNT(1) FROM {masterTable} WHERE type='index' AND tbl_name=@tableName AND name=@indexName";
+        var parameters = new[]
+        {
+            Ado.CreateParameter("@tableName", tableName),
+            Ado.CreateParameter("@indexName", indexName),
+        };
+        var result = await Ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return Convert.ToInt64(result) > 0;
+    }
+
+    /// <inheritdoc/>
+    public override async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    {
+        await Ado.ExecuteNonQueryAsync($"DROP INDEX IF EXISTS {DbProvider.QuoteName(indexName)}", null, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <inheritdoc/>
@@ -319,7 +334,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
             {
                 var indexName = reader["name"]?.ToString() ?? string.Empty;
                 var isUnique = Convert.ToInt64(reader["unique"]) == 1;
-                var isPrimaryKey = reader["origin"]?.ToString() == "c";
+                var isPrimaryKey = string.Equals(reader["origin"]?.ToString(), "pk", StringComparison.OrdinalIgnoreCase);
 
                 if (isPrimaryKey)
                     continue;
@@ -348,6 +363,15 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
                 {
                     indexInfo.Columns.Add(colName);
                 }
+            }
+
+            var indexOrderSql = $"PRAGMA index_xinfo('{indexName.Replace("'", "''")}')";
+            using var orderReader = await Ado.ExecuteReaderAsync(indexOrderSql, null, cancellationToken).ConfigureAwait(false);
+            while (await orderReader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var colName = orderReader["name"]?.ToString();
+                if (!string.IsNullOrEmpty(colName))
+                    indexInfo.OrderByTypes.Add(Convert.ToInt64(orderReader["desc"]) == 1 ? OrderByType.Desc : OrderByType.Asc);
             }
 
             indexes.Add(indexInfo);

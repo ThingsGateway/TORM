@@ -35,7 +35,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
         }
 
-        var insertColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var insertColumns = GetInsertColumns();
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var mysqlConnection = (MySqlConnection)connection;
         return await BulkLoadAsync(mysqlConnection, GetTableName(), entities, insertColumns, cancellationToken).ConfigureAwait(false);
@@ -61,7 +61,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
-        var tempTableName = $"tmp_{GetTableName()}_{Guid.NewGuid():N}";
+        var tempTableName = CreateTemporaryTableName();
 
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)
@@ -101,6 +101,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     }
 
     /// <inheritdoc/>
+    /// <remarks>临时表保留全部源列，冲突更新可直接读取仅更新列。</remarks>
     public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         if (HasCustomWhereColumns)
@@ -113,9 +114,8 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         var updateColumns = GetUpdateColumns(primaryKeys);
         if (updateColumns.Length == 0)
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
-
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
-        var tempTableName = $"tmp_{GetTableName()}_{Guid.NewGuid():N}";
+        var tempTableName = CreateTemporaryTableName();
 
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)
@@ -131,7 +131,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
                 var mysqlConnection = (MySqlConnection)connection;
                 await BulkLoadAsync(mysqlConnection, tempTableName, entities, allColumns, cancellationToken).ConfigureAwait(false);
 
-                var upsertSql = BuildInsertSelectOnDuplicateKeySql(tempTableName, allColumns, updateColumns);
+                var upsertSql = BuildInsertSelectOnDuplicateKeySql(tempTableName, GetInsertColumns(), updateColumns);
                 var result = await _ado.ExecuteNonQueryAsync(upsertSql, null, cancellationToken).ConfigureAwait(false);
 
                 if (ownTransaction)
@@ -312,6 +312,21 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         return sb.ToString();
     }
 
+    /// <summary>
+    /// 生成不超过 MySQL 64 字符标识符上限的临时表名，并保留随机后缀避免并发冲突。
+    /// </summary>
+    private string CreateTemporaryTableName()
+    {
+        const int maxIdentifierLength = 64;
+        var suffix = Guid.NewGuid().ToString("N");
+        var prefix = $"tmp_{GetTableName()}_";
+        var prefixLength = Math.Min(prefix.Length, maxIdentifierLength - suffix.Length);
+        return string.Concat(prefix.AsSpan(0, prefixLength), suffix);
+    }
+
+    /// <summary>
+    /// 构建 MySQL 原生 INSERT SELECT 冲突更新语句，直接使用源行别名避免重复读取临时表。
+    /// </summary>
     private string BuildInsertSelectOnDuplicateKeySql(string tempTableName, IReadOnlyList<EntityColumnInfo> insertColumns, IReadOnlyList<EntityColumnInfo> updateColumns)
     {
         using var sb = new ValueStringBuilder();
@@ -327,11 +342,12 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             if (i > 0) sb.Append(", ");
             sb.Append($"`{insertColumns[i].ColumnName}`");
         }
-        sb.Append($" FROM `{tempTableName}` ON DUPLICATE KEY UPDATE ");
+        sb.Append($" FROM `{tempTableName}` AS source ON DUPLICATE KEY UPDATE ");
         for (int i = 0; i < updateColumns.Count; i++)
         {
             if (i > 0) sb.Append(", ");
-            sb.Append($"`{updateColumns[i].ColumnName}` = VALUES(`{updateColumns[i].ColumnName}`)");
+            var column = updateColumns[i];
+            sb.Append($"`{column.ColumnName}` = source.`{column.ColumnName}`");
         }
         return sb.ToString();
     }

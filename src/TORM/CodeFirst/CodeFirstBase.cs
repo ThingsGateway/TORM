@@ -110,20 +110,49 @@ public class CodeFirstBase : ICodeFirst
     /// </summary>
     protected virtual async Task CreateIndexesAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default)
     {
+        var existingIndexes = await DbMaintenance.GetIndexInfosAsync(tableName, cancellationToken).ConfigureAwait(false);
         foreach (var index in entityInfo.Indexes)
         {
-            if (!await DbMaintenance.IndexExistsAsync(index.Name, cancellationToken).ConfigureAwait(false))
+            var existing = existingIndexes.FirstOrDefault(item => string.Equals(item.IndexName, index.Name, StringComparison.OrdinalIgnoreCase));
+            if (existing == null)
             {
                 await DbMaintenance.CreateIndexAsync(tableName, index.Name, index.Columns, index.IsUnique, index.OrderByTypes, cancellationToken).ConfigureAwait(false);
             }
+            else if (!IsIndexDefinitionEqual(existing, index))
+            {
+                await DbMaintenance.DropIndexAsync(tableName, index.Name, cancellationToken).ConfigureAwait(false);
+                await DbMaintenance.CreateIndexAsync(tableName, index.Name, index.Columns, index.IsUnique, index.OrderByTypes, cancellationToken).ConfigureAwait(false);
+            }
         }
+    }
+
+    /// <summary>
+    /// 比较索引的列顺序、唯一性和排序定义。
+    /// </summary>
+    private static bool IsIndexDefinitionEqual(DbIndexInfo actual, EntityIndexInfo expected)
+    {
+        if (actual.IsUnique != expected.IsUnique || actual.Columns.Count != expected.Columns.Count)
+            return false;
+
+        for (var i = 0; i < expected.Columns.Count; i++)
+        {
+            if (!string.Equals(actual.Columns[i], expected.Columns[i], StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var actualOrder = actual.OrderByTypes.Count > i ? actual.OrderByTypes[i] : OrderByType.Asc;
+            var expectedOrder = expected.OrderByTypes.Count > i ? expected.OrderByTypes[i] : OrderByType.Asc;
+            if (actualOrder != expectedOrder)
+                return false;
+        }
+
+        return true;
     }
 
     /// <inheritdoc/>
     public virtual Task<bool> TableExistsAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(CancellationToken cancellationToken = default) where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
-        return DbMaintenance.TableExistsAsync(entityInfo.TableName, cancellationToken);
+        return DbMaintenance.TableExistsAsync(_tableNameOverride ?? entityInfo.TableName, cancellationToken);
     }
 
     /// <summary>

@@ -17,6 +17,9 @@ namespace TORM;
 /// </summary>
 public abstract class SqlBuilderBase : ISqlBuilder
 {
+    /// <inheritdoc/>
+    public virtual string LikeEscapeClause => " ESCAPE '\\'";
+
     /// <summary>
     /// 数据库提供程序
     /// </summary>

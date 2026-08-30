@@ -144,24 +144,12 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <returns>插入列数组</returns>
     protected virtual EntityColumnInfo[] GetInsertColumns()
     {
-        var columns = _entityInfo.Columns.AsEnumerable();
-
-        // 排除自增列
-        columns = columns.Where(c => !c.IsIdentity);
-
-        // 排除仅忽略插入的列
-        columns = columns.Where(c => !c.IsOnlyIgnoreInsert);
-
         if (_insertColumns != null)
-        {
-            columns = columns.Where(c => _insertColumns.Contains(c.PropertyName));
-        }
-        if (_ignoreColumns != null)
-        {
-            columns = columns.Where(c => !_ignoreColumns.Contains(c.PropertyName));
-        }
+            return InsertColumnResolver.Resolve(_entityInfo, _ignoreColumns)
+                .Where(c => _insertColumns.Contains(c.PropertyName))
+                .ToArray();
 
-        return columns.ToArray();
+        return InsertColumnResolver.Resolve(_entityInfo, _ignoreColumns);
     }
 
     /// <inheritdoc/>

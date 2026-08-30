@@ -18,6 +18,11 @@ namespace TORM;
 public interface ISqlBuilder
 {
     /// <summary>
+    /// LIKE模式使用的转义子句，由数据库方言提供。
+    /// </summary>
+    string LikeEscapeClause => " ESCAPE '\\'";
+
+    /// <summary>
     /// 构建INSERT语句
     /// </summary>
     string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, bool? isInline = null);

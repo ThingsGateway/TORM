@@ -235,6 +235,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <inheritdoc/>
     public IOrmQueryable<T> Take(int count)
     {
+        if (count < 0)
+            throw new ArgumentOutOfRangeException(nameof(count), count, "Take count cannot be negative.");
         _take = count;
         _explicitTake = count;
         _explicitPaging = true;
@@ -244,7 +246,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <inheritdoc/>
     public IOrmQueryable<T> Skip(int count)
     {
-        _skip = count < 0 ? 0 : count;
+        if (count < 0)
+            throw new ArgumentOutOfRangeException(nameof(count), count, "Skip count cannot be negative.");
+        _skip = count;
         _explicitSkip = count;
         _explicitPaging = true;
         return this;
@@ -262,8 +266,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         if (countOnly)
         {
-            sb.Append("SELECT COUNT(*) FROM ");
-            sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+            BuildCountSelectSql(sb, effectiveEntityInfo);
         }
         else if (_aggregateFunction != null)
         {
@@ -274,7 +277,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             BuildNormalSelectSql(sb, effectiveEntityInfo);
         }
 
-        if (_whereClauses.Count > 0)
+        var countEmbedsWhere = countOnly && _useDistinct && (_selectColumns == null || _selectColumns.Count != 1);
+        if (_whereClauses.Count > 0 && !countEmbedsWhere)
         {
             sb.Append(" WHERE ");
             sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
@@ -331,6 +335,43 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
     }
 
+    /// <summary>
+    /// 构建普通查询的计数SQL，确保Distinct状态参与计数语义。
+    /// </summary>
+    private void BuildCountSelectSql(StringBuilder sb, EntityInfo effectiveEntityInfo)
+    {
+        if (!_useDistinct)
+        {
+            sb.Append("SELECT COUNT(*) FROM ");
+            sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+            return;
+        }
+
+        var columns = ResolveSelectColumns();
+        if (columns.Count == 1)
+        {
+            var columnName = _dbProvider.QuoteName(columns[0].ColumnName);
+            sb.Append("SELECT COUNT(DISTINCT ");
+            sb.Append(columnName);
+            sb.Append(") + CASE WHEN COUNT(*) > COUNT(");
+            sb.Append(columnName);
+            sb.Append(") THEN 1 ELSE 0 END FROM ");
+            sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+            return;
+        }
+
+        sb.Append("SELECT COUNT(*) FROM (SELECT DISTINCT ");
+        AppendColumnList(sb, columns);
+        sb.Append(" FROM ");
+        sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+        if (_whereClauses.Count > 0)
+        {
+            sb.Append(" WHERE ");
+            sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+        }
+        sb.Append(") AS _distinct_count");
+    }
+
     private void BuildNormalSelectSql(StringBuilder sb, EntityInfo effectiveEntityInfo)
     {
         if (_projectionMappings != null && _projectionMappings.Count > 0)
@@ -341,16 +382,15 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             for (int i = 0; i < _projectionMappings.Count; i++)
             {
                 if (i > 0) sb.Append(", ");
-                var mapping = _projectionMappings[i];
-                if (_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
-                {
+                    var mapping = _projectionMappings[i];
+                    if (!_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
+                        throw new InvalidOperationException($"Column {mapping.SourceProperty} is not mapped to any property");
                     sb.Append(_dbProvider.QuoteName(col.ColumnName));
                     if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
                     {
                         sb.Append(" AS ");
                         sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
                     }
-                }
             }
             sb.Append(" FROM ");
             sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
@@ -359,27 +399,19 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         {
             if (_useDistinct)
             {
-                IReadOnlyList<EntityColumnInfo>? selectCols = null;
-                if (_selectColumns != null)
-                {
-                    selectCols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
-                }
+                var selectCols = ResolveSelectColumns();
                 sb.Append("SELECT DISTINCT ");
-                for (int i = 0; i < (selectCols ?? _entityInfo.Columns).Count; i++)
+                for (int i = 0; i < selectCols.Count; i++)
                 {
                     if (i > 0) sb.Append(", ");
-                    sb.Append(_dbProvider.QuoteName((selectCols ?? _entityInfo.Columns)[i].ColumnName));
+                    sb.Append(_dbProvider.QuoteName(selectCols[i].ColumnName));
                 }
                 sb.Append(" FROM ");
                 sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
             }
             else
             {
-                IReadOnlyList<EntityColumnInfo>? selectCols = null;
-                if (_selectColumns != null)
-                {
-                    selectCols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
-                }
+                var selectCols = _selectColumns == null ? null : ResolveSelectColumns();
                 sb.Append(_dbProvider.SqlBuilder.BuildSelect(effectiveEntityInfo, selectCols));
             }
         }
@@ -509,7 +541,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
     /// <summary>
-    /// 跨分表查询（优化版：支持传入缓存的分表名称，避免重复查询）
+    /// 跨分表查询（支持缓存表名，并在无全局合并需求时直接写入结果集合）
     /// </summary>
     private async Task<List<T>> ToListWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
     {
@@ -529,20 +561,20 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var needPaging = _take.HasValue || _skip.HasValue;
         var hasOrderBy = _orderByClauses.Count > 0;
 
-        if (needPaging || hasOrderBy)
+        if (needPaging || hasOrderBy || _useDistinct)
         {
             return await ToListWithUnionAllAsync(tableNames, cancellationToken).ConfigureAwait(false);
         }
 
         var result = new List<T>();
-        foreach (var tableName in tableNames)
+        for (var tableIndex = 0; tableIndex < tableNames.Count; tableIndex++)
         {
+            var tableName = tableNames[tableIndex];
             var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
             CopyQueryState(queryable);
             queryable._tableNameOverride = tableName;
 
-            var items = await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
-            result.AddRange(items);
+            using var reader = await queryable.ToDatas(result, cancellationToken).ConfigureAwait(false);
         }
 
         return result;
@@ -575,7 +607,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         // 避免 UNION ALL 所有历史分表导致的全表扫描
         // 注意：仅在没有 OrderBy 时使用此优化，因为 OrderBy 需要全局排序，
         // 逐表查询无法保证跨表的排序正确性
-        if (needPaging && tableNames.Count > 1 && !hasOrderBy)
+        if (needPaging && tableNames.Count > 1 && !hasOrderBy && !_useDistinct)
         {
             return await ToListWithPaginatedTablesAsync(tableNames, cancellationToken).ConfigureAwait(false);
         }
@@ -599,10 +631,11 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var result = new List<T>();
         var remainingSkip = skip;
 
-        foreach (var tableName in tableNames)
+        for (var tableIndex = 0; tableIndex < tableNames.Count; tableIndex++)
         {
             if (result.Count >= take) break;
 
+            var tableName = tableNames[tableIndex];
             var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
             CopyQueryState(queryable);
             queryable._tableNameOverride = tableName;
@@ -643,11 +676,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var orderByClause = _orderByClauses.Count > 0 ? string.Join(", ", _orderByClauses) : null;
 
         var needPaging = _take.HasValue || _skip.HasValue;
+        if (needPaging && _useDistinct && orderByClause == null)
+            orderByClause = BuildDistinctPagingOrderByClause();
+        var hasOrderBy = orderByClause != null;
+        var needsOuterQuery = needPaging || hasOrderBy || _useDistinct;
 
-        if (needPaging)
-        {
-            sb.Append("SELECT * FROM (");
-        }
+        if (needsOuterQuery)
+            sb.Append(_useDistinct ? "SELECT DISTINCT * FROM (" : "SELECT * FROM (");
 
         for (int i = 0; i < tableNames.Count; i++)
         {
@@ -655,9 +690,6 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 sb.Append(" UNION ALL ");
 
             sb.Append("SELECT ");
-
-            if (_useDistinct)
-                sb.Append("DISTINCT ");
 
             AppendSelectColumns(sb);
 
@@ -677,10 +709,16 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             }
         }
 
-        if (needPaging)
+        if (needsOuterQuery)
         {
             sb.Append(") AS _union_result ");
-            _dbProvider.SqlBuilder.AppendPageSql(sb, take, skip, orderByClause);
+            if (needPaging)
+                _dbProvider.SqlBuilder.AppendPageSql(sb, take, skip, orderByClause);
+            else if (orderByClause != null)
+            {
+                sb.Append("ORDER BY ");
+                sb.Append(orderByClause);
+            }
         }
         else if (orderByClause != null)
         {
@@ -704,20 +742,19 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             {
                 if (i > 0) sb.Append(", ");
                 var mapping = _projectionMappings[i];
-                if (_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
+                if (!_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
+                    throw new InvalidOperationException($"Column {mapping.SourceProperty} is not mapped to any property");
+                sb.Append(_dbProvider.QuoteName(col.ColumnName));
+                if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
                 {
-                    sb.Append(_dbProvider.QuoteName(col.ColumnName));
-                    if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
-                    {
-                        sb.Append(" AS ");
-                        sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
-                    }
+                    sb.Append(" AS ");
+                    sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
                 }
             }
         }
         else if (_selectColumns != null)
         {
-            var cols = _entityInfo.Columns.Where(c => _selectColumns.Contains(c.PropertyName)).ToList();
+            var cols = ResolveSelectColumns();
             for (int i = 0; i < cols.Count; i++)
             {
                 if (i > 0) sb.Append(", ");
@@ -732,6 +769,49 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 sb.Append(_dbProvider.QuoteName(_entityInfo.Columns[i].ColumnName));
             }
         }
+    }
+
+    /// <summary>
+    /// 按调用顺序解析属性名或数据库列名，并对未映射名称立即报错。
+    /// </summary>
+    private List<EntityColumnInfo> ResolveSelectColumns()
+    {
+        if (_selectColumns == null)
+            return _entityInfo.Columns.ToList();
+
+        var columns = new List<EntityColumnInfo>(_selectColumns.Count);
+        foreach (var name in _selectColumns)
+        {
+            if (!_entityInfo.ParameterColumnKeys.TryGetValue(name, out var column))
+                throw new InvalidOperationException($"Column {name} is not mapped to any property");
+            columns.Add(column);
+        }
+        return columns;
+    }
+
+    /// <summary>
+    /// 将列列表追加到SQL中。
+    /// </summary>
+    private void AppendColumnList(StringBuilder sb, IReadOnlyList<EntityColumnInfo> columns)
+    {
+        for (var i = 0; i < columns.Count; i++)
+        {
+            if (i > 0)
+                sb.Append(", ");
+            sb.Append(_dbProvider.QuoteName(columns[i].ColumnName));
+        }
+    }
+
+    /// <summary>
+    /// 为无显式排序的Distinct分页生成基于结果列的稳定排序，满足SQL Server约束并统一分页顺序。
+    /// </summary>
+    private string BuildDistinctPagingOrderByClause()
+    {
+        if (_projectionMappings is { Count: > 0 })
+            return string.Join(", ", _projectionMappings.Select(mapping => _dbProvider.QuoteName(mapping.TargetProperty)));
+
+        var columns = ResolveSelectColumns();
+        return string.Join(", ", columns.Select(column => _dbProvider.QuoteName(column.ColumnName)));
     }
 
     private async Task<DbDataReader> ToDatasWithSql(string sql, Dictionary<string, object?> parameters, List<T> result, CancellationToken cancellationToken)
@@ -830,7 +910,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
     /// <summary>
-    /// 执行查询，返回HashSet
+    /// 执行查询，返回HashSet；跨分表时直接消费逐行结果，避免中间 List。
     /// </summary>
     public virtual async Task<HashSet<T>> ToHashSetAsync(CancellationToken cancellationToken = default)
     {
@@ -839,43 +919,18 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
         {
-            return await ToHashSetWithSplitTableAsync(null, cancellationToken).ConfigureAwait(false);
+            var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+            var splitResult = new HashSet<T>();
+            await foreach (var item in ToAsyncEnumerableWithSplitTableAsync(tableNames, cancellationToken).ConfigureAwait(false))
+            {
+                splitResult.Add(item);
+            }
+
+            return splitResult;
         }
 
         var result = new HashSet<T>();
         using var reader = await ToDatas(result, cancellationToken).ConfigureAwait(false);
-
-        return result;
-    }
-
-    private async Task<HashSet<T>> ToHashSetWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, CancellationToken cancellationToken)
-    {
-        var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
-
-        if (tableNames.Count == 0)
-            return [];
-
-        if (tableNames.Count == 1)
-        {
-            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-            CopyQueryState(queryable);
-            queryable._tableNameOverride = tableNames[0];
-            return await queryable.ToHashSetAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        var result = new HashSet<T>();
-        foreach (var tableName in tableNames)
-        {
-            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-            CopyQueryState(queryable);
-            queryable._tableNameOverride = tableName;
-
-            var items = await queryable.ToHashSetAsync(cancellationToken).ConfigureAwait(false);
-            foreach (var item in items)
-            {
-                result.Add(item);
-            }
-        }
 
         return result;
     }
@@ -991,18 +1046,30 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         if (tableNames.Count == 1)
         {
             var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-            queryable._whereClauses.AddRange(_whereClauses);
-            foreach (var param in _whereParameters)
-            {
-                queryable._whereParameters.Add(param.Key, param.Value);
-            }
+            CopyQueryState(queryable);
             queryable._tableNameOverride = tableNames[0];
             queryable.UseParameterized = UseParameterized;
             return await queryable.CountAsync(cancellationToken).ConfigureAwait(false);
         }
 
         var sb = new StringBuilder();
-        sb.Append("SELECT SUM(cnt) FROM (");
+        if (_useDistinct)
+        {
+            sb.Append("SELECT COUNT(*) FROM (SELECT DISTINCT * FROM (");
+            for (int i = 0; i < tableNames.Count; i++)
+            {
+                if (i > 0) sb.Append(" UNION ALL ");
+                sb.Append("SELECT ");
+                AppendSelectColumns(sb);
+                sb.Append(" FROM ");
+                sb.Append(_dbProvider.QuoteName(tableNames[i]));
+                AppendWhereClauses(sb);
+            }
+            sb.Append(") AS _distinct_union) AS _distinct_count");
+        }
+        else
+        {
+            sb.Append("SELECT SUM(cnt) FROM (");
         for (int i = 0; i < tableNames.Count; i++)
         {
             if (i > 0) sb.Append(" UNION ALL ");
@@ -1015,11 +1082,24 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
             }
         }
-        sb.Append(") AS t");
+            sb.Append(") AS t");
+        }
 
         var (sql, parameters) = ToSqlString(sb.ToString(), _whereParameters);
         var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return Convert.ToInt32(result);
+    }
+
+    /// <summary>
+    /// 追加当前查询的WHERE条件到指定SQL构建器。
+    /// </summary>
+    private void AppendWhereClauses(StringBuilder sb)
+    {
+        if (_whereClauses.Count == 0)
+            return;
+
+        sb.Append(" WHERE ");
+        sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
     }
 
     /// <inheritdoc/>
@@ -1070,8 +1150,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     {
         var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var tableName in tableNames)
+        for (var tableIndex = 0; tableIndex < tableNames.Count; tableIndex++)
         {
+            var tableName = tableNames[tableIndex];
             var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
             CopyQueryState(queryable);
             queryable._tableNameOverride = tableName;
@@ -1153,35 +1234,102 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         }
     }
 
-    private async IAsyncEnumerable<T> ToAsyncEnumerableWithSplitTableAsync(IReadOnlyList<string>? cachedTableNames, [EnumeratorCancellation] CancellationToken cancellationToken)
+    /// <summary>
+    /// 跨分表逐行读取结果；需要全局排序、分页或去重时通过 UNION 查询保持统一语义。
+    /// </summary>
+    private async IAsyncEnumerable<T> ToAsyncEnumerableWithSplitTableAsync(
+        IReadOnlyList<string>? cachedTableNames,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var tableNames = cachedTableNames ?? await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
 
         if (tableNames.Count == 0)
             yield break;
 
-        if (tableNames.Count == 1)
+        var hasOrderBy = _orderByClauses.Count > 0;
+
+        if (tableNames.Count == 1 || hasOrderBy || _useDistinct)
         {
-            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-            CopyQueryState(queryable);
-            queryable._tableNameOverride = tableNames[0];
-            await foreach (var item in queryable.ToAsyncEnumerable(cancellationToken).ConfigureAwait(false))
+            if (tableNames.Count == 1)
+            {
+                var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                CopyQueryState(queryable);
+                queryable._tableNameOverride = tableNames[0];
+                await foreach (var item in queryable.ToAsyncEnumerable(cancellationToken).ConfigureAwait(false))
+                {
+                    yield return item;
+                }
+
+                yield break;
+            }
+
+            var unionSql = BuildUnionAllSql(tableNames, out var parameters);
+            await foreach (var item in ToAsyncEnumerableWithSql(unionSql, parameters, cancellationToken).ConfigureAwait(false))
             {
                 yield return item;
             }
+
             yield break;
         }
 
-        foreach (var tableName in tableNames)
+        var remainingSkip = _skip ?? 0;
+        var remainingTake = _take ?? int.MaxValue;
+
+        for (var tableIndex = 0; tableIndex < tableNames.Count; tableIndex++)
         {
+            if (remainingTake == 0)
+                yield break;
+
+            var tableName = tableNames[tableIndex];
             var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
             CopyQueryState(queryable);
             queryable._tableNameOverride = tableName;
+            queryable._skip = remainingSkip > 0 ? remainingSkip : null;
+            queryable._take = _take.HasValue ? remainingTake : null;
+            var tableItemCount = 0;
 
             await foreach (var item in queryable.ToAsyncEnumerable(cancellationToken).ConfigureAwait(false))
             {
+                tableItemCount++;
+                if (remainingTake != int.MaxValue)
+                    remainingTake--;
                 yield return item;
+                if (remainingTake == 0)
+                    yield break;
             }
+
+            if (tableItemCount > 0)
+            {
+                remainingSkip = 0;
+            }
+            else if (remainingSkip > 0)
+            {
+                var countQuery = new OrmQueryableProvider<T>(_ado, _dbProvider);
+                CopyQueryState(countQuery);
+                countQuery._tableNameOverride = tableName;
+                var tableCount = await countQuery.CountAsync(cancellationToken).ConfigureAwait(false);
+                remainingSkip = Math.Max(0, remainingSkip - tableCount);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 使用给定SQL打开数据读取器并逐行转换为实体。
+    /// </summary>
+    private async IAsyncEnumerable<T> ToAsyncEnumerableWithSql(
+        string sql,
+        Dictionary<string, object?> parameters,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var (sql1, parameters1) = ToSqlString(sql, parameters);
+        using var reader = await _ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
+        var columnMap = _entityInfo.ColumnNameKeys;
+
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var entity = Activator.CreateInstance<T>();
+            ReadEntity(reader, entity, columnMap);
+            yield return entity;
         }
     }
 

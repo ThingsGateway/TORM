@@ -35,7 +35,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
         }
 
-        var insertColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var insertColumns = GetInsertColumns();
         var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var sqlConnection = (SqlConnection)connection;
 
@@ -141,13 +141,13 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     }
 
     /// <inheritdoc/>
+    /// <remarks>临时表保留全部源列，MERGE 可直接同时读取插入列与仅更新列。</remarks>
     public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
-
         var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
         var tempTableName = $"#tmp_{GetTableName()}_{Guid.NewGuid():N}";
 
@@ -179,7 +179,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
                     await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
                 }
 
-                var mergeSql = BuildMergeUpsertSql(tempTableName, allColumns, updateColumns, keyColumns);
+                var mergeSql = BuildMergeUpsertSql(tempTableName, GetInsertColumns(), updateColumns, keyColumns);
 
                 var result = await _ado.ExecuteNonQueryAsync(mergeSql, null, cancellationToken).ConfigureAwait(false);
 

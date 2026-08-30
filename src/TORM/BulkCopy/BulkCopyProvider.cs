@@ -173,6 +173,11 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     }
 
     /// <summary>
+    /// 获取批量插入使用的列，复用普通插入的忽略列语义。
+    /// </summary>
+    protected EntityColumnInfo[] GetInsertColumns() => InsertColumnResolver.Resolve(_entityInfo);
+
+    /// <summary>
     /// 是否指定了自定义条件列
     /// </summary>
     protected bool HasCustomWhereColumns => _whereColumnNames != null;
@@ -330,6 +335,7 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     public abstract Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
+    /// <remarks>回退合并的存在性查询与批量写入共享同一个事务。</remarks>
     public virtual async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
 
@@ -338,13 +344,15 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             savable.As(_tableNameOverride);
         if (_whereColumnNames != null)
             savable.WhereColumns(_whereColumnNames);
-        var (toInsert, toUpdate) = await savable.SplitAsync(cancellationToken).ConfigureAwait(false);
+        if (_updateColumnNames != null)
+            savable.UpdateColumns(_updateColumnNames.ToArray());
 
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            var (toInsert, toUpdate) = await savable.SplitAsync(cancellationToken).ConfigureAwait(false);
             int totalAffected = 0;
             if (toInsert.Count > 0)
                 totalAffected += await BulkInsertAsync(toInsert, cancellationToken).ConfigureAwait(false);

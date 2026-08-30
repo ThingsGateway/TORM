@@ -19,6 +19,12 @@ namespace TORM;
 /// </summary>
 public sealed class MySqlProvider : IDbProvider
 {
+    /// <summary>数据库右引号的缓存双写文本。</summary>
+    private readonly string _escapedRightQuote = "``";
+
+    /// <inheritdoc/>
+    public string EscapedQuoteRight => _escapedRightQuote;
+
     private ISqlBuilder? _sqlBuilder;
     private IDbBind? _dbBind;
 
@@ -39,6 +45,9 @@ public sealed class MySqlProvider : IDbProvider
 
     /// <inheritdoc/>
     public string QuoteRight => "`";
+
+    /// <inheritdoc/>
+    public int MaxIdentifierLength => 64;
 
     /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)

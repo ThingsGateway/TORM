@@ -281,6 +281,20 @@ public class OrmBenchmark
         await _ormClient.UpdatableRange(_users1000).ExecuteAsync().ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 测量批量 SetColumns 表达式参数改写的累计分配和 Gen0/1/2 回收。
+    /// </summary>
+    [Benchmark]
+    [BenchmarkCategory("UpdateSqlRewrite_1000")]
+    public int TORM_UpdateExpressionSql_1000()
+    {
+        return _ormClient.UpdatableRange(_users1000)
+            .SetColumns(x => new TestUser { Score = x.Score + 1.25 })
+            .BatchSize(100)
+            .ToSqlList()
+            .Sum(item => item.Sql.Length);
+    }
+
     [Benchmark]
     [BenchmarkCategory("UpdateBatch_1000")]
     public async Task SqlSugar_UpdateBatch_1000()

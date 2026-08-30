@@ -47,10 +47,54 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// </summary>
     string QuoteRight { get; }
 
+    /// <summary>缓存右引号转义文本，避免 SQL 构建时重复拼接。</summary>
+    string EscapedQuoteRight => string.Concat(QuoteRight, QuoteRight);
+
     /// <summary>
-    /// 包装标识符名称
+    /// 返回数据库方言用于不区分大小写比较的列表达式；默认依赖列排序规则，避免对列套用函数破坏普通索引。
     /// </summary>
-    string QuoteName(string name) => $"{QuoteLeft}{name}{QuoteRight}";
+    string GetCaseInsensitiveColumnExpression(string quotedColumn) => quotedColumn;
+
+    /// <summary>
+    /// 返回数据库方言用于不区分大小写匹配的LIKE运算符。
+    /// </summary>
+    string CaseInsensitiveLikeOperator => "LIKE";
+
+    /// <summary>
+    /// 返回数据库方言用于不区分大小写等值比较的运算符。
+    /// </summary>
+    string CaseInsensitiveEqualityOperator => "=";
+
+    /// <summary>
+    /// 返回数据库方言用于不区分大小写不等值比较的运算符。
+    /// </summary>
+    string CaseInsensitiveInequalityOperator => "<>";
+
+    /// <summary>
+    /// 标识符允许的最大长度。
+    /// </summary>
+    int MaxIdentifierLength => 255;
+
+    /// <summary>
+    /// 包装并转义标识符名称，拒绝空值和控制字符以避免生成不可预测的SQL。
+    /// </summary>
+    string QuoteName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (name.Length > MaxIdentifierLength)
+            throw new ArgumentOutOfRangeException(nameof(name), name.Length, $"Identifier length cannot exceed {MaxIdentifierLength}.");
+        for (var index = 0; index < name.Length; index++)
+        {
+            if (char.IsControl(name[index]))
+                throw new ArgumentException("Identifier cannot contain control characters.", nameof(name));
+        }
+
+        var quoteIndex = name.IndexOf(QuoteRight, StringComparison.Ordinal);
+        if (quoteIndex < 0)
+            return string.Concat(QuoteLeft, name, QuoteRight);
+        var escaped = name.Replace(QuoteRight, EscapedQuoteRight, StringComparison.Ordinal);
+        return string.Concat(QuoteLeft, escaped, QuoteRight);
+    }
 
     /// <summary>
     /// 获取将表达式转换为 double 类型的 SQL 表达式

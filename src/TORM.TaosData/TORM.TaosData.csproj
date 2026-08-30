@@ -28,13 +28,4 @@
 		
 	</ItemGroup>
 
-	<ItemGroup>
-		<Compile Update="TaosData\Core\TDengineCommand.cs">
-			<SubType>Component</SubType>
-		</Compile>
-		<Compile Update="TaosData\Core\TDengineConnection.cs">
-			<SubType>Component</SubType>
-		</Compile>
-	</ItemGroup>
-
 </Project>

@@ -29,8 +29,7 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
         { "Sqlite", ("TORM.Sqlite", "Sqlite") },
         { "MySql", ("TORM.MySql", "MySql") },
         { "PostgreSql", ("TORM.PostgreSql", "PostgreSql") },
-        { "SqlServer", ("TORM.SqlServer", "SqlServer") },
-        { "QuestDb", ("TORM.QuestDb", "QuestDb") }
+        { "SqlServer", ("TORM.SqlServer", "SqlServer") }
     };
 
     /// <summary>
@@ -103,7 +102,6 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
                 "MySql" => "MySqlProvider",
                 "PgSql" => "NpgsqlProvider",  // Npgsql 是 PostgreSQL 的常用提供程序
                 "SqlServer" => "SqlServerProvider",
-                "QuestDb" => "QuestDbProvider",
                 _ => $"{targetType}Provider"
             };
 

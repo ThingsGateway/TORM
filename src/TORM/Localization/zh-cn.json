@@ -3,8 +3,7 @@
     "MySql": { "description": "MySQL" },
     "SqlServer": { "description": "SQL Server" },
     "Sqlite": { "description": "SQLite" },
-    "PostgreSql": { "description": "PostgreSQL" },
-    "QuestDb": { "description": "QuestDB" }
+    "PostgreSql": { "description": "PostgreSQL" }
   },
   "SplitTableType": {
     "None": { "description": "不分表" },

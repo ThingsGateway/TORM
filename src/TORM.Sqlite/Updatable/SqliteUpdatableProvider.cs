@@ -27,12 +27,16 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
     public SqliteUpdatableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
+    /// <remarks>包含SQL表达式或自定义条件时使用基类构建器，确保表达式参数和条件参数按行绑定。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
         {
             return await ExecuteWithSplitTableAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        if (_setColumnSqlExpressions?.Count > 0 || _customWhereClause != null)
+            return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
 
         var entityList = _entities;
         if (entityList == null || !entityList.Any())

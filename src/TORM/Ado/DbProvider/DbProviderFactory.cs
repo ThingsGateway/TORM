@@ -44,6 +44,6 @@ public static class DbProviderFactory
             return factory();
         throw new InvalidOperationException(
             $"Provider for database type '{dbType}' not found." +
-            "Please ensure the corresponding driver package is referenced, such as TORM.Sqlite, TORM.MySql, TORM.SqlServer, TORM.PostgreSql, TORM.QuestDb, etc.");
+            "Please ensure the corresponding relational driver package is referenced, such as TORM.Sqlite, TORM.MySql, TORM.SqlServer or TORM.PostgreSql.");
     }
 }

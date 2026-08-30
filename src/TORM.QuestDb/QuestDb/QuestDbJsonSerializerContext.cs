@@ -12,7 +12,7 @@ using QuestDbDriver;
 
 using System.Text.Json.Serialization;
 
-namespace TORM;
+namespace QuestDbDriver;
 
 /// <summary>
 /// QuestDB JSON序列化上下文，提供 QuestDB REST API 相关类型的 AOT 兼容序列化支持

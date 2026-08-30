@@ -21,6 +21,12 @@ namespace TORM;
 /// </summary>
 public sealed class PostgreSqlProvider : IDbProvider
 {
+    /// <summary>数据库右引号的缓存双写文本。</summary>
+    private readonly string _escapedRightQuote = "\"\"";
+
+    /// <inheritdoc/>
+    public string EscapedQuoteRight => _escapedRightQuote;
+
     private ISqlBuilder? _sqlBuilder;
     private IDbBind? _dbBind;
 
@@ -41,6 +47,18 @@ public sealed class PostgreSqlProvider : IDbProvider
 
     /// <inheritdoc/>
     public string QuoteRight => "\"";
+
+    /// <inheritdoc/>
+    public string CaseInsensitiveLikeOperator => "ILIKE";
+
+    /// <inheritdoc/>
+    public string CaseInsensitiveEqualityOperator => "ILIKE";
+
+    /// <inheritdoc/>
+    public string CaseInsensitiveInequalityOperator => "NOT ILIKE";
+
+    /// <inheritdoc/>
+    public int MaxIdentifierLength => 63;
 
     /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)

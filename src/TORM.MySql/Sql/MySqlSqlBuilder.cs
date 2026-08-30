@@ -17,6 +17,9 @@ namespace TORM;
 /// </summary>
 public sealed class MySqlSqlBuilder : SqlBuilderBase
 {
+    /// <inheritdoc/>
+    public override string LikeEscapeClause => " ESCAPE '\\\\'";
+
     /// <summary>
     /// 构造函数
     /// </summary>

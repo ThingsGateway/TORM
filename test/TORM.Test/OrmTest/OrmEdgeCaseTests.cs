@@ -38,11 +38,7 @@ public class OrmEdgeCaseTests : OrmTestBase
     public void Queryable_NegativeSkip_HandlesGracefully(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Queryable<TestUser>()
-            .Skip(-1)
-            .ToSql();
-
-        Assert.Contains("SELECT", sql);
+        Assert.Throws<ArgumentOutOfRangeException>(() => db.Queryable<TestUser>().Skip(-1));
     }
 
     [Theory]
@@ -50,11 +46,7 @@ public class OrmEdgeCaseTests : OrmTestBase
     public void Queryable_NegativeTake_HandlesGracefully(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
-        var (sql, _) = db.Queryable<TestUser>()
-            .Take(-1)
-            .ToSql();
-
-        Assert.Contains("SELECT", sql);
+        Assert.Throws<ArgumentOutOfRangeException>(() => db.Queryable<TestUser>().Take(-1));
     }
 
     [Theory]

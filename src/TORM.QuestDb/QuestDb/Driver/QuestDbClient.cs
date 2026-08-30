@@ -14,10 +14,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-using TORM;
-
-using TUtility.StringExtension;
-
 namespace QuestDbDriver;
 
 /// <summary>
@@ -104,6 +100,12 @@ public class ColumnInfo
 public class ImpResponse
 {
     /// <summary>
+    /// 服务端返回的原始响应内容，便于导入失败时诊断被拒绝行。
+    /// </summary>
+    [JsonIgnore]
+    public string? ResponseContent { get; set; }
+
+    /// <summary>
     /// 状态
     /// </summary>
     public string status { get; set; }
@@ -116,12 +118,12 @@ public class ImpResponse
     /// <summary>
     /// 拒绝行数
     /// </summary>
-    public int rowsRejected { get; set; }
+    public long rowsRejected { get; set; }
 
     /// <summary>
     /// 导入行数
     /// </summary>
-    public int rowsImported { get; set; }
+    public long rowsImported { get; set; }
 
     /// <summary>
     /// 是否包含表头
@@ -210,7 +212,7 @@ public sealed class QuestDbClient : IDisposable
 #pragma warning disable CA2000 // HttpClient 会接管 handler 的释放
         var handler = new HttpClientHandler
         {
-            ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
+            CheckCertificateRevocationList = true
         };
 
         var client = new HttpClient(handler)
@@ -240,7 +242,7 @@ public sealed class QuestDbClient : IDisposable
     {
         var url = $"{_builder.GetBaseUrl()}/exec?query={Uri.EscapeDataString(sql)}";
 
-        var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        using var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
         var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         var queryResponse = JsonSerializer.Deserialize(content, QuestDbJsonSerializerContext.Default.QueryResponse);
@@ -278,21 +280,24 @@ public sealed class QuestDbClient : IDisposable
     /// <param name="timestampColumn">时间戳列名（可选）</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>导入响应</returns>
+    /// <remarks>多部分请求对象统一接管Schema和CSV内容的释放。</remarks>
     public async Task<ImpResponse> ImportCsvStreamAsync(Stream csvStream, string tableName, string? schema = null, string? timestampColumn = null, CancellationToken cancellationToken = default)
     {
         var boundary = "---------------" + DateTime.UtcNow.Ticks.ToString("x", CultureInfo.InvariantCulture);
 
         using var content = new MultipartFormDataContent(boundary);
 
-#pragma warning disable CA2000 // MultipartFormDataContent 会接管内容的释放
-        var streamContent = new StreamContent(csvStream);
-        streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        content.Add(streamContent, "data", "data.csv");
-
+#pragma warning disable CA2000
         if (!string.IsNullOrEmpty(schema))
         {
             content.Add(new StringContent(schema), "schema");
         }
+
+        var streamContent = new StreamContent(csvStream);
+        streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        content.Add(streamContent, "data", "data.csv");
+#pragma warning restore CA2000
+
         var query = System.Web.HttpUtility.ParseQueryString(string.Empty);
         query["name"] = tableName;
 
@@ -306,15 +311,18 @@ public sealed class QuestDbClient : IDisposable
         content.Headers.TryAddWithoutValidation("Content-Type", "multipart/form-data; boundary=" + boundary);
 
         var url = $"{_builder.GetBaseUrl()}/imp?{query}";
-        var response = await _httpClient.PostAsync(url, content, cancellationToken).ConfigureAwait(false);
+        using var response = await _httpClient.PostAsync(url, content, cancellationToken).ConfigureAwait(false);
         var responseContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw new QuestDbException($"CSV import failed, status code: {response.StatusCode}, response: {responseContent}");
         }
         var impResponse = JsonSerializer.Deserialize(responseContent, QuestDbJsonSerializerContext.Default.ImpResponse);
+        if (impResponse == null)
+            throw new QuestDbException($"Unable to parse CSV import response: {responseContent}");
+        impResponse.ResponseContent = responseContent;
 
-        if (!impResponse.status.EqualIgnoreCase("OK"))
+        if (!string.Equals(impResponse.status, "OK", StringComparison.OrdinalIgnoreCase))
         {
             throw new QuestDbException($"CSV import error: {impResponse.status}");
         }

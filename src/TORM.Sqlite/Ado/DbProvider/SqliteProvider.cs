@@ -20,6 +20,15 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteProvider : IDbProvider
 {
+    /// <summary>数据库右引号的缓存双写文本。</summary>
+    private readonly string _escapedRightQuote = "\"\"";
+
+    /// <inheritdoc/>
+    public string EscapedQuoteRight => _escapedRightQuote;
+
+    /// <inheritdoc/>
+    public string GetCaseInsensitiveColumnExpression(string quotedColumn) => $"{quotedColumn} COLLATE NOCASE";
+
     /// <summary>
     /// 按连接串跟踪仍在使用 SQLite 连接池的提供程序实例，确保仅最后一个实例释放时清理连接池。
     /// </summary>

@@ -42,8 +42,14 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     private HashSet<string>? _updateColumns;
     private HashSet<string>? _ignoreColumns;
     private HashSet<string>? _whereColumnNames;
-    private string? _customWhereClause;
-    private List<(string Name, object? Value)>? _customWhereParams;
+    /// <summary>
+    /// 自定义WHERE SQL片段。
+    /// </summary>
+    protected string? _customWhereClause;
+    /// <summary>
+    /// 自定义WHERE参数集合。
+    /// </summary>
+    protected List<(string Name, object? Value)>? _customWhereParams;
     private string? _tableNameOverride;
     private int? _batchSize;
     /// <summary>
@@ -321,19 +327,17 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
             {
                 var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
-                foreach (var tableName in tableNames)
-                {
-                    totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
-                }
+                var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, groupEntities.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
+                foreach (var (tableName, routedEntities) in routed)
+                    totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
             }
         }
         else if (_rowCountSplitTableService != null)
         {
             var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            foreach (var tableName in tableNames)
-            {
-                totalAffected += await ExecuteOnTableAsync(entityList, tableName, cancellationToken).ConfigureAwait(false);
-            }
+            var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, entityList.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
+            foreach (var (tableName, routedEntities) in routed)
+                totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
         }
         else if (_splitTableService != null)
         {
@@ -355,9 +359,52 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
         int totalAffected = 0;
 
+        if (_entities != null)
+        {
+            var entityList = _entities as ICollection<T> ?? _entities.ToArray();
+            if (entityList.Count == 0)
+                return 0;
+            if (_splitTableService != null && _rowCountSplitTableService != null)
+            {
+                var allowedTables = new HashSet<string>(tableNames, StringComparer.OrdinalIgnoreCase);
+                var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, GetTableName());
+                foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
+                {
+                    var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
+                    var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, groupEntities.ToArray(), rowTables, cancellationToken).ConfigureAwait(false);
+                    foreach (var (tableName, routedEntities) in routed)
+                    {
+                        if (allowedTables.Contains(tableName))
+                            totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+            else if (_splitTableService != null)
+            {
+                var allowedTables = new HashSet<string>(tableNames, StringComparer.OrdinalIgnoreCase);
+                var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, GetTableName());
+                foreach (var (tableName, groupEntities) in groups)
+                {
+                    if (allowedTables.Contains(tableName))
+                        totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else if (_rowCountSplitTableService != null)
+            {
+                var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, entityList.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
+                foreach (var (tableName, routedEntities) in routed)
+                    totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                throw new InvalidOperationException("Entity-based cross-table updates require a split-table routing service.");
+            }
+            return totalAffected;
+        }
+
         foreach (var tableName in tableNames)
         {
-            totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
+            totalAffected += await ExecuteOnTableAsync(null, tableName, cancellationToken).ConfigureAwait(false);
         }
 
         return totalAffected;
@@ -406,6 +453,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
 
         var effectiveEntityInfo = GetEffectiveEntityInfo();
+        var sqlRewritePlans = new Dictionary<string, SqlParameterRewritePlan>(StringComparer.Ordinal);
 
         IReadOnlyList<EntityColumnInfo>? whereColumns = null;
 
@@ -497,23 +545,39 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             if (hasSqlExpressions)
             {
                 var tableName = _dbProvider.QuoteName(GetTableName());
-                var setClauses = new List<string>(updateColumns.Length);
+                var setBuilder = new StringBuilder(updateColumns.Length * 32);
 
-                foreach (var col in updateColumns)
+                for (var columnIndex = 0; columnIndex < updateColumns.Length; columnIndex++)
                 {
+                    if (columnIndex > 0)
+                        setBuilder.Append(", ");
+                    var col = updateColumns[columnIndex];
                     var colSql = _dbProvider.QuoteName(col.ColumnName);
+                    setBuilder.Append(colSql).Append(" = ");
 
                     if (_setColumnSqlExpressions != null && _setColumnSqlExpressions.TryGetValue(col.PropertyName, out var sqlExpr))
                     {
-                        setClauses.Add($"{colSql} = {sqlExpr}");
-
-                        if (_setColumnSqlParams != null && _setColumnSqlParams.TryGetValue(col.PropertyName, out var sqlParams))
+                        var sqlParams = _setColumnSqlParams != null && _setColumnSqlParams.TryGetValue(col.PropertyName, out var expressionParams)
+                            ? expressionParams
+                            : [];
+                        if (batch && sqlParams.Count > 0)
                         {
-                            foreach (var (name, value) in sqlParams)
+                            if (!sqlRewritePlans.TryGetValue(sqlExpr, out var plan) || !plan.MatchesParameters(sqlParams))
                             {
-                                var paramName = batch ? $"{name}_{row}" : name;
-                                parameters.Add(paramName, value ?? DBNull.Value);
+                                plan = SqlParameterRewritePlan.Create(sqlExpr, sqlParams);
+                                sqlRewritePlans[sqlExpr] = plan;
                             }
+                            plan.AppendTo(setBuilder, row);
+                        }
+                        else
+                        {
+                            setBuilder.Append(sqlExpr);
+                        }
+
+                        foreach (var (name, value) in sqlParams)
+                        {
+                            var paramName = GetScopedParameterName(name, row, batch);
+                            parameters.Add(paramName, value ?? DBNull.Value);
                         }
                     }
                     else
@@ -522,16 +586,16 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                             ? $"{_dbProvider.ParameterPrefix}{row}_{col.ColumnName}"
                             : $"{_dbProvider.ParameterPrefix}{col.ColumnName}";
                         var value = GetConvertedValue(entity, col);
-                        setClauses.Add($"{colSql} = {paramName}");
+                        setBuilder.Append(paramName);
                         parameters.Add(paramName, value);
                     }
                 }
 
                 var whereClause = useCustomWhere
-                    ? _customWhereClause
+                    ? RewriteSqlParameters(_customWhereClause!, _customWhereParams ?? [], row, batch, sqlRewritePlans)
                     : string.Join(" AND ", whereColumns!.Select(c => $"{_dbProvider.QuoteName(c.ColumnName)} = {_dbProvider.ParameterPrefix}{(batch ? $"w_{row}_" : "w_")}{c.ColumnName}"));
 
-                baseSql = $"UPDATE {tableName} SET {string.Join(", ", setClauses)} WHERE {whereClause}";
+                baseSql = $"UPDATE {tableName} SET {setBuilder} WHERE {whereClause}";
             }
             else if (!useCustomWhere)
             {
@@ -540,7 +604,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             else
             {
                 var setSql = _dbProvider.SqlBuilder.BuildUpdateSet(effectiveEntityInfo, updateColumns, prefix);
-                baseSql = $"{setSql} WHERE {_customWhereClause}";
+                baseSql = $"{setSql} WHERE {RewriteSqlParameters(_customWhereClause!, _customWhereParams ?? [], row, batch, sqlRewritePlans)}";
             }
 
             sqlBuilder.Append(baseSql);
@@ -562,7 +626,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 {
                     foreach (var (ParameterName, ParameterValue) in _customWhereParams)
                     {
-                        var paramName = batch ? $"{ParameterName}_{row}" : ParameterName;
+                        var paramName = GetScopedParameterName(ParameterName, row, batch);
                         parameters.Add(paramName, ParameterValue ?? DBNull.Value);
                     }
                 }
@@ -596,7 +660,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 {
                     foreach (var (ParameterName, ParameterValue) in _customWhereParams)
                     {
-                        var paramName = batch ? $"{ParameterName}_{row}" : ParameterName;
+                        var paramName = GetScopedParameterName(ParameterName, row, batch);
 
                         parameters.Add(paramName, ParameterValue ?? DBNull.Value);
                     }
@@ -606,6 +670,166 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     }
 
 
+
+    /// <summary>
+    /// 为批量SQL表达式生成行级参数名，并同步改写SQL中的完整参数标记。
+    /// </summary>
+    private static string RewriteSqlParameters(string sql, IReadOnlyList<(string Name, object? Value)> sqlParams, int row, bool batch, Dictionary<string, SqlParameterRewritePlan> plans)
+    {
+        if (!batch || sqlParams.Count == 0)
+            return sql;
+        if (!plans.TryGetValue(sql, out var plan) || !plan.MatchesParameters(sqlParams))
+        {
+            plan = SqlParameterRewritePlan.Create(sql, sqlParams);
+            plans[sql] = plan;
+        }
+        return plan.Rewrite(row);
+    }
+
+    /// <summary>
+    /// 判断字符是否属于SQL标识符。
+    /// </summary>
+    private static bool IsSqlIdentifierCharacter(char value) => char.IsLetterOrDigit(value) || value == '_';
+
+    /// <summary>
+    /// 一次扫描 SQL 后缓存字面片段和参数 token，批量更新时只替换参数名。
+    /// </summary>
+    private sealed class SqlParameterRewritePlan
+    {
+        /// <summary>原始 SQL 文本。</summary>
+        private readonly string _original;
+        /// <summary>一次扫描得到的字面片段和参数 token。</summary>
+        private readonly (string Text, string? ParameterName)[] _tokens;
+        /// <summary>指示 SQL 是否包含可改写参数。</summary>
+        private readonly bool _hasParameters;
+        /// <summary>创建计划时使用的参数顺序。</summary>
+        private readonly string[] _parameterNames;
+
+        /// <summary>保存一次扫描得到的 SQL 片段、参数 token 和参数顺序。</summary>
+        private SqlParameterRewritePlan(string original, (string Text, string? ParameterName)[] tokens, bool hasParameters, string[] parameterNames)
+        {
+            _original = original;
+            _tokens = tokens;
+            _hasParameters = hasParameters;
+            _parameterNames = parameterNames;
+        }
+
+        /// <summary>扫描 SQL 并记录可替换参数 token 与不可执行字面片段。</summary>
+        public static SqlParameterRewritePlan Create(string sql, IReadOnlyList<(string Name, object? Value)> parameters)
+        {
+            var tokens = new List<(string Text, string? ParameterName)>();
+            var literalStart = 0;
+            var hasParameters = false;
+            for (var index = 0; index < sql.Length;)
+            {
+                var current = sql[index];
+                if (current is '\'' or '"' or '`' or '[' || (current == '-' && index + 1 < sql.Length && sql[index + 1] == '-') || (current == '/' && index + 1 < sql.Length && sql[index + 1] == '*'))
+                {
+                    index = SkipSqlLiteralOrComment(sql, index);
+                    continue;
+                }
+                var matchedName = FindParameterAt(sql, index, parameters);
+                if (matchedName == null)
+                {
+                    index++;
+                    continue;
+                }
+                if (index > literalStart)
+                    tokens.Add((sql[literalStart..index], null));
+                tokens.Add((string.Empty, matchedName));
+                hasParameters = true;
+                index += matchedName.Length;
+                literalStart = index;
+            }
+            if (literalStart < sql.Length)
+                tokens.Add((sql[literalStart..], null));
+            return new SqlParameterRewritePlan(sql, [.. tokens], hasParameters, parameters.Select(parameter => parameter.Name).ToArray());
+        }
+
+        /// <summary>确认缓存计划对应当前 SQL 参数名称集合。</summary>
+        public bool MatchesParameters(IReadOnlyList<(string Name, object? Value)> parameters)
+        {
+            if (_parameterNames.Length != parameters.Count)
+                return false;
+            for (var index = 0; index < _parameterNames.Length; index++)
+            {
+                if (!string.Equals(_parameterNames[index], parameters[index].Name, StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>按当前行号生成带作用域参数名的 SQL。</summary>
+        public string Rewrite(int row)
+        {
+            if (!_hasParameters)
+                return _original;
+            var builder = new StringBuilder(_original.Length + _tokens.Length * 8);
+            AppendTo(builder, row);
+            return builder.ToString();
+        }
+
+        /// <summary>
+        /// 将已缓存的 token 计划直接追加到目标 SQL builder，避免每个表达式先生成完整字符串。
+        /// </summary>
+        public void AppendTo(StringBuilder builder, int row)
+        {
+            foreach (var token in _tokens)
+                builder.Append(token.ParameterName == null ? token.Text : GetScopedParameterName(token.ParameterName, row, true));
+        }
+
+        /// <summary>在指定偏移查找最长且边界完整的参数 token。</summary>
+        private static string? FindParameterAt(string sql, int index, IReadOnlyList<(string Name, object? Value)> parameters)
+        {
+            string? match = null;
+            for (var parameterIndex = 0; parameterIndex < parameters.Count; parameterIndex++)
+            {
+                var name = parameters[parameterIndex].Name;
+                if (name.Length == 0 || (match != null && name.Length <= match.Length) || index + name.Length > sql.Length || !sql.AsSpan(index, name.Length).SequenceEqual(name.AsSpan()))
+                    continue;
+                var end = index + name.Length;
+                if ((index > 0 && IsSqlIdentifierCharacter(sql[index - 1])) || (end < sql.Length && IsSqlIdentifierCharacter(sql[end])))
+                    continue;
+                match = name;
+            }
+            return match;
+        }
+
+        /// <summary>跳过字符串、引用标识符和注释，防止误改写其中的参数文本。</summary>
+        private static int SkipSqlLiteralOrComment(string sql, int index)
+        {
+            if (sql[index] == '-' && index + 1 < sql.Length && sql[index + 1] == '-')
+            {
+                index += 2;
+                while (index < sql.Length && sql[index] is not ('\r' or '\n')) index++;
+                return index;
+            }
+            if (sql[index] == '/' && index + 1 < sql.Length && sql[index + 1] == '*')
+            {
+                index += 2;
+                while (index + 1 < sql.Length && !(sql[index] == '*' && sql[index + 1] == '/')) index++;
+                return Math.Min(sql.Length, index + 2);
+            }
+            var closing = sql[index] == '[' ? ']' : sql[index];
+            index++;
+            while (index < sql.Length)
+            {
+                if (sql[index] == closing)
+                {
+                    index++;
+                    if (index < sql.Length && sql[index] == closing) { index++; continue; }
+                    break;
+                }
+                index++;
+            }
+            return index;
+        }
+    }
+
+    /// <summary>
+    /// 生成单行或批量SQL实际使用的参数名。
+    /// </summary>
+    private static string GetScopedParameterName(string name, int row, bool batch) => batch ? $"{name}_{row}" : name;
 
     /// <summary>
     /// 构建更新参数
@@ -636,9 +860,18 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     }
 
 
-    private Dictionary<string, Func<T?, object?>>? _setColumnValueGetters;
-    private Dictionary<string, string>? _setColumnSqlExpressions;
-    private Dictionary<string, List<(string Name, object? Value)>>? _setColumnSqlParams;
+    /// <summary>
+    /// SetColumns生成的逐实体值计算器。
+    /// </summary>
+    protected Dictionary<string, Func<T?, object?>>? _setColumnValueGetters;
+    /// <summary>
+    /// SetColumns生成的SQL表达式。
+    /// </summary>
+    protected Dictionary<string, string>? _setColumnSqlExpressions;
+    /// <summary>
+    /// SQL表达式对应的参数集合。
+    /// </summary>
+    protected Dictionary<string, List<(string Name, object? Value)>>? _setColumnSqlParams;
 
     private static bool ContainsParameterMember(Expression expr, ParameterExpression param)
     {

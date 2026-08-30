@@ -173,7 +173,13 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     public abstract Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public abstract Task<bool> IndexExistsAsync(string indexName, CancellationToken cancellationToken = default);
+    public abstract Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc/>
+    public virtual Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    {
+        throw new NotSupportedException($"Database maintenance does not support dropping index {indexName}.");
+    }
 
     /// <inheritdoc/>
     public abstract Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default);

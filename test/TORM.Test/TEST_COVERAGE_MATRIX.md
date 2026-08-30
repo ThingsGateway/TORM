@@ -1,0 +1,80 @@
+# TORM 当前变更测试矩阵
+
+| 变更范围 | 直接覆盖测试 |
+|---|---|
+| `IDbProvider`、MySQL/PostgreSQL/SQL Server 标识符长度 | `IdentifierPolicy_AllProviders_EnforcesCurrentContract` |
+| `ISqlBuilder.LikeEscapeClause`、MySQL LIKE 方言 | `QueryContract_AllProviders_ValidatesColumnsAndPaging`、`LikeContract_AllProviders_EscapesLiteralsAndMapsStringComparison` |
+| `ExpressionToSqlVisitor` LIKE、转义和 `StringComparison` | `LikeContract_AllProviders_EscapesLiteralsAndMapsStringComparison` |
+| `InsertColumnResolver`、Insertable、Savable、四库 BulkCopy、identity、数据库默认值、JSON和时间列 | `InsertColumnPolicy_AllWriteEntrypoints_UseSameColumns`、`BulkCopy_BulkInsertAsync_InsertsEntities`、`BulkCopy_BulkInsert_WithJsonColumns`、`BulkInsertAsync_OnlyIgnoreInsertColumn_ShouldRemainNull` |
+| Savable fallback 事务 | `SavableFallback_AllProviders_QueriesAndWritesInsideTransaction` |
+| BulkMerge fallback 事务 | `BulkMergeFallback_ExistenceQueryRunsInsideTransaction` |
+| Savable 并发插入和更新 | `SavableFallback_ConcurrentUpdates_KeepSingleLastWriterRow`、`SavableFallback_ConcurrentInserts_KeepSingleUniqueRow` |
+| Updatable 表达式参数、BatchSize、自定义 Where | `UpdatableExpression_AllProviders_BindsEveryBatchRow` |
+| SQLite Updatable 表达式回退 | `Updatable_SetColumnsExpression_BindsCapturedParameterPerRow`、`Updatable_SetColumnsExpression_RewritesCustomWhereParametersPerRow` |
+| 时间分表更新/删除与一次性枚举器 | `SplitEntityRouting_AllProviders_ConsumesIteratorOnceAndAvoidsBroadcast` |
+| 记录数分表路由 | `RowCountRouting_AllProviders_TargetsExistingPhysicalTable`、`RowCountRouting_EntityWithoutPrimaryKey_ShouldThrow` |
+| 混合分表路由 | `HybridRouting_AllProviders_TargetsTimeAndRowCountTable` |
+| Queryable 负 Skip/Take、属性名/列名解析 | `QueryContract_AllProviders_ValidatesColumnsAndPaging` |
+| 单表 Distinct Count | `DistinctCount_AllProviders_CoversSingleMultiEntityAndWhere` |
+| 跨分表 Distinct、Count、投影、分页、HashSet、异步流 | `SplitQuery_AllProviders_UsesGlobalMergeSemantics` |
+| ProjectedQueryable 单列标量和复杂投影映射 | `SplitQuery_AllProviders_UsesGlobalMergeSemantics` |
+| CodeFirst 新增非空列默认值 | `AddColumnPolicy_AllProviders_AddTypedNonNullableColumnsWithoutStringDefault` |
+| 索引表域、schema、列顺序、方向、唯一性 | `IndexPolicy_AllProviders_IsTableScopedAndReportsFullDefinition` |
+| CodeFirst 索引差异重建和 DropIndex | `IndexPolicy_CodeFirst_RebuildsMismatchedDefinition` |
+| CodeFirst `As` 存在性查询 | `CodeFirst_AsOverride_UsesEffectiveTableNameForExists`、`TableExistsAsync_WithAsOverride_ShouldUseEffectiveTableName` |
+| QuestDB rejected/imported/overflow 响应和临时文件清理 | `CsvWriter_RejectedRows_ThrowsAndDeletesTemporaryFile`、`CsvWriter_AcceptedRowsOverflow_ThrowsAndDeletesTemporaryFile`、`CsvWriter_PreCanceled_DoesNotCreateTemporaryFile` |
+| QuestDB Multipart Schema 顺序和原始响应 | `ImportCsvStreamAsync_ShouldSendSchemaBeforeDataAndKeepRawResponse`、`ImportCsvStreamAsync_InvalidResponse_ShouldThrowWithRawContent` |
+| QuestDB 原生 schema、UTC timestamp、Symbol、CSV 和真实导入 | `Schema_UsesNativeAttributesAndValidatesTimestamp`、`CsvWriter_RealServer_CreatesImportsAndQueries` |
+| QuestDB 全 CLR 类型、重复 timestamp/列名、非法 Symbol | `Schema_CurrentClrTypesAndDuplicateContracts_AreExplicit` |
+| QuestDB 连接中断 Unknown、本地路径、标识符和临时文件清理 | `CsvWriter_ServerDisconnect_ReportsUnknownAndDeletesTemporaryFile`、`NativeClients_InvalidLocalPathsAndIdentifiers_FailBeforeNetwork` |
+| QuestDB 标识符和 SQL 字面量 | `Schema_UsesNativeAttributesAndValidatesTimestamp` |
+| Docker 六库端口、账号和连接配置 | `DockerIntegrationSettings_ShouldRemainReproducibleAndAligned` |
+| Apache IoTDB 接入方案文档 | `ApacheIoTDbPlan_ShouldContainRequiredDecisionSections` |
+| IoTDB 连接串、模型互斥、树/表 schema、Tablet/Record、查询和批次 writer | `ConnectionOptions_RequireExplicitModelAndModelSpecificRoot`、`TreeModel_RealServer_CreatesSchemaWritesTabletAndQueries`、`TableModel_RealServer_CreatesTypedTableWritesTabletAndQueries`、`Client_ModelAccess_IsExplicitAndExclusive` |
+| IoTDB 重复/未知连接键、节点 URI 和数值边界 | `ConnectionOptions_InvalidCurrentKeysAndValues_AreRejected` |
+| IoTDB 重复 TIME/物理名、缺失列、DATE measurement 和 CLR 类型 | `Metadata_DuplicateAndMissingContracts_ThrowClearly`、`Metadata_CurrentClrTypes_AreMappedExplicitly` |
+| TDengine 显式协议、SQL 字面量、非 ADO row reader 和真实 WebSocket | `Options_RequireProtocolAndHideCredentials`、`SqlLiteralRenderer_ReplacesExactTokensOutsideQuotes`、`WebSocket_RealServer_ExecutesAndReadsRows` |
+| TDengine database/stable/subtable/KEEP 和 Schemaless 提交结果 | `SchemaClient_RealServer_CreatesStableAndSubtable`、`Schemaless_RealServer_ReturnsCommittedWriteResult` |
+| TDengine 非法 options/schema、reader 释放、Schemaless 空批和拒绝 | `Options_InvalidCurrentContract_FailsBeforeOpeningTransport`、`SchemaClient_InvalidDefinitions_AreRejectedBeforeExecution`、`RowReader_NameLookupAndDispose_EnforceResultLifetime`、`Schemaless_EmptyBatch_IsRejectedLocally` |
+| 分表批量路由空输入、复合主键、更新/删除、参数上限和查询次数门禁 | `SplitTable_EmptyEntityCollection_DoesNotQueryTables`、`SplitTable_CompositeKeys_RouteOnlyFullTuples`、`SplitTable_RowCountRouting_BatchesExistenceQueriesPerTable`、`SplitTable_RowCountDelete_BatchesExistenceQueriesPerTable`、`SplitTable_RowCountRouting_SplitsLargeKeySetAtParameterLimit` |
+| 批量更新参数 token 的字符串、注释、quoted identifier、长短参数名、跨行绑定和分配门禁 | `Updatable_ParameterRewrite_SkipsSqlLiteralsAndComments`、`Updatable_ParameterRewrite_DistinguishesPrefixParameters`、`Updatable_ParameterRewrite_AllocationGate_IsBounded`、`UpdatableExpression_ParameterTokenRewrite_AvoidsPrefixCollisions`、`UpdatableExpression_AllProviders_BindsEveryBatchRow` |
+| IgnoreCase 方言映射、通配符等值转义和 SQLite 真实大小写语义 | `Queryable_IgnoreCase_UsesProviderStrategy`、`Sqlite_IgnoreCase_EqualsAndContains_MatchMixedCase`、`LikeContract_AllProviders_EscapesLiteralsAndMapsStringComparison` |
+| QuoteName 重复调用分配门禁和 TDengine 尾零文本单次解码 | `QuoteName_RepeatedSimpleNames_StaysWithinAllocationGate`、`TdengineRowReader_TextTrimAndBinaryValue_UseSingleDecodeBoundary` |
+| IoTDB 物化上限和精确边界、树/表流式查询、树模型多批次、空批和非法 BatchSize | `IoTdbQueryResult_NonPositiveMaterializationLimit_IsRejectedBeforeRead`、`TableModel_MaterializedQuery_EnforcesRowLimit`、`TableModel_StreamQuery_SupportsEarlyConsumerExit`、`TreeModel_StreamQuery_ReturnsRowsWithoutMaterializingResult`、`TreeWriter_RealServer_WritesMultipleBatchesWithoutDroppingRows`、`TabletWriters_EmptyAndInvalidBatchSizes_AreDeterministic` |
+| QuestDB CSV 空输入、批次切分、字段转义、超大字段和临时文件清理 | `CsvWriter_EmptyInputAndInvalidBatchSize_AreHandledLocally`、`CsvWriter_MultipleBatches_StreamsEscapedFieldsAndPreservesCounts`、`CsvWriter_LargeField_StreamsCompleteRowWithoutTemporaryLeak`、`CsvWriter_RejectedRows_ThrowsAndDeletesTemporaryFile` |
+| SQL Server、MySQL、PostgreSQL 原生 BulkMerge 对仅更新插入忽略列的覆盖 | `BulkMerge_OnlyIgnoreInsertColumn_UsesNativeMergePath` |
+| QuestDB/TDengine 去 ORM/ADO 结构门禁 | `NativeTimeSeriesPackages_ShouldNotContainRelationalProviderShells` |
+
+## Gateway 时序层补充覆盖
+
+| 层级 | 直接覆盖测试 |
+|---|---|
+| 原生模板所有 GroupMode、时间窗口、默认值和参数 scanner | `NativeHistoryTemplateTests` |
+| 关系型 capability 与时序类型隔离 | `TimeSeriesWriterCapabilityTests` |
+| QuestDB 默认、自定义显式模板、自动 DDL/INSERT、条件安全、QueryOnly | `QuestDbHistoryWriterTests` |
+| TDengine 默认、自定义自动/显式模板、分组子表、序列聚合、QueryOnly | `TdengineHistoryWriterTests` |
+| IoTDB 表模型、树/表路由、自定义 SQL 和引号内参数保护 | `IoTdbHistoryWriterTests` |
+
+矩阵中的 `AllProviders` 用例使用 `AllAvailableDbTypes`，在 SQLite、MySQL、PostgreSQL、SQL Server 上执行；QuestDB 使用独立真实 REST/CSV 集成测试。
+
+## 生产文件覆盖清单
+
+- `src/TORM/Ado/DbProvider/IDbProvider.cs`：标识符契约测试。
+- `src/TORM/Sql/ISqlBuilder.cs`、`src/TORM/Sql/SqlBuilderBase.cs`、`src/TORM.MySql/Sql/MySqlSqlBuilder.cs`：LIKE方言测试。
+- `src/TORM/Sql/ExpressionToSqlVisitor.cs`：LIKE和StringComparison测试。
+- `src/TORM/Insertable/InsertColumnResolver.cs`、`src/TORM/Insertable/InsertableProvider.cs`、`src/TORM/Savable/SavableProvider.cs`：统一插入列和事务测试。
+- `src/TORM/BulkCopy/BulkCopyProvider.cs`、`src/TORM.MySql/BulkCopy/MySqlBulkCopyProvider.cs`、`src/TORM.PostgreSql/BulkCopy/PostgreSqlBulkCopyProvider.cs`、`src/TORM.SqlServer/BulkCopy/SqlServerBulkCopyProvider.cs`：BulkInsert和BulkMerge测试。
+- `src/TORM.QuestDb/QuestDb/Driver/QuestDbClient.cs`、`src/TORM.QuestDb/Schema/QuestDbSchema.cs`、`src/TORM.QuestDb/Schema/QuestDbTableClient.cs`、`src/TORM.QuestDb/Write/QuestDbCsvBulkWriter.cs`：QuestDB真实导入、schema、拒绝响应和临时文件生命周期测试。
+- `src/TORM/Updatable/UpdatableProvider.cs`、`src/TORM.Sqlite/Updatable/SqliteUpdatableProvider.cs`：批量表达式参数测试。
+- `src/TORM/Deletable/DeletableProvider.cs`、`src/TORM/SplitTable/SplitTableEntityRouter.cs`：时间、记录数和混合分表路由测试。
+- `src/TORM/Queryable/OrmQueryableProvider.cs`、`src/TORM/Queryable/OrmQueryableProvider.ProjectedQueryable.cs`：Distinct、Count、投影和全局分页测试。
+- `src/TORM/CodeFirst/CodeFirstBase.cs`、`src/TORM/DbMaintenance/IDbMaintenance.cs`、`src/TORM/DbMaintenance/DbMaintenanceBase.cs`：表名覆盖和索引契约测试。
+- `src/TORM.MySql/DbMaintenance/MySqlDbMaintenance.cs`、`src/TORM.PostgreSql/DbMaintenance/PostgreSqlDbMaintenance.cs`、`src/TORM.SqlServer/DbMaintenance/SqlServerDbMaintenance.cs`、`src/TORM.Sqlite/DbMaintenance/SqliteDbMaintenance.cs`：四库新增列、索引读取和重建测试。
+- `src/TORM.MySql/Ado/DbProvider/MySqlProvider.cs`、`src/TORM.PostgreSql/Ado/DbProvider/PostgreSqlProvider.cs`、`src/TORM.SqlServer/Ado/DbProvider/SqlServerProvider.cs`：数据库标识符长度测试。
+- `src/TORM.IoTDB/Attributes/IoTdbColumnAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbDeviceAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbMeasurementAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbTableAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbTimestampAttribute.cs`：双模型映射和错误模型测试。
+- `src/TORM.IoTDB/IoTdbClient.cs`、`src/TORM.IoTDB/IoTdbModel.cs`、`src/TORM.IoTDB/IoTdbConnectionOptions.cs`、`src/TORM.IoTDB/IoTdbConnectionStringBuilder.cs`、`src/TORM.IoTDB/IoTdbIdentifier.cs`：连接串、模型互斥、标识符和安全诊断测试。
+- `src/TORM.IoTDB/IoTdbDataType.cs`、`src/TORM.IoTDB/IoTdbColumnCategory.cs`、`src/TORM.IoTDB/IoTdbValueConverter.cs`、`src/TORM.IoTDB/IoTdbSqlLiteralEncoder.cs`：类型映射、TAG约束、UTC毫秒和字面量测试。
+- `src/TORM.IoTDB/IoTdbTreeSchema.cs`、`src/TORM.IoTDB/IoTdbTreeClient.cs`、`src/TORM.IoTDB/IoTdbTreeCodeFirst.cs`、`src/TORM.IoTDB/IoTdbTreeTabletWriter.cs`：树模型真实schema、Record、Tablet、分批和查询测试。
+- `src/TORM.IoTDB/IoTdbTableSchema.cs`、`src/TORM.IoTDB/IoTdbTableClient.cs`、`src/TORM.IoTDB/IoTdbTableCodeFirst.cs`、`src/TORM.IoTDB/IoTdbTableTabletWriter.cs`：表模型真实数据库、TIME/TAG/FIELD、Tablet、分批和分页测试。
+- `src/TORM.IoTDB/IoTdbQueryClient.cs`、`src/TORM.IoTDB/IoTdbQueryResult.cs`、`src/TORM.IoTDB/IoTdbOperationException.cs`：真实SessionDataSet物化、时间列映射和错误边界测试。
+- `src/TORM.TaosData/TdengineConnectionOptions.cs`、`src/TORM.TaosData/TdengineProtocol.cs`、`src/TORM.TaosData/TdengineClient.cs`、`src/TORM.TaosData/TdengineRowReader.cs`、`src/TORM.TaosData/TdengineSqlLiteralEncoder.cs`、`src/TORM.TaosData/TdengineSchemaClient.cs`、`src/TORM.TaosData/TdengineWriteResult.cs`：显式协议、脱敏配置、原生执行、列名读取、schema、Schemaless 提交状态、资源释放和字面量测试。

@@ -360,18 +360,23 @@ internal sealed class ExpressionToSqlVisitor
             var col = FindColumn(member);
             var colSql = _dbProvider.QuoteName(col.ColumnName);
             var value = node.Arguments.Count > 0 ? Evaluate(node.Arguments[0])?.ToString() ?? string.Empty : string.Empty;
+            var comparison = node.Arguments.Count > 1 && (node.Method.Name is "Contains" or "StartsWith" or "EndsWith" or "Equals")
+                ? ResolveStringComparison(node.Arguments[1])
+                : StringComparison.Ordinal;
+            var ignoreCase = comparison is StringComparison.OrdinalIgnoreCase or StringComparison.CurrentCultureIgnoreCase or StringComparison.InvariantCultureIgnoreCase;
+            var columnSql = ignoreCase ? _dbProvider.GetCaseInsensitiveColumnExpression(colSql) : colSql;
 
             return node.Method.Name switch
             {
-                "Contains" => $"{colSql} LIKE {AddParameter($"%{value}%", typeof(string))}",
-                "StartsWith" => $"{colSql} LIKE {AddParameter($"{value}%", typeof(string))}",
-                "EndsWith" => $"{colSql} LIKE {AddParameter($"%{value}", typeof(string))}",
+                "Contains" => BuildLikeSql(columnSql, $"%{EscapeLikePattern(value)}%", ignoreCase),
+                "StartsWith" => BuildLikeSql(columnSql, $"{EscapeLikePattern(value)}%", ignoreCase),
+                "EndsWith" => BuildLikeSql(columnSql, $"%{EscapeLikePattern(value)}", ignoreCase),
                 "Trim" => $"TRIM({colSql})",
                 "ToLower" => $"LOWER({colSql})",
                 "ToUpper" => $"UPPER({colSql})",
                 "Substring" => VisitSubstring(colSql, node),
                 "Replace" => VisitReplace(colSql, node),
-                "Equals" => $"{colSql} = {AddParameter(value, typeof(string))}",
+                "Equals" => BuildEqualsSql(columnSql, value, ignoreCase),
                 _ => throw new NotSupportedException($"Unsupported string method: {node.Method.Name}")
             };
         }
@@ -416,6 +421,77 @@ internal sealed class ExpressionToSqlVisitor
         return AddParameter(Evaluate(node), node.Type);
     }
 
+    /// <summary>
+    /// 解析字符串比较方式，并拒绝无法映射到数据库的动态值。
+    /// </summary>
+    private static StringComparison ResolveStringComparison(Expression expression)
+    {
+        var value = expression is ConstantExpression constant
+            ? constant.Value
+            : EvaluateStatic(expression);
+        if (value is not StringComparison comparison)
+            throw new NotSupportedException("StringComparison must be a constant or evaluable value.");
+
+        return comparison switch
+        {
+            StringComparison.CurrentCulture or StringComparison.CurrentCultureIgnoreCase or
+            StringComparison.InvariantCulture or StringComparison.InvariantCultureIgnoreCase or
+            StringComparison.Ordinal or StringComparison.OrdinalIgnoreCase => comparison,
+            _ => throw new NotSupportedException($"Unsupported StringComparison value: {comparison}")
+        };
+    }
+
+    /// <summary>
+    /// 计算比较方式参数，避免将数据库列作为可执行表达式。
+    /// </summary>
+    private static object? EvaluateStatic(Expression expression)
+    {
+        try
+        {
+            return Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile()();
+        }
+        catch (Exception ex)
+        {
+            throw new NotSupportedException("StringComparison must be a constant or evaluable value.", ex);
+        }
+    }
+
+    /// <summary>
+    /// 构建带通配符转义和忽略大小写策略的LIKE条件。
+    /// </summary>
+    private string BuildLikeSql(string columnSql, string pattern, bool ignoreCase, bool negated = false)
+    {
+        var parameter = AddParameter(pattern, typeof(string));
+        var likeOperator = ignoreCase ? _dbProvider.CaseInsensitiveLikeOperator : "LIKE";
+        var op = negated ? $"NOT {likeOperator}" : likeOperator;
+        return $"{columnSql} {op} {parameter}{_dbProvider.SqlBuilder.LikeEscapeClause}";
+    }
+
+    /// <summary>
+    /// 构建不区分大小写等值条件；当方言使用 ILIKE 时转义通配符以保持等值语义。
+    /// </summary>
+    private string BuildEqualsSql(string columnSql, string value, bool ignoreCase, bool negated = false)
+    {
+        var op = negated
+            ? (ignoreCase ? _dbProvider.CaseInsensitiveInequalityOperator : "<>")
+            : (ignoreCase ? _dbProvider.CaseInsensitiveEqualityOperator : "=");
+        var requiresLikeEscape = ignoreCase && op.Contains("ILIKE", StringComparison.OrdinalIgnoreCase);
+        var parameterValue = requiresLikeEscape ? EscapeLikePattern(value) : value;
+        var parameter = AddParameter(parameterValue, typeof(string));
+        return $"{columnSql} {op} {parameter}{(requiresLikeEscape ? _dbProvider.SqlBuilder.LikeEscapeClause : string.Empty)}";
+    }
+
+    /// <summary>
+    /// 转义LIKE模式中的转义符和通配符，使字面值保持字面匹配语义。
+    /// </summary>
+    private static string EscapeLikePattern(string value)
+    {
+        return value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
+    }
+
     private bool TryVisitMethodCall(MethodCallExpression node, bool negated, [NotNullWhen(true)] out string? sql)
     {
         if (node.Object != null && IsParameterMember(node.Object) && node.Method.DeclaringType == typeof(string))
@@ -424,13 +500,18 @@ internal sealed class ExpressionToSqlVisitor
             var col = FindColumn(member);
             var colSql = _dbProvider.QuoteName(col.ColumnName);
             var value = node.Arguments.Count > 0 ? Evaluate(node.Arguments[0])?.ToString() ?? string.Empty : string.Empty;
+            var comparison = node.Arguments.Count > 1 && (node.Method.Name is "Contains" or "StartsWith" or "EndsWith" or "Equals")
+                ? ResolveStringComparison(node.Arguments[1])
+                : StringComparison.Ordinal;
+            var ignoreCase = comparison is StringComparison.OrdinalIgnoreCase or StringComparison.CurrentCultureIgnoreCase or StringComparison.InvariantCultureIgnoreCase;
+            var columnSql = ignoreCase ? _dbProvider.GetCaseInsensitiveColumnExpression(colSql) : colSql;
 
             sql = node.Method.Name switch
             {
-                "Contains" => $"{colSql} {(negated ? "NOT LIKE" : "LIKE")} {AddParameter($"%{value}%", typeof(string))}",
-                "StartsWith" => $"{colSql} {(negated ? "NOT LIKE" : "LIKE")} {AddParameter($"{value}%", typeof(string))}",
-                "EndsWith" => $"{colSql} {(negated ? "NOT LIKE" : "LIKE")} {AddParameter($"%{value}", typeof(string))}",
-                "Equals" => $"{colSql} {(negated ? "<>" : "=")} {AddParameter(value, typeof(string))}",
+                "Contains" => BuildLikeSql(columnSql, $"%{EscapeLikePattern(value)}%", ignoreCase, negated),
+                "StartsWith" => BuildLikeSql(columnSql, $"{EscapeLikePattern(value)}%", ignoreCase, negated),
+                "EndsWith" => BuildLikeSql(columnSql, $"%{EscapeLikePattern(value)}", ignoreCase, negated),
+                "Equals" => BuildEqualsSql(columnSql, value, ignoreCase, negated),
                 _ => null
             };
 

@@ -189,11 +189,11 @@ public partial class OrmQueryableProvider<T> where T : class
         }
         private async Task<DbDataReader> ToDatas(ICollection<TTarget> result, CancellationToken cancellationToken)
         {
-            var (sql, parameters) = _source.BuildSelectSql();
+            var (sql, parameters) = await BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
             // 单列选择：当 selectColumns 只有1列，且没有复杂投影映射或聚合函数时，直接读取第一列
-            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null))
+            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null) && IsScalarResultType())
             {
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
@@ -220,6 +220,21 @@ public partial class OrmQueryableProvider<T> where T : class
             return reader;
         }
 
+        /// <summary>
+        /// 为投影查询生成单表或跨分表的统一SQL，保证排序、去重和分页只应用一次。
+        /// </summary>
+        private async Task<(string Sql, Dictionary<string, object?> Parameters)> BuildExecutionSqlAsync(CancellationToken cancellationToken)
+        {
+            if (_source._splitTableContext.EnableCrossTable && (_source._splitTableService != null || _source._rowCountSplitTableService != null))
+            {
+                var tableNames = await _source.GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+                if (tableNames.Count > 0)
+                    return (_source.BuildUnionAllSql(tableNames, out var parameters), parameters);
+            }
+
+            return _source.BuildSelectSql();
+        }
+
         public async Task<TTarget?> FirstAsync(CancellationToken cancellationToken = default)
         {
             var oldTake = _source._take;
@@ -239,11 +254,11 @@ public partial class OrmQueryableProvider<T> where T : class
             if (_source._take == 0)
                 yield break;
 
-            var (sql, parameters) = _source.BuildSelectSql();
+            var (sql, parameters) = await BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
             // 单列选择：当 selectColumns 只有1列，且没有复杂投影映射或聚合函数时，直接读取第一列
-            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null))
+            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null) && IsScalarResultType())
             {
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
@@ -280,7 +295,7 @@ public partial class OrmQueryableProvider<T> where T : class
                 foreach (var mapping in _source._projectionMappings)
                 {
                     if (targetEntityInfo.ParameterColumnKeys.TryGetValue(mapping.TargetProperty, out var column))
-                        columnMap.TryAdd(column.PropertyName, column);
+                        columnMap.TryAdd(mapping.TargetProperty, column);
                 }
                 return columnMap;
             }
@@ -298,6 +313,20 @@ public partial class OrmQueryableProvider<T> where T : class
             {
                 return targetEntityInfo.ColumnNameKeys;
             }
+        }
+
+        /// <summary>
+        /// 判断当前投影目标是否适合直接读取单列标量。
+        /// </summary>
+        private bool IsScalarResultType()
+        {
+            var targetType = castType ?? _targetType;
+            targetType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+            return targetType.IsPrimitive || targetType.IsEnum || targetType == typeof(string) ||
+                targetType == typeof(decimal) || targetType == typeof(Guid) ||
+                targetType == typeof(DateTime) || targetType == typeof(DateTimeOffset) ||
+                targetType == typeof(TimeSpan) || targetType == typeof(DateOnly) ||
+                targetType == typeof(TimeOnly) || targetType == typeof(object);
         }
 
     }

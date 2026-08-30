@@ -181,9 +181,13 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// 检测是否可以使用原生 UPSERT 语法
     /// </summary>
     /// <returns>true 表示可以使用原生 UPSERT，false 表示需要回退到先查询再操作</returns>
+    /// <remarks>显式更新仅忽略插入列时必须回退，避免原生INSERT阶段覆盖数据库默认值。</remarks>
     protected virtual bool CanUseNativeUpsert()
     {
         if (_useLegacyMode)
+            return false;
+
+        if (_updateColumns != null && _entityInfo.Columns.Any(column => column.IsOnlyIgnoreInsert && _updateColumns.Contains(column.PropertyName)))
             return false;
 
         var whereColumns = GetWhereColumns();
@@ -238,15 +242,15 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     }
 
     /// <inheritdoc/>
+    /// <remarks>回退模式会把存在性查询和后续写入放在同一个事务快照中。</remarks>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
-        var (toInsert, toUpdate) = await SplitAsync(cancellationToken).ConfigureAwait(false);
-
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            var (toInsert, toUpdate) = await SplitAsync(cancellationToken).ConfigureAwait(false);
             int totalAffected = 0;
 
             if (toInsert.Count > 0)
@@ -432,12 +436,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// </summary>
     protected EntityColumnInfo[] GetInsertColumns()
     {
-        var columns = _entityInfo.Columns.AsEnumerable();
-        columns = columns.Where(c => !c.IsIdentity);
-        columns = columns.Where(c => !c.IsOnlyIgnoreInsert);
-        if (_ignoreColumns != null)
-            columns = columns.Where(c => !_ignoreColumns.Contains(c.PropertyName));
-        return columns.ToArray();
+        return InsertColumnResolver.Resolve(_entityInfo, _ignoreColumns);
     }
 
     /// <summary>
@@ -447,7 +446,11 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     {
         if (_updateColumns != null)
         {
-            var cols = insertColumns.Where(c => _updateColumns.Contains(c.PropertyName)).ToList();
+            var cols = _entityInfo.Columns
+                .Where(column => !column.IsIdentity && !column.IsPrimaryKey && !column.IsOnlyIgnoreUpdate)
+                .Where(column => _updateColumns.Contains(column.PropertyName))
+                .Where(column => _ignoreColumns == null || !_ignoreColumns.Contains(column.PropertyName))
+                .ToList();
             return cols.Count > 0 ? cols : null;
         }
         return null;

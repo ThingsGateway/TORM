@@ -147,7 +147,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     {
         var sb = new StringBuilder(256);
         sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD COLUMN {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
-        if (!column.IsNullable) sb.Append(" NOT NULL DEFAULT ''");
+        if (!column.IsNullable) sb.Append(" NOT NULL");
         await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
     }
 
@@ -189,18 +189,31 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> IndexExistsAsync(string indexName, CancellationToken cancellationToken = default)
+    public override async Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT COUNT(1) FROM pg_indexes WHERE indexname=@indexName";
-        var param = Ado.CreateParameter("@indexName", indexName);
-        var result = await Ado.ExecuteScalarAsync(sql, [param], cancellationToken).ConfigureAwait(false);
+        var sql = "SELECT COUNT(1) FROM pg_indexes WHERE schemaname=@schema AND tablename=@tableName AND indexname=@indexName";
+        var parameters = new[]
+        {
+            Ado.CreateParameter("@schema", schema ?? "public"),
+            Ado.CreateParameter("@tableName", tableName),
+            Ado.CreateParameter("@indexName", indexName),
+        };
+        var result = await Ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return Convert.ToInt64(result) > 0;
+    }
+
+    /// <inheritdoc/>
+    public override async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    {
+        await Ado.ExecuteNonQueryAsync($"DROP INDEX IF EXISTS {DbProvider.QuoteName(indexName)}", null, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <inheritdoc/>
     public override async Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
-        var sql = @"SELECT i.relname AS index_name, indisunique, array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS columns
+        var sql = @"SELECT i.relname AS index_name, indisunique, array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS columns,
+                           array_agg((ix.indoption[array_position(ix.indkey, a.attnum)] & 1) = 1 ORDER BY array_position(ix.indkey, a.attnum)) AS orders
                     FROM pg_index ix
                     JOIN pg_class t ON t.oid = ix.indrelid
                     JOIN pg_class i ON i.oid = ix.indexrelid
@@ -215,12 +228,14 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
         {
             var indexName = reader["index_name"]?.ToString() ?? string.Empty;
             var columnsArray = reader["columns"] as string[] ?? [];
+            var ordersArray = reader["orders"] as bool[] ?? [];
             indexes.Add(new DbIndexInfo
             {
                 IndexName = indexName,
                 TableName = tableName,
                 IsUnique = Convert.ToBoolean(reader["indisunique"]),
                 Columns = columnsArray.ToList(),
+                OrderByTypes = ordersArray.Select(order => order ? OrderByType.Desc : OrderByType.Asc).ToList(),
             });
         }
         return indexes;

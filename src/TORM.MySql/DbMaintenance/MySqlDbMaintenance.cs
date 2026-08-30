@@ -191,13 +191,14 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> IndexExistsAsync(string indexName, CancellationToken cancellationToken = default)
+    public override async Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default)
     {
         var connBuilder = new MySqlConnectionStringBuilder(Ado.ConnectionConfig.ConnectionString);
-        var sql = "SELECT COUNT(1) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=@dbName AND INDEX_NAME=@indexName";
+        var sql = "SELECT COUNT(1) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=@dbName AND TABLE_NAME=@tableName AND INDEX_NAME=@indexName";
         var parameters = new[]
         {
-            Ado.CreateParameter("@dbName", connBuilder.Database),
+            Ado.CreateParameter("@dbName", schema ?? connBuilder.Database),
+            Ado.CreateParameter("@tableName", tableName),
             Ado.CreateParameter("@indexName", indexName),
         };
         var result = await Ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
@@ -205,10 +206,19 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
+    public override async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    {
+        var sql = $"ALTER TABLE {DbProvider.QuoteName(tableName)} DROP INDEX {DbProvider.QuoteName(indexName)}";
+        await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc/>
     public override async Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
         var connBuilder = new MySqlConnectionStringBuilder(Ado.ConnectionConfig.ConnectionString);
-        var sql = @"SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS COLUMNS
+        var sql = @"SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS COLUMNS,
+                           GROUP_CONCAT(CASE WHEN COLLATION = 'D' THEN 'DESC' ELSE 'ASC' END ORDER BY SEQ_IN_INDEX) AS ORDERS
                     FROM information_schema.STATISTICS
                     WHERE TABLE_SCHEMA=@dbName AND TABLE_NAME=@tableName AND INDEX_NAME != 'PRIMARY'
                     GROUP BY INDEX_NAME, NON_UNIQUE";
@@ -223,12 +233,16 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
         {
             var indexName = reader["INDEX_NAME"]?.ToString() ?? string.Empty;
             var columnsStr = reader["COLUMNS"]?.ToString() ?? string.Empty;
+            var ordersStr = reader["ORDERS"]?.ToString() ?? string.Empty;
             indexes.Add(new DbIndexInfo
             {
                 IndexName = indexName,
                 TableName = tableName,
                 IsUnique = Convert.ToInt64(reader["NON_UNIQUE"]) == 0,
                 Columns = columnsStr.Split(',').ToList(),
+                OrderByTypes = ordersStr.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(order => string.Equals(order, "DESC", StringComparison.OrdinalIgnoreCase) ? OrderByType.Desc : OrderByType.Asc)
+                    .ToList(),
             });
         }
         return indexes;

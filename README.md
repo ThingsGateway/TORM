@@ -22,7 +22,7 @@
 
 ### 📖 项目简介
 
-TORM 是一个为 .NET 平台设计的轻量级、高性能 ORM（对象关系映射）框架。它提供了简洁流畅的 API，支持多种数据库，并针对高性能场景进行了深度优化。
+TORM 是一个为 .NET 平台设计的轻量级、高性能数据访问组件。`TORM` 核心和四个关系型 provider 提供完整 ORM 能力；QuestDB、TDengine 与 Apache IoTDB 扩展包使用各数据库的原生协议，提供 schema、批量写入和查询能力，不伪装成关系型 ORM，也不暴露虚假的事务、Queryable 或 Upsert 语义。
 
 ### ✨ 核心特性
 
@@ -32,13 +32,18 @@ TORM 是一个为 .NET 平台设计的轻量级、高性能 ORM（对象关系�
 - **批量操作优化**：支持 BulkCopy 高性能批量插入/更新
 
 #### 🗄️ 多数据库支持
-| 数据库 | 支持状态 |
-|--------|----------|
-| MySQL  | ✅ 完全支持 |
-| SQL Server | ✅ 完全支持 |
-| PostgreSQL | ✅ 完全支持 |
-| SQLite | ✅ 完全支持 |
-| TDengine | 暂无映射功能，修改自官方驱动库（原生 + WebSocket），完善AOT支持，可自定义ADO.NET操作 |
+
+| 数据库 | NuGet/项目 | 访问模型 | 当前能力 |
+| --- | --- | --- | --- |
+| MySQL / MariaDB | `TORM.MySql` | 关系型 ORM | CRUD、CodeFirst、事务、分表、BulkCopy、原子 Upsert |
+| SQL Server | `TORM.SqlServer` | 关系型 ORM | CRUD、CodeFirst、事务、分表、BulkCopy、原子 Upsert |
+| PostgreSQL | `TORM.PostgreSql` | 关系型 ORM | CRUD、CodeFirst、事务、分表、BulkCopy、原子 Upsert |
+| SQLite | `TORM.Sqlite` | 关系型 ORM | CRUD、CodeFirst、事务、分表和批量操作 |
+| QuestDB | `TORM.QuestDb` | 原生 REST SQL + CSV `/imp` | 独立 schema、表维护、TTL、临时 CSV 分批导入、拒绝行与提交状态、原生查询 |
+| TDengine | `TORM.TaosData` | 显式 Native / WebSocket | database、stable、subtable、KEEP、非 ADO row reader、Schemaless 写入结果 |
+| Apache IoTDB 2.0.8 | `TORM.IoTDB` | Native API Tree / Table | 双模型 schema、CodeFirst、Record/Tablet 分批写入、连接池和原生查询 |
+
+关系型 ORM 与时序原生客户端是明确分层的两组能力。QuestDB、TDengine 和 IoTDB 不注册 `IDbProvider`，也不支持 `OrmClient.Queryable<T>()`；需要完整 ORM 语义时应使用前四种关系型 provider。
 
 #### 💡 丰富的功能
 
@@ -51,6 +56,69 @@ TORM 是一个为 .NET 平台设计的轻量级、高性能 ORM（对象关系�
 - 🔹 **事务管理**：支持同步/异步事务
 - 🔹 **AOP 拦截**：SQL 执行前后拦截，日志记录
 - 🔹 **JSON 支持**：原生 JSON 类型支持
+- 🔹 **全局分表语义**：实体更新/删除按分表列路由，Distinct、Count、排序和分页在跨表结果上统一执行
+- 🔹 **一致写入列策略**：Insertable、Savable 和各关系型 BulkCopy 统一处理 identity 与 `IsOnlyIgnoreInsert`
+- 🔹 **安全 SQL 方言**：标识符转义、LIKE 字面量转义和比较方式由 provider 方言配置，不在表达式访问器中硬编码数据库类型
+- 🔹 **并发保存**：数据库原生 Upsert 保持原子语义，fallback 的存在性查询和写入复用同一连接与事务
+
+### ⏱️ 时序数据库原生客户端
+
+#### QuestDB
+
+`TORM.QuestDb` 保留 QuestDB REST `/exec` 查询和 `/imp` 导入协议。每个导入批次使用一个临时 CSV 文件并在成功、拒绝、取消或异常后删除；只有服务端明确接受后才返回 `Committed`，部分拒绝和全部拒绝都会抛出包含数量与原始响应的异常。
+
+```csharp
+using QuestDbDriver;
+using TORM.QuestDb;
+
+using var client = new QuestDbClient(new ConnectionStringBuilder("host=127.0.0.1;port=9000"));
+var tables = new QuestDbTableClient(client);
+await tables.EnsureTableAsync<SensorRow>();
+
+var writer = new QuestDbCsvBulkWriter<SensorRow>(client) { BatchSize = 1000 };
+var result = await writer.WriteAsync(rows);
+if (result.CommitState != QuestDbCommitState.Committed)
+    throw new InvalidOperationException("QuestDB batch was not committed.");
+```
+
+#### Apache IoTDB
+
+连接串必须显式指定 `Model=tree` 或 `Model=table`。Tree 模型需要 `RootPath`，Table 模型需要 `Database`；同一个客户端不会在两种模型之间自动探测或失败回退。
+
+```csharp
+using TORM.IoTDB;
+
+var options = IoTdbConnectionOptions.Parse(
+    "DataSource=127.0.0.1;Port=6667;Username=root;Password=root;" +
+    "Model=tree;RootPath=root.gateway;PoolSize=2;FetchSize=128;ZoneId=UTC");
+
+await using var client = new IoTdbClient(options);
+await client.TreeCodeFirst.InitDeviceSchemaAsync<SensorPoint>("device_1001");
+var writer = client.CreateTreeWriter<SensorPoint>("device_1001");
+writer.BatchSize = 500;
+await writer.InsertAsync(points);
+```
+
+Table 模型使用 `IoTdbTableSchema`、`TableCodeFirst` 和 `CreateTableWriter<T>()`；Tree 模型使用 device path、measurement、`TreeCodeFirst` 和 `CreateTreeWriter<T>()`。两种模型的查询都返回 `IoTdbQueryResult`，时间以 UTC 毫秒进入原生协议。
+
+#### TDengine
+
+TDengine 连接必须显式选择 `Protocol=Native` 或 `Protocol=WebSocket`。当前客户端直接管理 transport 和结果生命周期，不再提供 `DbConnection`、`DbCommand`、`DbDataReader` 或 `TaosDataOrmClient` 兼容外壳。
+
+```csharp
+using TORM.TaosData;
+
+var options = TdengineConnectionOptions.Parse(
+    "Host=127.0.0.1;Port=6041;Username=root;Password=taosdata;Protocol=WebSocket");
+using var client = new TdengineClient(options);
+if (!client.CheckHealth()) throw new InvalidOperationException("TDengine is unavailable.");
+
+var schema = new TdengineSchemaClient(client);
+schema.EnsureDatabase("telemetry");
+using var reader = client.Query("SELECT server_version() AS version");
+```
+
+Native/WebSocket 的真实异步和取消能力由 `client.Capabilities` 明确报告；客户端不会用 `Task.Run` 伪造异步，也不会在协议失败时自动切换 transport。
 
 ### 📊 性能测试
 
@@ -147,8 +215,9 @@ TORM/
 |-- src/TORM.MySql/               MySQL/MariaDB 驱动
 |-- src/TORM.SqlServer/           SQL Server 驱动
 |-- src/TORM.PostgreSql/          PostgreSQL 驱动
-|-- src/TORM.QuestDb/             QuestDB 驱动
-|-- src/TORM.TaosData/            TDengine 驱动
+|-- src/TORM.QuestDb/             QuestDB REST SQL、schema 与 CSV writer
+|-- src/TORM.IoTDB/               Apache IoTDB Native API Tree/Table 双模型扩展
+|-- src/TORM.TaosData/            TDengine Native/WebSocket 原生客户端
 |-- samples/TORM.AotDemo/         AOT 示例
 |-- benchmark/TORM.Benchmark/     BenchmarkDotNet 基准项目
 `-- test/TORM.Test/               自动化测试
@@ -161,6 +230,18 @@ dotnet restore TORM.slnx
 dotnet build TORM.slnx -c Release
 dotnet test test/TORM.Test/TORM.Test.csproj -c Release
 ```
+
+真实数据库集成测试使用 SQLite 加六个 Docker 服务：MySQL、PostgreSQL、SQL Server、QuestDB、TDengine 和 Apache IoTDB 2.0.8。固定镜像、端口、账号和连接串保存在 `test/TORM.Test/docker-compose.yml` 与 `test/TORM.Test/docker-test.env`。
+
+```powershell
+docker compose -f test/TORM.Test/docker-compose.yml up -d
+docker compose -f test/TORM.Test/docker-compose.yml ps
+dotnet test test/TORM.Test/TORM.Test.csproj --configuration Release
+```
+
+完整连接变量和 Windows Docker Desktop 注意事项见 [数据库集成测试说明](test/TORM.Test/README.docker-tests.md)，当前生产变更与测试名称的逐项映射见 [测试覆盖矩阵](test/TORM.Test/TEST_COVERAGE_MATRIX.md)。
+
+2026-08-30 的完整 Release 实测结果为 `3808/3808` 通过、`0` 失败、`0` 跳过；测试覆盖四种关系型 provider 的真实 CRUD/事务/分表/索引/BulkCopy，以及 QuestDB、TDengine、IoTDB 的真实原生协议闭环。
 
 运行基准测试：
 
@@ -335,9 +416,9 @@ await ormClient.SplitDeletableAsync(logs);
 #### 事务管理
 
 ```csharp
-await db.UseTranAsync(async () =>
+await ormClient.UseTranAsync(async () =>
 {
-    await db.InsertableRange(addModels).ExecuteAsync().ConfigureAwait(false);
+    await ormClient.InsertableRange(addModels).ExecuteAsync().ConfigureAwait(false);
 }).ConfigureAwait(false);
 ```
 
@@ -373,6 +454,9 @@ Release 构建会生成 NuGet 包并输出到上级 `nupkgs` 目录。
 
 ## 相关资源
 
+- 三种时序数据库接入、原生客户端边界和实施记录：[Apache-IoTDB-接入方案.md](Apache-IoTDB-接入方案.md)
+- Docker 集成测试：[test/TORM.Test/README.docker-tests.md](test/TORM.Test/README.docker-tests.md)
+- 当前变更测试矩阵：[test/TORM.Test/TEST_COVERAGE_MATRIX.md](test/TORM.Test/TEST_COVERAGE_MATRIX.md)
 - 官方文档：https://runtime.thingsgateway.cn/
 - Gitee：https://gitee.com/ThingsGateway/TORM
 - GitHub：https://github.com/kimdiego2098/ThingsGateway

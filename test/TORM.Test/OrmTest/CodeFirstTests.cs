@@ -439,12 +439,13 @@ public class CodeFirstTests : OrmTestBase
             Assert.Equal("Phone", phoneIndex.Columns[0]);
             Assert.Equal(OrderByType.Desc, phoneIndex.OrderByTypes[0]);
 
-            Assert.True(await db.DbMaintenance!.IndexExistsAsync("IX_cf_index_test_Name"), "Index IX_cf_index_test_Name not found");
-            Assert.True(await db.DbMaintenance!.IndexExistsAsync("IX_cf_index_test_Code_Unique"), "Index IX_cf_index_test_Code_Unique not found");
-            Assert.True(await db.DbMaintenance!.IndexExistsAsync("IX_cf_index_test_Name_Description"), "Index IX_cf_index_test_Name_Description not found");
-            Assert.True(await db.DbMaintenance!.IndexExistsAsync("IX_cf_index_test_Email_Unique"), "Index IX_cf_index_test_Email_Unique not found");
-            Assert.True(await db.DbMaintenance!.IndexExistsAsync("IX_cf_index_test_Phone_Desc"), "Index IX_cf_index_test_Phone_Desc not found");
-            Assert.True(await db.DbMaintenance!.IndexExistsAsync("IX_cf_index_test_Code_Desc_Name_Asc"), "Index IX_cf_index_test_Code_Desc_Name_Asc not found");
+            const string tableName = "cf_index_test";
+            Assert.True(await db.DbMaintenance!.IndexExistsAsync(tableName, "IX_cf_index_test_Name"), "Index IX_cf_index_test_Name not found");
+            Assert.True(await db.DbMaintenance!.IndexExistsAsync(tableName, "IX_cf_index_test_Code_Unique"), "Index IX_cf_index_test_Code_Unique not found");
+            Assert.True(await db.DbMaintenance!.IndexExistsAsync(tableName, "IX_cf_index_test_Name_Description"), "Index IX_cf_index_test_Name_Description not found");
+            Assert.True(await db.DbMaintenance!.IndexExistsAsync(tableName, "IX_cf_index_test_Email_Unique"), "Index IX_cf_index_test_Email_Unique not found");
+            Assert.True(await db.DbMaintenance!.IndexExistsAsync(tableName, "IX_cf_index_test_Phone_Desc"), "Index IX_cf_index_test_Phone_Desc not found");
+            Assert.True(await db.DbMaintenance!.IndexExistsAsync(tableName, "IX_cf_index_test_Code_Desc_Name_Asc"), "Index IX_cf_index_test_Code_Desc_Name_Asc not found");
         }
         finally
         {

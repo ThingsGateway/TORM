@@ -224,19 +224,17 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
             {
                 var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
-                foreach (var tableName in tableNames)
-                {
-                    totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
-                }
+                var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, groupEntities.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
+                foreach (var (tableName, routedEntities) in routed)
+                    totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
             }
         }
         else if (_rowCountSplitTableService != null)
         {
             var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            foreach (var tableName in tableNames)
-            {
-                totalAffected += await ExecuteOnTableAsync(entityList, tableName, cancellationToken).ConfigureAwait(false);
-            }
+            var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, entityList.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
+            foreach (var (tableName, routedEntities) in routed)
+                totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
         }
         else if (_splitTableService != null)
         {
@@ -258,9 +256,52 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
         int totalAffected = 0;
 
+        if (_entities != null)
+        {
+            var entityList = _entities as ICollection<T> ?? _entities.ToArray();
+            if (entityList.Count == 0)
+                return 0;
+            if (_splitTableService != null && _rowCountSplitTableService != null)
+            {
+                var allowedTables = new HashSet<string>(tableNames, StringComparer.OrdinalIgnoreCase);
+                var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, GetTableName());
+                foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
+                {
+                    var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
+                    var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, groupEntities.ToArray(), rowTables, cancellationToken).ConfigureAwait(false);
+                    foreach (var (tableName, routedEntities) in routed)
+                    {
+                        if (allowedTables.Contains(tableName))
+                            totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+            else if (_splitTableService != null)
+            {
+                var allowedTables = new HashSet<string>(tableNames, StringComparer.OrdinalIgnoreCase);
+                var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, GetTableName());
+                foreach (var (tableName, groupEntities) in groups)
+                {
+                    if (allowedTables.Contains(tableName))
+                        totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else if (_rowCountSplitTableService != null)
+            {
+                var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, entityList.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
+                foreach (var (tableName, routedEntities) in routed)
+                    totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                throw new InvalidOperationException("Entity-based cross-table deletes require a split-table routing service.");
+            }
+            return totalAffected;
+        }
+
         foreach (var tableName in tableNames)
         {
-            totalAffected += await ExecuteOnTableAsync(_entities, tableName, cancellationToken).ConfigureAwait(false);
+            totalAffected += await ExecuteOnTableAsync(null, tableName, cancellationToken).ConfigureAwait(false);
         }
 
         return totalAffected;

@@ -123,11 +123,22 @@ public interface IDbMaintenance
     Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 判断索引是否存在
+    /// 判断指定表上的索引是否存在。
     /// </summary>
-    /// <param name="indexName">索引名</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    Task<bool> IndexExistsAsync(string indexName, CancellationToken cancellationToken = default);
+    /// <param name="tableName">目标表名。</param>
+    /// <param name="indexName">索引名。</param>
+    /// <param name="schema">可选的数据库模式名。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 删除指定表上的索引，供CodeFirst重建定义不一致的索引。
+    /// </summary>
+    /// <param name="tableName">目标表名。</param>
+    /// <param name="indexName">索引名。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException($"Database maintenance does not support dropping index {indexName}.");
 
     /// <summary>
     /// 获取表的所有索引信息
