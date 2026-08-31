@@ -10,25 +10,6 @@ namespace ThingsGatewayRuntime.Test.OrmTest;
 public sealed class RepositoryDocumentationTests
 {
     /// <summary>
-    /// 验证Apache IoTDB接入方案包含能力矩阵、分阶段计划和真实数据库门禁。
-    /// </summary>
-    [Fact]
-    public void ApacheIoTDbPlan_ShouldContainRequiredDecisionSections()
-    {
-        var documentPath = Path.Combine(AppContext.BaseDirectory, "Apache-IoTDB-接入方案.md");
-
-        var content = File.ReadAllText(documentPath);
-
-        Assert.Contains("## 结论", content, StringComparison.Ordinal);
-        Assert.Contains("## 能力矩阵", content, StringComparison.Ordinal);
-        Assert.Contains("## BulkCopy 实现要点", content, StringComparison.Ordinal);
-        Assert.Contains("## 分阶段落地", content, StringComparison.Ordinal);
-        Assert.Contains("## 验收清单", content, StringComparison.Ordinal);
-        Assert.Contains("## 最终完成门禁：真实数据库实测（必须）", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("TODO", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
     /// 验证Docker、环境文件和调试配置保存了同一组六库连接端口及凭据。
     /// </summary>
     [Fact]

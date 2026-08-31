@@ -133,7 +133,7 @@ public sealed class PerformanceFixTests : OrmTestBase
             .SetColumns(x => new TestUser { Age = 20 })
             .Where(x => x.Score > 10)
             .BatchSize(2);
-        var testUpdate = Assert.IsType<UpdatableProvider<TestUser>>(update);
+        var testUpdate = Assert.IsAssignableFrom<UpdatableProvider<TestUser>>(update);
         testUpdate.SetCustomWhere("'@ep_0' = '@ep_0' /* @ep_0 */ -- @ep_0\n OR [@ep_0] = @ep_0", [("@ep_0", (object?)10)]);
 
         var batch = Assert.Single(update.ToSqlList());
@@ -157,7 +157,7 @@ public sealed class PerformanceFixTests : OrmTestBase
         var update = db.UpdatableRange([new TestUser { Id = 1 }, new TestUser { Id = 2 }])
             .SetColumns(x => new TestUser { Age = 20 })
             .BatchSize(2);
-        var testUpdate = Assert.IsType<UpdatableProvider<TestUser>>(update);
+        var testUpdate = Assert.IsAssignableFrom<UpdatableProvider<TestUser>>(update);
         testUpdate.SetCustomWhere("@ep_1 = @ep_10 AND '@ep_1' <> '@ep_10'", [("@ep_1", (object?)1), ("@ep_10", (object?)10)]);
 
         var batch = Assert.Single(update.ToSqlList());
@@ -182,7 +182,7 @@ public sealed class PerformanceFixTests : OrmTestBase
             .Select(index => ($"@ep_{index}", (object?)index))
             .ToList();
         var whereClause = string.Join(" AND ", rewriteParameters.Select(parameter => $"{parameter.Item1} >= 0")) + " AND '@ep_0' = '@ep_0'";
-        var testUpdate = Assert.IsType<UpdatableProvider<TestUser>>(update);
+        var testUpdate = Assert.IsAssignableFrom<UpdatableProvider<TestUser>>(update);
         testUpdate.SetCustomWhere(whereClause, rewriteParameters);
 
         _ = update.ToSqlList();

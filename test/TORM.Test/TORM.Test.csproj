@@ -27,6 +27,8 @@
 		<Content Include="docker-compose.yml" CopyToOutputDirectory="PreserveNewest" />
 		<Content Include="docker-test.env" CopyToOutputDirectory="PreserveNewest" />
 		<Content Include="Properties\launchSettings.json" Link="launchSettings.json" CopyToOutputDirectory="PreserveNewest" />
+		<Content Include="README.docker-tests.md" CopyToOutputDirectory="PreserveNewest" />
+		<Content Include="TEST_COVERAGE_MATRIX.md" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ItemGroup>

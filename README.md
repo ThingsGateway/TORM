@@ -454,7 +454,6 @@ Release 构建会生成 NuGet 包并输出到上级 `nupkgs` 目录。
 
 ## 相关资源
 
-- 三种时序数据库接入、原生客户端边界和实施记录：[Apache-IoTDB-接入方案.md](Apache-IoTDB-接入方案.md)
 - Docker 集成测试：[test/TORM.Test/README.docker-tests.md](test/TORM.Test/README.docker-tests.md)
 - 当前变更测试矩阵：[test/TORM.Test/TEST_COVERAGE_MATRIX.md](test/TORM.Test/TEST_COVERAGE_MATRIX.md)
 - 官方文档：https://runtime.thingsgateway.cn/
