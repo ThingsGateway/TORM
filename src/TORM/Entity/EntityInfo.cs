@@ -155,14 +155,6 @@ public sealed class EntityInfo
         return s_cache.GetOrAdd(type, static t => Build(t));
     }
 
-    /// <summary>
-    /// 清除所有已缓存的实体元数据（主要用于测试）
-    /// </summary>
-    public static void ClearCache()
-    {
-        s_cache.Clear();
-    }
-
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
     private static EntityInfo Build([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
     {

@@ -207,6 +207,16 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     }
 
     /// <summary>
+    /// 设置原始条件及其参数，用于验证批量参数重写契约。
+    /// </summary>
+    internal void SetCustomWhere(string whereClause, List<(string Name, object? Value)> parameters)
+    {
+        _whereColumnNames = null;
+        _customWhereClause = whereClause;
+        _customWhereParams = parameters;
+    }
+
+    /// <summary>
     /// 获取条件列
     /// </summary>
     /// <returns>条件列列表</returns>

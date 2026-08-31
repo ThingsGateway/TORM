@@ -27,6 +27,9 @@
 	<ItemGroup>
 		<EmbeddedResource Include="Localization\*.json" />
 	</ItemGroup>
+	<ItemGroup>
+		<InternalsVisibleTo Include="TORM.Test, PublicKey=0024000004800000940000000602000000240000525341310004000001000100898d555562a10c953216440b831392542b28ef2fa7e6bedf59912b27c716aa59e50b4e476beca1a9d53bb997a23b1693bb84cab82673f07392a8946de9daaa96af014b41d80c5d9540440422dd833e084d070a9ed3d520e68889080ae6adaa90a6b2f35601c9b8921b71b81c1352bba54e0320d376826af39555b7c44e6961bd" />
+	</ItemGroup>
 
 	<!-- 检测同级 TUtility 源码，存在时直接使用项目引用，不再依赖解决方案名称。 -->
 	<PropertyGroup>
@@ -62,4 +65,3 @@
 	</Target>
 
 </Project>
-

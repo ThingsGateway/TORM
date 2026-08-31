@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 
 using Apache.IoTDB.DataStructure;
@@ -134,10 +133,8 @@ public sealed class PerformanceFixTests : OrmTestBase
             .SetColumns(x => new TestUser { Age = 20 })
             .Where(x => x.Score > 10)
             .BatchSize(2);
-        var clauseField = typeof(UpdatableProvider<TestUser>).GetField("_customWhereClause", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        clauseField.SetValue(update, "'@ep_0' = '@ep_0' /* @ep_0 */ -- @ep_0\n OR [@ep_0] = @ep_0");
-        var parametersField = typeof(UpdatableProvider<TestUser>).GetField("_customWhereParams", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        parametersField.SetValue(update, new List<(string Name, object? Value)> { ("@ep_0", 10) });
+        var testUpdate = Assert.IsType<UpdatableProvider<TestUser>>(update);
+        testUpdate.SetCustomWhere("'@ep_0' = '@ep_0' /* @ep_0 */ -- @ep_0\n OR [@ep_0] = @ep_0", [("@ep_0", (object?)10)]);
 
         var batch = Assert.Single(update.ToSqlList());
 
@@ -160,10 +157,8 @@ public sealed class PerformanceFixTests : OrmTestBase
         var update = db.UpdatableRange([new TestUser { Id = 1 }, new TestUser { Id = 2 }])
             .SetColumns(x => new TestUser { Age = 20 })
             .BatchSize(2);
-        var clauseField = typeof(UpdatableProvider<TestUser>).GetField("_customWhereClause", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        clauseField.SetValue(update, "@ep_1 = @ep_10 AND '@ep_1' <> '@ep_10'");
-        var parametersField = typeof(UpdatableProvider<TestUser>).GetField("_customWhereParams", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        parametersField.SetValue(update, new List<(string Name, object? Value)> { ("@ep_1", 1), ("@ep_10", 10) });
+        var testUpdate = Assert.IsType<UpdatableProvider<TestUser>>(update);
+        testUpdate.SetCustomWhere("@ep_1 = @ep_10 AND '@ep_1' <> '@ep_10'", [("@ep_1", (object?)1), ("@ep_10", (object?)10)]);
 
         var batch = Assert.Single(update.ToSqlList());
 
@@ -187,10 +182,8 @@ public sealed class PerformanceFixTests : OrmTestBase
             .Select(index => ($"@ep_{index}", (object?)index))
             .ToList();
         var whereClause = string.Join(" AND ", rewriteParameters.Select(parameter => $"{parameter.Item1} >= 0")) + " AND '@ep_0' = '@ep_0'";
-        var clauseField = typeof(UpdatableProvider<TestUser>).GetField("_customWhereClause", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        clauseField.SetValue(update, whereClause);
-        var parametersField = typeof(UpdatableProvider<TestUser>).GetField("_customWhereParams", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        parametersField.SetValue(update, rewriteParameters);
+        var testUpdate = Assert.IsType<UpdatableProvider<TestUser>>(update);
+        testUpdate.SetCustomWhere(whereClause, rewriteParameters);
 
         _ = update.ToSqlList();
         GC.Collect();
@@ -265,9 +258,7 @@ public sealed class PerformanceFixTests : OrmTestBase
         using var db = CreateNoConnectionStringClient(DatabaseType.MySql);
         var bulkCopy = db.BulkCopy<TestUser>();
         bulkCopy.As(new string('x', 200));
-        var method = bulkCopy.GetType().GetMethod("CreateTemporaryTableName", BindingFlags.Instance | BindingFlags.NonPublic)!;
-
-        var temporaryName = (string)method.Invoke(bulkCopy, null)!;
+        var temporaryName = Assert.IsType<MySqlBulkCopyProvider<TestUser>>(bulkCopy).CreateTemporaryTableName();
 
         Assert.InRange(temporaryName.Length, 1, 64);
         Assert.Matches("[0-9a-f]{32}$", temporaryName);
@@ -317,8 +308,7 @@ public sealed class PerformanceFixTests : OrmTestBase
             ["VARCHAR", "VARBINARY", "NCHAR", "JSON", "VARCHAR"],
             [typeof(string), typeof(byte[]), typeof(string), typeof(string), typeof(string)],
             [new byte[] { (byte)'o', (byte)'k', 0, 0 }, new byte[] { 1, 2, 0 }, new byte[] { 0xE4, 0xBD, 0xA0, 0 }, new byte[] { (byte)'{', (byte)'}', 0 }, null]);
-        var constructor = typeof(TdengineRowReader).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(IRows)], null)!;
-        using var reader = (TdengineRowReader)constructor.Invoke([rows]);
+        using var reader = new TdengineRowReader(rows);
 
         Assert.True(reader.Read());
         Assert.Equal("ok", reader.GetValue(0));
@@ -429,4 +419,5 @@ public sealed class PerformanceFixTests : OrmTestBase
         {
         }
     }
+
 }

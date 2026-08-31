@@ -268,17 +268,6 @@ public class CodeReviewFixTests : OrmTestBase
         Assert.Same(info2, info3);
     }
 
-    [Fact]
-    public void EntityInfo_ClearCache_AllowsRebuild()
-    {
-        var info1 = EntityInfo.GetEntityInfo<TestUser>();
-        EntityInfo.ClearCache();
-        var info2 = EntityInfo.GetEntityInfo<TestUser>();
-
-        Assert.NotSame(info1, info2);
-        Assert.Equal(info1.TableName, info2.TableName);
-    }
-
     #endregion
 
     #region P3-21: 日期函数数据库方言
@@ -961,7 +950,6 @@ public class CodeReviewFixTests : OrmTestBase
     {
         Assert.Throws<InvalidOperationException>(() =>
         {
-            EntityInfo.ClearCache();
             var type = typeof(TestUserWithInvalidIndex);
             var _ = EntityInfo.GetEntityInfo(type);
         });

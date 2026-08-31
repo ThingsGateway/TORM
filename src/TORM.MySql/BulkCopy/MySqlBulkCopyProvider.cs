@@ -315,7 +315,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <summary>
     /// 生成不超过 MySQL 64 字符标识符上限的临时表名，并保留随机后缀避免并发冲突。
     /// </summary>
-    private string CreateTemporaryTableName()
+    internal string CreateTemporaryTableName()
     {
         const int maxIdentifierLength = 64;
         var suffix = Guid.NewGuid().ToString("N");
