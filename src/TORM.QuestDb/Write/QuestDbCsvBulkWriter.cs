@@ -1,5 +1,6 @@
-using System.Text;
 using QuestDbDriver;
+
+using System.Text;
 
 namespace TORM.QuestDb;
 

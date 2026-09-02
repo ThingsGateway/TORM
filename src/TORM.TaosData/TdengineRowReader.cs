@@ -1,5 +1,6 @@
-using TDengine.Driver;
 using System.Text;
+
+using TDengine.Driver;
 
 namespace TORM.TaosData;
 

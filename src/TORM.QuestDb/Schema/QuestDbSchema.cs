@@ -1,6 +1,7 @@
+using QuestDbDriver;
+
 using System.Reflection;
 using System.Text.Json;
-using QuestDbDriver;
 
 namespace TORM.QuestDb;
 

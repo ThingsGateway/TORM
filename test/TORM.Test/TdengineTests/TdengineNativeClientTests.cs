@@ -1,4 +1,5 @@
 using TORM.TaosData;
+
 using Xunit;
 
 namespace ThingsGatewayRuntime.Test.TdengineTests;

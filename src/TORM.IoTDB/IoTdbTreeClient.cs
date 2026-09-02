@@ -1,7 +1,7 @@
 using Apache.IoTDB;
 using Apache.IoTDB.DataStructure;
+
 using System.Diagnostics.CodeAnalysis;
-using TORM.IoTDB.Attributes;
 
 namespace TORM.IoTDB;
 

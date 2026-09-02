@@ -382,15 +382,15 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             for (int i = 0; i < _projectionMappings.Count; i++)
             {
                 if (i > 0) sb.Append(", ");
-                    var mapping = _projectionMappings[i];
-                    if (!_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
-                        throw new InvalidOperationException($"Column {mapping.SourceProperty} is not mapped to any property");
-                    sb.Append(_dbProvider.QuoteName(col.ColumnName));
-                    if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
-                    {
-                        sb.Append(" AS ");
-                        sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
-                    }
+                var mapping = _projectionMappings[i];
+                if (!_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
+                    throw new InvalidOperationException($"Column {mapping.SourceProperty} is not mapped to any property");
+                sb.Append(_dbProvider.QuoteName(col.ColumnName));
+                if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
+                {
+                    sb.Append(" AS ");
+                    sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
+                }
             }
             sb.Append(" FROM ");
             sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
@@ -1070,18 +1070,18 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         else
         {
             sb.Append("SELECT SUM(cnt) FROM (");
-        for (int i = 0; i < tableNames.Count; i++)
-        {
-            if (i > 0) sb.Append(" UNION ALL ");
-            sb.Append("SELECT COUNT(*) AS cnt FROM ");
-            sb.Append(_dbProvider.QuoteName(tableNames[i]));
-
-            if (_whereClauses.Count > 0)
+            for (int i = 0; i < tableNames.Count; i++)
             {
-                sb.Append(" WHERE ");
-                sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+                if (i > 0) sb.Append(" UNION ALL ");
+                sb.Append("SELECT COUNT(*) AS cnt FROM ");
+                sb.Append(_dbProvider.QuoteName(tableNames[i]));
+
+                if (_whereClauses.Count > 0)
+                {
+                    sb.Append(" WHERE ");
+                    sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+                }
             }
-        }
             sb.Append(") AS t");
         }
 

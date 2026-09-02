@@ -1,11 +1,13 @@
+using Apache.IoTDB.DataStructure;
+
 using System.Runtime.CompilerServices;
 
-using Apache.IoTDB.DataStructure;
 using TDengine.Driver;
-using Xunit;
 
 using TORM.IoTDB;
 using TORM.TaosData;
+
+using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
 
@@ -226,7 +228,7 @@ public sealed class PerformanceFixTests : OrmTestBase
         {
             Assert.Contains("ILIKE", containsSql, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("ILIKE", equalsSql, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains(equalsParameters.Values, value => value is string text && text == "\\%" );
+            Assert.Contains(equalsParameters.Values, value => value is string text && text == "\\%");
         }
         if (dbType == DatabaseType.Sqlite)
             Assert.Contains("COLLATE NOCASE", containsSql, StringComparison.OrdinalIgnoreCase);

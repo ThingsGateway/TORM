@@ -62,7 +62,7 @@ internal static partial class IoTdbIdentifier
     {
         ValidatePath(rootPath, nameof(rootPath), true);
         ArgumentException.ThrowIfNullOrWhiteSpace(devicePath, nameof(devicePath));
-        var normalized = devicePath.StartsWith("root.", StringComparison.Ordinal) ? devicePath : $"{rootPath}.{devicePath.Trim('.') }";
+        var normalized = devicePath.StartsWith("root.", StringComparison.Ordinal) ? devicePath : $"{rootPath}.{devicePath.Trim('.')}";
         ValidatePath(normalized, nameof(devicePath), true);
         if (!normalized.StartsWith(rootPath + ".", StringComparison.Ordinal) && !string.Equals(normalized, rootPath, StringComparison.Ordinal))
             throw new ArgumentException("Device path must stay below the configured root path.", nameof(devicePath));
