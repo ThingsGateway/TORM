@@ -211,14 +211,21 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
-        var sql = @"SELECT i.name AS index_name, i.is_unique, STRING_AGG(c.name, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) AS columns,
-                           STRING_AGG(CASE WHEN ic.is_descending_key = 1 THEN 'DESC' ELSE 'ASC' END, ',') WITHIN GROUP (ORDER BY ic.key_ordinal) AS orders
+        var sql = @"SELECT i.name AS index_name, i.is_unique,
+                           STUFF((SELECT ',' + c2.name
+                                  FROM sys.index_columns ic2
+                                  JOIN sys.columns c2 ON ic2.object_id = c2.object_id AND ic2.column_id = c2.column_id
+                                  WHERE ic2.object_id = i.object_id AND ic2.index_id = i.index_id
+                                  ORDER BY ic2.key_ordinal, ic2.index_column_id
+                                  FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 1, '') AS columns,
+                           STUFF((SELECT ',' + CASE WHEN ic2.is_descending_key = 1 THEN 'DESC' ELSE 'ASC' END
+                                  FROM sys.index_columns ic2
+                                  WHERE ic2.object_id = i.object_id AND ic2.index_id = i.index_id
+                                  ORDER BY ic2.key_ordinal, ic2.index_column_id
+                                  FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 1, '') AS orders
                     FROM sys.indexes i
                     JOIN sys.tables t ON i.object_id = t.object_id
-                    JOIN sys.index_columns ic ON i.object_id = ic.object_id AND i.index_id = ic.index_id
-                    JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id
-                    WHERE t.name = @tableName AND i.is_primary_key = 0
-                    GROUP BY i.name, i.is_unique";
+                    WHERE t.name = @tableName AND i.is_primary_key = 0";
         var param = Ado.CreateParameter("@tableName", tableName);
         var indexes = new List<DbIndexInfo>();
         using var reader = await Ado.ExecuteReaderAsync(sql, [param], cancellationToken).ConfigureAwait(false);
