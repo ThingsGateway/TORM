@@ -407,6 +407,21 @@ public class OrmOtherTests : OrmTestBase
         Assert.Equal("Deleted", statusParam.Value);
     }
 
+    /// <summary>
+    /// 验证字符串枚举查询参数使用枚举名称而不是底层数值。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AllDbTypes))]
+    public void Queryable_EnumAsString_True_UsesEnumName(DatabaseType dbType)
+    {
+        using var db = new OrmClient(new ConnectionConfig { DatabaseType = dbType, EnumAsString = true });
+        var (_, parameters) = db.Queryable<TestUser>()
+            .Where(user => user.Status == TestStatus.Inactive)
+            .ToSql();
+
+        Assert.Equal("Inactive", Assert.Single(parameters).Value);
+    }
+
     #endregion
 
     // ==================== ColumnName Mapping Tests ====================

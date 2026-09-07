@@ -628,9 +628,15 @@ internal sealed class ExpressionToSqlVisitor
             : throw new InvalidOperationException($"Property {member.Member.Name} is not mapped to any column");
     }
 
+    /// <summary>
+    /// 添加绑定参数，并在属性声明为枚举时恢复表达式树丢失的枚举身份。
+    /// </summary>
     private string AddParameter(object? value, Type propertyType)
     {
         var paramName = $"{_dbProvider.ParameterPrefix}ep_{_paramIndex++}";
+        var targetType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+        if (value != null && targetType.IsEnum && !value.GetType().IsEnum)
+            value = Enum.ToObject(targetType, value);
         var convertedValue = _dbProvider.DbBind.ConvertParameterValue(value, propertyType);
         _parameters.Add((paramName, convertedValue));
         return paramName;
