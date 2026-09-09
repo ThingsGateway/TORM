@@ -252,8 +252,27 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     {
         var sb = new StringBuilder(256);
         sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD COLUMN {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
-        if (!column.IsNullable) sb.Append(" NOT NULL");
+        if (!column.IsNullable)
+        {
+            sb.Append(" NOT NULL DEFAULT ");
+            sb.Append(GetAddColumnDefault(column.DbTypeName));
+        }
         await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 为 SQLite 新增的非空列生成可应用于已有数据的默认值。
+    /// </summary>
+    private static string GetAddColumnDefault(string dbTypeName)
+    {
+        var normalized = dbTypeName.ToUpperInvariant();
+        if (normalized.Contains("CHAR") || normalized.Contains("TEXT") || normalized.Contains("CLOB"))
+            return "''";
+        if (normalized.Contains("BLOB"))
+            return "X''";
+        if (normalized.Contains("REAL") || normalized.Contains("FLOA") || normalized.Contains("DOUB") || normalized.Contains("DECIMAL"))
+            return "0.0";
+        return "0";
     }
 
     /// <inheritdoc/>
