@@ -2314,6 +2314,111 @@ public class OrmAggregateTests : OrmTestBase
     }
 
     #endregion
+
+    #region Scalar Aggregate Tests (MaxAsync/MinAsync/SumAsync)
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task Queryable_MaxAsync_ReturnsColumnMaximum(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+
+            var maxId = await db.Queryable<TestUser>().MaxAsync(u => u.Id);
+
+            Assert.Equal(3, maxId);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task Queryable_MaxAsync_WithWhere_RespectsFilter(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+
+            var maxAge = await db.Queryable<TestUser>().Where(u => u.IsActive).MaxAsync(u => u.Age);
+
+            Assert.Equal(35, maxAge);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task Queryable_MinAsync_ReturnsColumnMinimum(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+
+            var minAge = await db.Queryable<TestUser>().MinAsync(u => u.Age);
+
+            Assert.Equal(25, minAge);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task Queryable_SumAsync_ReturnsColumnTotal(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+            await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+
+            var totalAge = await db.Queryable<TestUser>().SumAsync(u => u.Age);
+
+            Assert.Equal(90, totalAge);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task Queryable_MaxAsync_EmptyTable_ReturnsColumnDefault(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            var maxId = await db.Queryable<TestUser>().MaxAsync(u => u.Id);
+            var filteredMaxAge = await db.Queryable<TestUser>().Where(u => u.Age > 100).MaxAsync(u => u.Age);
+
+            Assert.Null(maxId);
+            Assert.Null(filteredMaxAge);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
+    #endregion
 }
 
 public class UserDto

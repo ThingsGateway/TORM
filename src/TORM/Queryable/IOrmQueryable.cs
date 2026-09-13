@@ -116,6 +116,33 @@ public interface IOrmQueryable<T> : ISqlString where T : class
     Task<bool> AnyAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 执行查询，返回指定列的最大值；空结果集返回空值
+    /// </summary>
+    /// <typeparam name="TColumn">聚合列的 CLR 类型。</typeparam>
+    /// <param name="columnSelector">聚合目标列。</param>
+    /// <param name="cancellationToken">数据库读取取消令牌。</param>
+    Task<TColumn?> MaxAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
+        Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct;
+
+    /// <summary>
+    /// 执行查询，返回指定列的最小值；空结果集返回空值
+    /// </summary>
+    /// <typeparam name="TColumn">聚合列的 CLR 类型。</typeparam>
+    /// <param name="columnSelector">聚合目标列。</param>
+    /// <param name="cancellationToken">数据库读取取消令牌。</param>
+    Task<TColumn?> MinAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
+        Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct;
+
+    /// <summary>
+    /// 执行查询，返回指定列的合计值；空结果集返回空值
+    /// </summary>
+    /// <typeparam name="TColumn">聚合列的 CLR 类型。</typeparam>
+    /// <param name="columnSelector">聚合目标列。</param>
+    /// <param name="cancellationToken">数据库读取取消令牌。</param>
+    Task<TColumn?> SumAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
+        Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct;
+
+    /// <summary>
     /// 在数据库侧按时间桶聚合数值和状态，查询会保留已配置的表名、分表范围与筛选条件。
     /// </summary>
     /// <typeparam name="TValue">数值列的 CLR 类型。</typeparam>

@@ -1116,6 +1116,21 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return result != null && result != DBNull.Value;
     }
 
+    /// <inheritdoc/>
+    public async Task<TColumn?> MaxAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
+        Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
+        => await Select(columnSelector).Max<TColumn>().FirstAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc/>
+    public async Task<TColumn?> MinAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
+        Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
+        => await Select(columnSelector).Min<TColumn>().FirstAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc/>
+    public async Task<TColumn?> SumAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
+        Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
+        => await Select(columnSelector).Sum<TColumn>().FirstAsync(cancellationToken).ConfigureAwait(false);
+
     private (string Sql, Dictionary<string, object?> Parameters) BuildAnySql()
     {
         var effectiveEntityInfo = GetEffectiveEntityInfo();
