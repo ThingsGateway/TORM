@@ -22,11 +22,7 @@ internal static class ExpressionHelper
 
     public static HashSet<string> ExtractPropertyNames<T, T1>(Expression<Func<T, T1>> expression)
     {
-        var body = expression.Body;
-
-        // 值类型会被装箱为Convert(MemberAccess)
-        if (body is UnaryExpression { NodeType: ExpressionType.Convert } unary)
-            body = unary.Operand;
+        var body = UnwrapNullableAccess(expression.Body);
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -63,10 +59,7 @@ internal static class ExpressionHelper
 
     public static List<ProjectionMapping> ExtractProjectionMappings<T, TTarget>(Expression<Func<T, TTarget>> expression)
     {
-        var body = expression.Body;
-
-        if (body is UnaryExpression { NodeType: ExpressionType.Convert } unary)
-            body = unary.Operand;
+        var body = UnwrapNullableAccess(expression.Body);
 
         var mappings = new List<ProjectionMapping>();
 
@@ -121,11 +114,35 @@ internal static class ExpressionHelper
 
     private static string? GetMemberName(Expression expr)
     {
-        return expr switch
+        return UnwrapNullableAccess(expr) switch
         {
             MemberExpression member => member.Member.Name,
-            UnaryExpression { NodeType: ExpressionType.Convert } unary => GetMemberName(unary.Operand),
             _ => null
         };
+    }
+
+    /// <summary>
+    /// 剥离装箱 Convert 与可空值类型的 Value/HasValue 成员访问，得到底层实体成员表达式；
+    /// 使 <c>x => x.NullableProp!.Value</c> 之类投影按 NullableProp 列解析，
+    /// 与 ExpressionToSqlVisitor 对 Where 表达式的可空处理语义一致。实体自身的同名成员不受影响。
+    /// </summary>
+    private static Expression UnwrapNullableAccess(Expression expr)
+    {
+        while (true)
+        {
+            switch (expr)
+            {
+                case UnaryExpression { NodeType: ExpressionType.Convert } unary:
+                    expr = unary.Operand;
+                    continue;
+                case MemberExpression { Expression: not null } member
+                    when member.Member.Name == nameof(Nullable<int>.Value)
+                        && Nullable.GetUnderlyingType(member.Expression.Type) != null:
+                    expr = member.Expression;
+                    continue;
+                default:
+                    return expr;
+            }
+        }
     }
 }
