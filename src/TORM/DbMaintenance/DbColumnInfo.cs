@@ -26,6 +26,11 @@ public sealed class DbColumnInfo
     public string DbTypeName { get; set; } = string.Empty;
 
     /// <summary>
+    /// 实体属性的 CLR 类型；同一数据库类型名（如 SQLite 的 TEXT）可能对应多种 CLR 语义，生成列默认值时用于区分。
+    /// </summary>
+    public Type? ClrType { get; set; }
+
+    /// <summary>
     /// 是否可空
     /// </summary>
     public bool IsNullable { get; set; }

@@ -255,17 +255,27 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
         if (!column.IsNullable)
         {
             sb.Append(" NOT NULL DEFAULT ");
-            sb.Append(GetAddColumnDefault(column.DbTypeName));
+            sb.Append(GetAddColumnDefault(column));
         }
         await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// 为 SQLite 新增的非空列生成可应用于已有数据的默认值。
+    /// 为 SQLite 新增的非空列生成可应用于已有数据的默认值；SQLite 无独立日期类型，须按 CLR 类型区分 TEXT 列语义。
     /// </summary>
-    private static string GetAddColumnDefault(string dbTypeName)
+    private static string GetAddColumnDefault(DbColumnInfo column)
     {
-        var normalized = dbTypeName.ToUpperInvariant();
+        // TEXT 既承载字符串也承载日期时间，非字符串 CLR 类型不能使用空字符串默认，否则读取转换必然失败。
+        if (column.ClrType != null && column.ClrType != typeof(string))
+        {
+            var clrType = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
+            if (clrType == typeof(DateTime)) return "'0001-01-01 00:00:00'";
+            if (clrType == typeof(DateTimeOffset)) return "'0001-01-01T00:00:00+00:00'";
+            if (clrType == typeof(TimeSpan)) return "'00:00:00'";
+            if (clrType == typeof(Guid)) return "'00000000-0000-0000-0000-000000000000'";
+            if (clrType == typeof(bool)) return "0";
+        }
+        var normalized = column.DbTypeName.ToUpperInvariant();
         if (normalized.Contains("CHAR") || normalized.Contains("TEXT") || normalized.Contains("CLOB"))
             return "''";
         if (normalized.Contains("BLOB"))

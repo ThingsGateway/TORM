@@ -191,6 +191,7 @@ public class CodeFirstBase : ICodeFirst
         {
             ColumnName = col.ColumnName,
             DbTypeName = dbTypeName,
+            ClrType = col.PropertyType,
             IsPrimaryKey = col.IsPrimaryKey,
             IsIdentity = col.IsIdentity,
             IsNullable = col.IsNullable,

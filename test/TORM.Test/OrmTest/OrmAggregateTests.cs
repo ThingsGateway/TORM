@@ -2418,6 +2418,38 @@ public class OrmAggregateTests : OrmTestBase
         }
     }
 
+    [Theory]
+    [MemberData(nameof(AllAvailableDbTypes))]
+    public async Task Queryable_Aggregate_ToAsyncEnumerable_EmptySet_YieldsNoRow(DatabaseType dbType, string connectionString)
+    {
+        using var db = await CreateClient(dbType, connectionString);
+        try
+        {
+            await db.CodeFirst!.InitTableAsync<TestUser>();
+
+            // 空表 SUM 返回 NULL，按 SQL 语义 ToAsyncEnumerable 必须不产出任何行，而不是一行 default。
+            var sumRows = new List<int>();
+            await foreach (var row in db.Queryable<TestUser>().Select<int>("Age").Sum<int>().ToAsyncEnumerable())
+                sumRows.Add(row);
+            Assert.Empty(sumRows);
+
+            // 空分组 MIN 同理；COUNT 语义不同，空表必须产出一行 0。
+            var minRows = new List<int>();
+            await foreach (var row in db.Queryable<TestUser>().Where(u => u.Age > 100).Select<int>("Age").Min<int>().ToAsyncEnumerable())
+                minRows.Add(row);
+            Assert.Empty(minRows);
+
+            var countRows = new List<int>();
+            await foreach (var row in db.Queryable<TestUser>().Select<int>("Age").Count().ToAsyncEnumerable())
+                countRows.Add(row);
+            Assert.Equal([0], countRows);
+        }
+        finally
+        {
+            CleanupDbFile(connectionString);
+        }
+    }
+
     #endregion
 }
 

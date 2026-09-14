@@ -198,6 +198,9 @@ public partial class OrmQueryableProvider<T> where T : class
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = reader.GetValue(0)!;
+                    // 空表或空分组的 SUM/MAX/MIN/AVG 返回 NULL，按 SQL 语义保持无行，使 FirstAsync 返回可空默认值而不是 0。
+                    if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
+                        continue;
                     var targetType = castType ?? _targetType;
                     if (targetType != null && entity.GetType() != targetType)
                         entity = entity.ChangeTypeEx(targetType);
@@ -263,6 +266,9 @@ public partial class OrmQueryableProvider<T> where T : class
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = reader.GetValue(0)!;
+                    // 空表或空分组的 SUM/MAX/MIN/AVG 返回 NULL，按 SQL 语义保持无行，与 ToDatas 的聚合空集处理一致。
+                    if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
+                        continue;
                     var targetType = castType ?? _targetType;
                     if (targetType != null && entity.GetType() != targetType)
                         entity = entity.ChangeTypeEx(targetType);

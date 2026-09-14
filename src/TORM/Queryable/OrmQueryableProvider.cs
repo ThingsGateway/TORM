@@ -1119,17 +1119,33 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <inheritdoc/>
     public async Task<TColumn?> MaxAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
         Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
-        => await Select(columnSelector).Max<TColumn>().FirstAsync(cancellationToken).ConfigureAwait(false);
+    {
+        // 空表或空分组的聚合返回 NULL；TColumn 是非空值类型，经 FirstAsync 只能得到 default，必须按标量执行保留 NULL 语义。
+        var (projectionSql, projectionParameters) = Select(columnSelector).Max<TColumn>().ToSql();
+        var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
+        var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
+    }
 
     /// <inheritdoc/>
     public async Task<TColumn?> MinAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
         Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
-        => await Select(columnSelector).Min<TColumn>().FirstAsync(cancellationToken).ConfigureAwait(false);
+    {
+        var (projectionSql, projectionParameters) = Select(columnSelector).Min<TColumn>().ToSql();
+        var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
+        var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
+    }
 
     /// <inheritdoc/>
     public async Task<TColumn?> SumAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
         Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
-        => await Select(columnSelector).Sum<TColumn>().FirstAsync(cancellationToken).ConfigureAwait(false);
+    {
+        var (projectionSql, projectionParameters) = Select(columnSelector).Sum<TColumn>().ToSql();
+        var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
+        var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
+    }
 
     private (string Sql, Dictionary<string, object?> Parameters) BuildAnySql()
     {
