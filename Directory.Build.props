@@ -25,7 +25,7 @@
 			CS8765;CS8603;CS8602;CS8600;CS8601;
 
 		</NoWarn>
-		<TUtilityVersion>2.0.72</TUtilityVersion>
+		<TUtilityVersion>2.0.73</TUtilityVersion>
 		<TUtilityAnalyzerVersion>2.0.17</TUtilityAnalyzerVersion>
 
 		<TORMVersion>2.0.72</TORMVersion>
