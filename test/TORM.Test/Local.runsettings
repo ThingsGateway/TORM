@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <!-- 仅在明确选择本地测试时排除外部数据库；运行集成用例前需切回 Test.runsettings。 -->
+    <TestCaseFilter>Category!=ExternalDatabase</TestCaseFilter>
+  </RunConfiguration>
+</RunSettings>
