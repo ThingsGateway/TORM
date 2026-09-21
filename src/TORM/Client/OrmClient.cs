@@ -202,7 +202,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// 创建一个新的独立 OrmClient 实例（相同配置），用于多线程场景避免线程安全问题
+    /// 创建独立客户端并保留全部数据库路由；只访问当前连接的操作可使用单连接副本。
     /// </summary>
     public OrmClient CopyNew()
     {
@@ -214,12 +214,17 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
             return result;
         }
 
-#pragma warning disable CA2000 // 丢失范围之前释放对象
-        var newClient = new OrmClient(ConnectionConfig);
-#pragma warning restore CA2000 // 丢失范围之前释放对象
-        newClient.SplitTableService = SplitTableService;
-        newClient.RowCountSplitTableService = RowCountSplitTableService;
-        return newClient;
+        return CopyCurrentConnection();
+    }
+
+    /// <summary>仅复制当前连接及其分表、AOP配置，不构造其它库的提供程序；调用者独立拥有并释放副本。</summary>
+    public OrmClient CopyCurrentConnection()
+    {
+        return new OrmClient(ConnectionConfig)
+        {
+            SplitTableService = SplitTableService,
+            RowCountSplitTableService = RowCountSplitTableService
+        };
     }
 
     /// <inheritdoc/>

@@ -65,6 +65,7 @@ public sealed class QuestDbNativeClientTests
     /// 验证真实 QuestDB 使用原生表维护和临时 CSV `/imp` 完成分批写入。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task CsvWriter_RealServer_CreatesImportsAndQueries()
     {
         using var client = new QuestDbClient(new ConnectionStringBuilder(GetConnectionString()));

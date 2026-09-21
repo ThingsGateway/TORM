@@ -13,8 +13,10 @@ $env:ORM_TEST_PGSQL = "Host=127.0.0.1;Port=5434;Database=torm_test;Username=post
 $env:ORM_TEST_SQLSERVER = "Server=127.0.0.1,14333;Database=torm_test;User Id=sa;Password=TormTestSql_2026!A1;TrustServerCertificate=True"
 $env:ORM_TEST_QUESTDB = "host=127.0.0.1;port=19000"
 $env:ORM_TEST_IOTDB = "DataSource=127.0.0.1;Port=16667;Username=root;Password=root;Model=tree;RootPath=root.thingsgateway;PoolSize=2;FetchSize=128;ConnectionTimeoutInMs=5000;PoolWaitTimeoutInMs=10000;UseSSL=false;Compression=false;ZoneId=UTC"
-dotnet test test/TORM.Test/TORM.Test.csproj --configuration Release
+dotnet test test/TORM.Test/TORM.Test.csproj --configuration Release --settings test/TORM.Test/Integration.runsettings
 ```
+
+测试项目默认加载同目录 `Test.runsettings`，排除需要预装服务的 `ExternalDatabase` 分类。上面的集成配置不含排除条件，会运行全部用例；仅验证外部数据库时可追加 `--filter 'Category=ExternalDatabase'`。命令行筛选与设置文件中的条件取交集，因此必须同时选择集成配置。未准备服务时显式运行集成分类仍会报错。
 
 Windows Docker Desktop 若对 IoTDB Thrift 帧提前关闭宿主端口转发，可在 IoTDB 容器网络内运行测试进程，并把端口改为容器内部 `6667`；该方式仍连接真实 IoTDB Native RPC，不使用 REST 或模拟连接。
 

@@ -9,6 +9,7 @@
 //------------------------------------------------------------------------------
 
 using System.Data.Common;
+using System.Text;
 
 namespace TORM;
 
@@ -80,6 +81,36 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// </summary>
     string QuoteName(string name)
     {
+        ValidateIdentifier(name);
+        var quoteIndex = name.IndexOf(QuoteRight, StringComparison.Ordinal);
+        if (quoteIndex < 0)
+            return string.Concat(QuoteLeft, name, QuoteRight);
+        var escaped = name.Replace(QuoteRight, EscapedQuoteRight, StringComparison.Ordinal);
+        return string.Concat(QuoteLeft, escaped, QuoteRight);
+    }
+
+    /// <summary>直接向当前 SQL 缓冲追加转义后的标识符，避免每个列名创建中间字符串；追加前完成字符与长度校验。</summary>
+    void AppendQuotedName(StringBuilder builder, string name)
+    {
+        ValidateIdentifier(name);
+        var right = QuoteRight;
+        ArgumentException.ThrowIfNullOrEmpty(right);
+        var remaining = name.AsSpan();
+        builder.Append(QuoteLeft);
+        int index;
+        while ((index = remaining.IndexOf(right.AsSpan(), StringComparison.Ordinal)) >= 0)
+        {
+            builder.Append(remaining[..index]);
+            builder.Append(EscapedQuoteRight);
+            remaining = remaining[(index + right.Length)..];
+        }
+        builder.Append(remaining);
+        builder.Append(right);
+    }
+
+    /// <summary>字符串返回与缓冲追加两条路径遵循相同标识符边界，非法名称不能进入执行语句。</summary>
+    private void ValidateIdentifier(string name)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (name.Length > MaxIdentifierLength)
             throw new ArgumentOutOfRangeException(nameof(name), name.Length, $"Identifier length cannot exceed {MaxIdentifierLength}.");
@@ -88,12 +119,6 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
             if (char.IsControl(name[index]))
                 throw new ArgumentException("Identifier cannot contain control characters.", nameof(name));
         }
-
-        var quoteIndex = name.IndexOf(QuoteRight, StringComparison.Ordinal);
-        if (quoteIndex < 0)
-            return string.Concat(QuoteLeft, name, QuoteRight);
-        var escaped = name.Replace(QuoteRight, EscapedQuoteRight, StringComparison.Ordinal);
-        return string.Concat(QuoteLeft, escaped, QuoteRight);
     }
 
     /// <summary>

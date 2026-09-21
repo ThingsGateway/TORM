@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <!-- 默认执行本地测试；数据库环境准备后选择 Integration.runsettings 再筛选 ExternalDatabase 分类。 -->
+    <TestCaseFilter>Category!=ExternalDatabase</TestCaseFilter>
+  </RunConfiguration>
+</RunSettings>

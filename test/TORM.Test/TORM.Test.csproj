@@ -9,6 +9,8 @@
 		<SignAssembly>True</SignAssembly>
 		<AssemblyOriginatorKeyFile>..\..\ThingsGateway.snk</AssemblyOriginatorKeyFile>
 		<DisablePerfAnalyzer>true</DisablePerfAnalyzer>
+		<!-- 默认配置不覆盖开发者的数据库环境变量，也不隐式连接外部数据库。 -->
+		<RunSettingsFilePath>$(MSBuildProjectDirectory)\Test.runsettings</RunSettingsFilePath>
 		<NoWarn>$(NoWarn);xUnit1051;CS8602</NoWarn>
 	</PropertyGroup>
 

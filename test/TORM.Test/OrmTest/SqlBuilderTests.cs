@@ -65,7 +65,9 @@ public class SqlBuilderTests : OrmTestBase
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var entityInfo = EntityInfo.GetEntityInfo<TestUser>();
-        var sql = db.DbProvider.SqlBuilder.BuildSelect(entityInfo, null);
+        var builder = new System.Text.StringBuilder();
+        db.DbProvider.SqlBuilder.AppendSelectSql(builder, entityInfo);
+        var sql = builder.ToString();
 
         Assert.Contains("SELECT", sql);
         Assert.Contains(db.DbProvider.QuoteName("test_user"), sql);
@@ -78,7 +80,9 @@ public class SqlBuilderTests : OrmTestBase
         using var db = CreateNoConnectionStringClient(dbType);
         var entityInfo = EntityInfo.GetEntityInfo<TestUser>();
         var columns = entityInfo.Columns.Where(c => c.PropertyName == "Name" || c.PropertyName == "Age").ToList();
-        var sql = db.DbProvider.SqlBuilder.BuildSelect(entityInfo, columns);
+        var builder = new System.Text.StringBuilder();
+        db.DbProvider.SqlBuilder.AppendSelectSql(builder, entityInfo, columns);
+        var sql = builder.ToString();
 
         Assert.Contains("SELECT", sql);
         Assert.Contains(db.DbProvider.QuoteName("user_name"), sql);
@@ -167,9 +171,8 @@ public class SqlBuilderTests : OrmTestBase
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.SqlServer);
         var entityInfo = EntityInfo.GetEntityInfo<TestUser>();
-        var sql = db.DbProvider.SqlBuilder.BuildSelect(entityInfo, null);
-
-        var sb = new System.Text.StringBuilder(sql);
+        var sb = new System.Text.StringBuilder();
+        db.DbProvider.SqlBuilder.AppendSelectSql(sb, entityInfo);
         db.DbProvider.SqlBuilder.AppendPageSql(sb, 10, 20, "Id ASC");
 
         var result = sb.ToString();
@@ -183,9 +186,8 @@ public class SqlBuilderTests : OrmTestBase
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.Sqlite);
         var entityInfo = EntityInfo.GetEntityInfo<TestUser>();
-        var sql = db.DbProvider.SqlBuilder.BuildSelect(entityInfo, null);
-
-        var sb = new System.Text.StringBuilder(sql);
+        var sb = new System.Text.StringBuilder();
+        db.DbProvider.SqlBuilder.AppendSelectSql(sb, entityInfo);
         db.DbProvider.SqlBuilder.AppendPageSql(sb, 10, 20, "Id ASC");
 
         var result = sb.ToString();
@@ -199,9 +201,8 @@ public class SqlBuilderTests : OrmTestBase
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.MySql);
         var entityInfo = EntityInfo.GetEntityInfo<TestUser>();
-        var sql = db.DbProvider.SqlBuilder.BuildSelect(entityInfo, null);
-
-        var sb = new System.Text.StringBuilder(sql);
+        var sb = new System.Text.StringBuilder();
+        db.DbProvider.SqlBuilder.AppendSelectSql(sb, entityInfo);
         db.DbProvider.SqlBuilder.AppendPageSql(sb, 10, 20, "Id ASC");
 
         var result = sb.ToString();
@@ -215,9 +216,8 @@ public class SqlBuilderTests : OrmTestBase
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.PostgreSql);
         var entityInfo = EntityInfo.GetEntityInfo<TestUser>();
-        var sql = db.DbProvider.SqlBuilder.BuildSelect(entityInfo, null);
-
-        var sb = new System.Text.StringBuilder(sql);
+        var sb = new System.Text.StringBuilder();
+        db.DbProvider.SqlBuilder.AppendSelectSql(sb, entityInfo);
         db.DbProvider.SqlBuilder.AppendPageSql(sb, 10, 20, "Id ASC");
 
         var result = sb.ToString();

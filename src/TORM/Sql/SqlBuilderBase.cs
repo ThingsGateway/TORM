@@ -167,20 +167,18 @@ public abstract class SqlBuilderBase : ISqlBuilder
         return builder.ToString();
     }
 
-    /// <inheritdoc/>
-    public virtual string BuildSelect(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo>? selectColumns = null)
+    /// <summary>SELECT 主体直接写入最终查询缓冲，不物化列名和主体的中间字符串。</summary>
+    public virtual void AppendSelectSql(StringBuilder builder, EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo>? selectColumns = null)
     {
         var columns = selectColumns ?? entityInfo.Columns;
-        using var builder = new ValueStringBuilder();
         builder.Append("SELECT ");
         for (int i = 0; i < columns.Count; i++)
         {
             if (i > 0) builder.Append(", ");
-            builder.Append(DbProvider.QuoteName(columns[i].ColumnName));
+            DbProvider.AppendQuotedName(builder, columns[i].ColumnName);
         }
         builder.Append(" FROM ");
-        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
-        return builder.ToString();
+        DbProvider.AppendQuotedName(builder, entityInfo.TableName);
     }
 
     /// <inheritdoc/>

@@ -27,6 +27,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     public SqliteInsertableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
+    /// <remarks>已知只有一行时使用 SQLite 单语句原子提交，避免参数构造期间持有写锁；批量和外部事务仍保持完整事务边界。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -45,7 +46,8 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
 
         var paramNames = PreBuildParamNames(insertColumns, null);
 
-        bool ownTransaction = _ado.Transaction == null;
+        bool ownTransaction = _ado.Transaction == null
+            && (!entityList.TryGetNonEnumeratedCount(out var count) || count != 1);
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try

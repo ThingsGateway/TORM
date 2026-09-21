@@ -37,6 +37,7 @@ public sealed class TdengineNativeClientTests
     /// 验证真实 WebSocket 执行 DDL、写入并通过原生 row reader 查询。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public void WebSocket_RealServer_ExecutesAndReadsRows()
     {
         var options = TdengineConnectionOptions.Parse(GetConnectionString());
@@ -85,6 +86,7 @@ public sealed class TdengineNativeClientTests
     /// 验证真实 TDengine 原生 schema 客户端创建 stable、subtable、KEEP 并读取 TAG 数据。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public void SchemaClient_RealServer_CreatesStableAndSubtable()
     {
         var database = "torm_schema_" + Guid.NewGuid().ToString("N")[..8];
@@ -120,6 +122,7 @@ public sealed class TdengineNativeClientTests
     /// 验证 schema 层在发送 SQL 前拒绝非法标识符、类型、空列、空 TAG 和非法 KEEP。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public void SchemaClient_InvalidDefinitions_AreRejectedBeforeExecution()
     {
         using var client = new TdengineClient(TdengineConnectionOptions.Parse(GetConnectionString()));
@@ -137,6 +140,7 @@ public sealed class TdengineNativeClientTests
     /// 验证 row reader 按列名忽略大小写读取文本，并在释放后拒绝继续访问底层 result。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public void RowReader_NameLookupAndDispose_EnforceResultLifetime()
     {
         using var client = new TdengineClient(TdengineConnectionOptions.Parse(GetConnectionString()));
@@ -156,6 +160,7 @@ public sealed class TdengineNativeClientTests
     /// 验证 TDengine 连接池限制并发租约、归还后可复用，并在释放后拒绝新租约。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public void ClientPool_RealServer_EnforcesLeaseLifecycle()
     {
         using var pool = new TdengineClientPool(TdengineConnectionOptions.Parse(GetConnectionString()), 1);
@@ -176,6 +181,7 @@ public sealed class TdengineNativeClientTests
     /// 验证真实 WebSocket Schemaless 写入返回明确提交状态和请求标识。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public void Schemaless_RealServer_ReturnsCommittedWriteResult()
     {
         var database = "torm_sml_" + Guid.NewGuid().ToString("N")[..8];
@@ -219,6 +225,7 @@ public sealed class TdengineNativeClientTests
     /// 验证 Schemaless 空批次不会发送请求。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public void Schemaless_EmptyBatch_IsRejectedLocally()
     {
         using var client = new TdengineClient(TdengineConnectionOptions.Parse(GetConnectionString()));

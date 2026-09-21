@@ -47,6 +47,7 @@ public sealed class IoTdbIntegrationTests
     /// 验证树模型真实创建 measurement、批量写入、单条写入和查询结果。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TreeModel_RealServer_CreatesSchemaWritesTabletAndQueries()
     {
         var connectionString = GetConnectionString();
@@ -77,6 +78,7 @@ public sealed class IoTdbIntegrationTests
     /// 验证表模型真实创建数据库和 TIME/TAG/FIELD 表，批量写入并读取字典结果。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TableModel_RealServer_CreatesTypedTableWritesTabletAndQueries()
     {
         var options = IoTdbConnectionOptions.Parse(ToTableConnectionString(GetConnectionString()));
@@ -109,6 +111,7 @@ public sealed class IoTdbIntegrationTests
     /// 验证表模型查询的物化入口超过行数上限时关闭游标并抛出明确异常。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TableModel_MaterializedQuery_EnforcesRowLimit()
     {
         var options = IoTdbConnectionOptions.Parse(ToTableConnectionString(GetConnectionString()));
@@ -144,6 +147,7 @@ public sealed class IoTdbIntegrationTests
     /// 验证表模型异步查询支持提前停止消费并保持结果游标可释放。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TableModel_StreamQuery_SupportsEarlyConsumerExit()
     {
         var options = IoTdbConnectionOptions.Parse(ToTableConnectionString(GetConnectionString()));
@@ -180,6 +184,7 @@ public sealed class IoTdbIntegrationTests
     /// 验证树模型查询也支持异步逐行消费，并在消费完毕后返回完整行数。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TreeModel_StreamQuery_ReturnsRowsWithoutMaterializingResult()
     {
         var options = IoTdbConnectionOptions.Parse(GetConnectionString());
@@ -206,6 +211,7 @@ public sealed class IoTdbIntegrationTests
     /// 验证树模型大批次按 BatchSize 分片写入，重复批次不会丢失行或重复反射 schema。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TreeWriter_RealServer_WritesMultipleBatchesWithoutDroppingRows()
     {
         var options = IoTdbConnectionOptions.Parse(GetConnectionString());
@@ -232,6 +238,7 @@ public sealed class IoTdbIntegrationTests
     /// 验证表模型并发首次查询只打开一次连接池，不会超出配置的池大小。
     /// </summary>
     [Fact]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TableModel_ConcurrentFirstUse_OpensPoolOnce()
     {
         var options = IoTdbConnectionOptions.Parse(ToTableConnectionString(GetConnectionString()));
@@ -348,6 +355,7 @@ public sealed class IoTdbIntegrationTests
     [InlineData(1)]
     [InlineData(100)]
     [InlineData(10000)]
+    [Trait("Category", "ExternalDatabase")]
     public async Task TableWriter_RealServer_WritesRequestedBatchSizes(int count)
     {
         var options = IoTdbConnectionOptions.Parse(ToTableConnectionString(GetConnectionString()));

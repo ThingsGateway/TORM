@@ -27,7 +27,7 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
     public SqliteUpdatableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
-    /// <remarks>包含SQL表达式或自定义条件时使用基类构建器，确保表达式参数和条件参数按行绑定。</remarks>
+    /// <remarks>表达式或自定义条件使用基类构建器；已知单行使用 SQLite 单语句原子提交，批量和调用者已有事务仍整体提交或回滚。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -55,7 +55,8 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
         var setParamNames = PreBuildParamNames(updateColumns, null);
         var whereParamNames = PreBuildParamNames(keyColumns, "w_");
 
-        bool ownTransaction = _ado.Transaction == null;
+        bool ownTransaction = _ado.Transaction == null
+            && (!entityList.TryGetNonEnumeratedCount(out var count) || count != 1);
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try

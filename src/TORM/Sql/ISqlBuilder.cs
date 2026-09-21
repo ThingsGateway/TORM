@@ -43,9 +43,9 @@ public interface ISqlBuilder
     string BuildUpdateSet(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, string? paramPrefix);
 
     /// <summary>
-    /// 构建SELECT语句
+    /// 向调用者的 SQL 缓冲追加 SELECT 主体，后续条件与分页继续使用同一缓冲。
     /// </summary>
-    string BuildSelect(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo>? selectColumns = null);
+    void AppendSelectSql(StringBuilder builder, EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo>? selectColumns = null);
 
     /// <summary>
     /// 追加分页SQL

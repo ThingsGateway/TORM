@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <!-- 集成验证显式选择本文件，保留全部数据库测试和调用者提供的连接变量。 -->
+  <RunConfiguration />
+</RunSettings>

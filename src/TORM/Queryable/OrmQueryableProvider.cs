@@ -278,11 +278,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         }
 
         var countEmbedsWhere = countOnly && _useDistinct && (_selectColumns == null || _selectColumns.Count != 1);
-        if (_whereClauses.Count > 0 && !countEmbedsWhere)
-        {
-            sb.Append(" WHERE ");
-            sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
-        }
+        if (!countEmbedsWhere)
+            AppendWhereClauses(sb);
 
         if (!countOnly && _aggregateFunction == null)
         {
@@ -364,14 +361,11 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         AppendColumnList(sb, columns);
         sb.Append(" FROM ");
         sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
-        if (_whereClauses.Count > 0)
-        {
-            sb.Append(" WHERE ");
-            sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
-        }
+        AppendWhereClauses(sb);
         sb.Append(") AS _distinct_count");
     }
 
+    /// <summary>投影、去重与普通查询共用外层 SQL 缓冲，标识符直接转义写入，避免逐列和主体字符串复制。</summary>
     private void BuildNormalSelectSql(StringBuilder sb, EntityInfo effectiveEntityInfo)
     {
         if (_projectionMappings != null && _projectionMappings.Count > 0)
@@ -385,15 +379,15 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 var mapping = _projectionMappings[i];
                 if (!_entityInfo.ParameterColumnKeys.TryGetValue(mapping.SourceProperty, out var col))
                     throw new InvalidOperationException($"Column {mapping.SourceProperty} is not mapped to any property");
-                sb.Append(_dbProvider.QuoteName(col.ColumnName));
+                _dbProvider.AppendQuotedName(sb, col.ColumnName);
                 if (!string.Equals(col.ColumnName, mapping.TargetProperty, StringComparison.OrdinalIgnoreCase))
                 {
                     sb.Append(" AS ");
-                    sb.Append(_dbProvider.QuoteName(mapping.TargetProperty));
+                    _dbProvider.AppendQuotedName(sb, mapping.TargetProperty);
                 }
             }
             sb.Append(" FROM ");
-            sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+            _dbProvider.AppendQuotedName(sb, effectiveEntityInfo.TableName);
         }
         else
         {
@@ -404,15 +398,15 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 for (int i = 0; i < selectCols.Count; i++)
                 {
                     if (i > 0) sb.Append(", ");
-                    sb.Append(_dbProvider.QuoteName(selectCols[i].ColumnName));
+                    _dbProvider.AppendQuotedName(sb, selectCols[i].ColumnName);
                 }
                 sb.Append(" FROM ");
-                sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
+                _dbProvider.AppendQuotedName(sb, effectiveEntityInfo.TableName);
             }
             else
             {
                 var selectCols = _selectColumns == null ? null : ResolveSelectColumns();
-                sb.Append(_dbProvider.SqlBuilder.BuildSelect(effectiveEntityInfo, selectCols));
+                _dbProvider.SqlBuilder.AppendSelectSql(sb, effectiveEntityInfo, selectCols);
             }
         }
     }
@@ -459,11 +453,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         innerSb.Append(" FROM ");
         innerSb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
 
-        if (_whereClauses.Count > 0)
-        {
-            innerSb.Append(" WHERE ");
-            innerSb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
-        }
+        AppendWhereClauses(innerSb);
 
         string? orderByResult = null;
         if (_orderByClauses.Count > 0)
@@ -1076,11 +1066,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 sb.Append("SELECT COUNT(*) AS cnt FROM ");
                 sb.Append(_dbProvider.QuoteName(tableNames[i]));
 
-                if (_whereClauses.Count > 0)
-                {
-                    sb.Append(" WHERE ");
-                    sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
-                }
+                AppendWhereClauses(sb);
             }
             sb.Append(") AS t");
         }
@@ -1091,7 +1077,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
     /// <summary>
-    /// 追加当前查询的WHERE条件到指定SQL构建器。
+    /// 直接追加 WHERE 及每个条件的独立括号，保留 AND/OR 优先级，避免枚举器和包装条件字符串分配。
     /// </summary>
     private void AppendWhereClauses(StringBuilder sb)
     {
@@ -1099,7 +1085,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             return;
 
         sb.Append(" WHERE ");
-        sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
+        for (var index = 0; index < _whereClauses.Count; index++)
+        {
+            if (index > 0) sb.Append(" AND ");
+            sb.Append('(');
+            sb.Append(_whereClauses[index]);
+            sb.Append(')');
+        }
     }
 
     /// <inheritdoc/>
@@ -1163,11 +1155,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         sb.Append(_dbProvider.QuoteName(effectiveEntityInfo.TableName));
 
-        if (_whereClauses.Count > 0)
-        {
-            sb.Append(" WHERE ");
-            sb.AppendJoin(" AND ", _whereClauses.Select(w => $"({w})"));
-        }
+        AppendWhereClauses(sb);
 
         if (_dbProvider.DatabaseType != DatabaseType.SqlServer)
         {
