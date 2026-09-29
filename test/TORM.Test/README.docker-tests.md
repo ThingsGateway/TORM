@@ -12,7 +12,7 @@ $env:ORM_TEST_MYSQL = "Server=127.0.0.1;Port=3307;Database=torm_test;Uid=root;Pw
 $env:ORM_TEST_PGSQL = "Host=127.0.0.1;Port=5434;Database=torm_test;Username=postgres;Password=TormTestPg_2026!"
 $env:ORM_TEST_SQLSERVER = "Server=127.0.0.1,14333;Database=torm_test;User Id=sa;Password=TormTestSql_2026!A1;TrustServerCertificate=True"
 $env:ORM_TEST_QUESTDB = "host=127.0.0.1;port=19000"
-$env:ORM_TEST_IOTDB = "DataSource=127.0.0.1;Port=16667;Username=root;Password=root;Model=tree;RootPath=root.thingsgateway;PoolSize=2;FetchSize=128;ConnectionTimeoutInMs=5000;PoolWaitTimeoutInMs=10000;UseSSL=false;Compression=false;ZoneId=UTC"
+$env:ORM_TEST_IOTDB = "DataSource=127.0.0.1;Port=16667;Username=root;Password=root;Model=tree;RootPath=root.tgateway;PoolSize=2;FetchSize=128;ConnectionTimeoutInMs=5000;PoolWaitTimeoutInMs=10000;UseSSL=false;Compression=false;ZoneId=UTC"
 dotnet test test/TORM.Test/TORM.Test.csproj --configuration Release --settings test/TORM.Test/Test.runsettings
 ```
 

@@ -2,7 +2,7 @@ using TORM.TaosData;
 
 using Xunit;
 
-namespace ThingsGatewayRuntime.Test.TdengineTests;
+namespace TGateway.Test.TdengineTests;
 
 /// <summary>
 /// 验证 TDengine 显式协议 facade 和非 ADO row reader。

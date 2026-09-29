@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 使用真实 SQLite 文件验证 TORM 时间桶查询的筛选、聚合和跨分表行为。

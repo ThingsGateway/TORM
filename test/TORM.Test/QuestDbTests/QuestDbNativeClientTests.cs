@@ -14,7 +14,7 @@ using NativeQuestDbColumn = TORM.QuestDb.QuestDbColumnAttribute;
 using NativeQuestDbPartitionBy = TORM.QuestDb.QuestDbPartitionBy;
 using NativeQuestDbTable = TORM.QuestDb.QuestDbTableAttribute;
 
-namespace ThingsGatewayRuntime.Test.QuestDbTests;
+namespace TGateway.Test.QuestDbTests;
 
 /// <summary>
 /// 验证 QuestDB 去 ADO 原生 schema、临时 CSV writer 和 REST 查询闭环。

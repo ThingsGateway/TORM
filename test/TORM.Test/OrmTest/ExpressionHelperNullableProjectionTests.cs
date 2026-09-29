@@ -2,7 +2,7 @@
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 验证 Select 投影对可空值类型 Value 成员的列解析：

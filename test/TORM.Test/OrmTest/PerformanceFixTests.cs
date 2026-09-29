@@ -11,7 +11,7 @@ using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 覆盖本轮热点修复的边界、方言和低分配回归门禁。

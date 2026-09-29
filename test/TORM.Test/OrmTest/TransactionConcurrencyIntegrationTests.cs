@@ -2,7 +2,7 @@ using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 覆盖Savable和BulkMerge事务边界及并发冲突策略。

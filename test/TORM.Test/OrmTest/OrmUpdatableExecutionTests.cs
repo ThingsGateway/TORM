@@ -2,7 +2,7 @@
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 public class OrmUpdatableExecutionTests : OrmTestBase
 {

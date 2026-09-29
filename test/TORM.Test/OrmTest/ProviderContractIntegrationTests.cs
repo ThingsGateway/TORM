@@ -2,7 +2,7 @@ using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 覆盖数据库提供程序、插入列策略和CodeFirst索引行为。

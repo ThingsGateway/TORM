@@ -12,7 +12,7 @@ using TUtility;
 using OrmConnectionConfig = TORM.ConnectionConfig;
 using OrmDbType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Benchmark;
+namespace TGateway.Benchmark;
 
 [MemoryDiagnoser]
 [SimpleJob(RuntimeMoniker.Net10_0, baseline: true)]

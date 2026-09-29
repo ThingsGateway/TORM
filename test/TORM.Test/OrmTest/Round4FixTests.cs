@@ -7,7 +7,7 @@ using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 public class Round4FixTests : OrmTestBase
 {

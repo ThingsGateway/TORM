@@ -3,7 +3,7 @@ using TORM.IoTDB.Attributes;
 
 using Xunit;
 
-namespace ThingsGatewayRuntime.Test.IoTdbTests;
+namespace TGateway.Test.IoTdbTests;
 
 /// <summary>
 /// 验证 IoTDB 2.0.8 Native API 的连接配置、树模型和表模型真实协议行为。
@@ -328,7 +328,7 @@ public sealed class IoTdbIntegrationTests
 
         var treeOptions = IoTdbConnectionOptions.Parse(GetConnectionString());
         await using var treeClient = new IoTdbTreeClient(treeOptions);
-        var treeWriter = new IoTdbTreeTabletWriter<TreePoint>(treeClient, "root.thingsgateway.empty");
+        var treeWriter = new IoTdbTreeTabletWriter<TreePoint>(treeClient, "root.tgateway.empty");
         Assert.Equal(0, await treeWriter.InsertAsync(Array.Empty<TreePoint>()));
         treeWriter.BatchSize = 0;
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => treeWriter.InsertAsync([new TreePoint()]));
@@ -413,7 +413,7 @@ public sealed class IoTdbIntegrationTests
     /// <summary>
     /// 树模型类型和时间映射测试实体。
     /// </summary>
-    [IoTdbDevice("root.thingsgateway")]
+    [IoTdbDevice("root.tgateway")]
     private sealed class TreePoint
     {
         /// <summary>事件时间。</summary>

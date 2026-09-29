@@ -2,7 +2,7 @@ using System.Text.Json;
 
 using Xunit;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 验证架构文档具备完整决策、实施和验收结构。

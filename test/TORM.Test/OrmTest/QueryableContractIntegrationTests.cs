@@ -2,7 +2,7 @@ using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 覆盖表达式、去重、投影、分页和分表实体路由行为。

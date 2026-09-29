@@ -1,7 +1,8 @@
 using System.Text;
+
 using Xunit;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>查询缓冲直接写入后仍需保持方言转义、安全边界、实际结果及受控分配。</summary>
 public sealed class SqlSelectAllocationTests : OrmTestBase

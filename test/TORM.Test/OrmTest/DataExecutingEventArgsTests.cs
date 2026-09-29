@@ -1,6 +1,6 @@
 ﻿using Xunit;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 public class DataExecutingEventArgsTests
 {

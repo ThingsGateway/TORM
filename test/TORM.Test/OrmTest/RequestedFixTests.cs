@@ -2,7 +2,7 @@ using Xunit;
 
 using DatabaseType = TORM.DatabaseType;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>
 /// 覆盖本轮并发、分表、表达式参数和列语义修复的回归测试。

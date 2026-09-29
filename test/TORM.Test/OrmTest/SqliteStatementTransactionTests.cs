@@ -1,7 +1,8 @@
 using Microsoft.Data.Sqlite;
+
 using Xunit;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>缩短单行 SQLite 写锁范围后，单语句、批量失败和调用者事务仍保持各自的原子性。</summary>
 public sealed class SqliteStatementTransactionTests

@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace ThingsGatewayRuntime.Test.OrmTest;
+namespace TGateway.Test.OrmTest;
 
 /// <summary>单连接副本必须保留数据库身份和拦截器，同时独立拥有连接、事务及释放边界。</summary>
 public sealed class CurrentConnectionCopyTests

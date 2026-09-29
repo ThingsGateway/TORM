@@ -3,7 +3,7 @@ using BenchmarkDotNet.Running;
 
 using TUtility;
 
-namespace ThingsGatewayRuntime.Benchmark
+namespace TGateway.Benchmark
 {
     internal class Program
     {
