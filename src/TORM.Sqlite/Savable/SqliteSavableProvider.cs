@@ -71,7 +71,7 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         catch
         {
             if (ownTransaction && _ado.Transaction != null)
-                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }

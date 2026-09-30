@@ -28,7 +28,7 @@
 		<TUtilityVersion>2.0.76</TUtilityVersion>
 		<TUtilityAnalyzerVersion>2.0.20</TUtilityAnalyzerVersion>
 
-		<TORMVersion>2.0.76</TORMVersion>
+		<TORMVersion>2.0.77</TORMVersion>
 
 		<LangVersion>preview</LangVersion>
 		<ImplicitUsings>enable</ImplicitUsings>

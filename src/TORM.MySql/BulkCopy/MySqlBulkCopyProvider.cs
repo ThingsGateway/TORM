@@ -80,14 +80,14 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             }
             finally
             {
-                var result = await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS `{tempTableName}`", null, cancellationToken).ConfigureAwait(false);
+                var result = await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS `{tempTableName}`", null, CancellationToken.None).ConfigureAwait(false);
 
             }
         }
         catch
         {
             if (ownTransaction && _ado.Transaction != null)
-                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }
@@ -132,13 +132,13 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             }
             finally
             {
-                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS `{tempTableName}`", null, cancellationToken).ConfigureAwait(false);
+                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS `{tempTableName}`", null, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch
         {
             if (ownTransaction && _ado.Transaction != null)
-                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }

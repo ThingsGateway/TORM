@@ -119,7 +119,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             {
                 // 4. 删除临时表
 
-                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, cancellationToken).ConfigureAwait(false);
+                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, CancellationToken.None).ConfigureAwait(false);
 
 
             }
@@ -127,7 +127,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         catch
         {
             if (ownTransaction && _ado.Transaction != null)
-                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }
@@ -181,14 +181,14 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             }
             finally
             {
-                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, cancellationToken).ConfigureAwait(false);
+                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, CancellationToken.None).ConfigureAwait(false);
 
             }
         }
         catch
         {
             if (ownTransaction && _ado.Transaction != null)
-                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }

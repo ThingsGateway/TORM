@@ -234,7 +234,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     }
 
     /// <inheritdoc/>
-    /// <remarks>回退模式会把存在性查询和后续写入放在同一个事务快照中。</remarks>
+    /// <remarks>回退模式会把存在性查询和后续写入放在同一个事务快照中；失败后仅回滚仍活动的自有事务，避免覆盖提交失败的原始异常。</remarks>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         bool ownTransaction = _ado.Transaction == null;
@@ -278,8 +278,8 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         }
         catch
         {
-            if (ownTransaction)
-                await _ado.RollbackTransactionAsync(cancellationToken).ConfigureAwait(false);
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
     }
