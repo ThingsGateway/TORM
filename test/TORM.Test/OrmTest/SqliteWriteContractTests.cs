@@ -1,5 +1,7 @@
-using System.Data.Common;
 using Microsoft.Data.Sqlite;
+
+using System.Data.Common;
+
 using Xunit;
 
 namespace TGateway.Test.OrmTest;

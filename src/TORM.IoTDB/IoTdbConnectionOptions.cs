@@ -56,7 +56,7 @@ public sealed class IoTdbConnectionOptions
     /// <summary>是否启用 TLS。</summary>
     public bool UseSsl { get; init; }
 
-    /// <summary>TLS 证书路径。</summary>
+    /// <summary>官方 Native 客户端传给 Thrift 的客户端证书文件路径，不代替服务端 CA 的系统信任。</summary>
     public string? CertificatePath { get; init; }
 
     /// <summary>可选节点地址列表。</summary>

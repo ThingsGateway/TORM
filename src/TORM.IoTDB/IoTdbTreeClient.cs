@@ -31,9 +31,23 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         if (options.Model != IoTdbModel.Tree)
             throw new ArgumentException("Tree client requires IoTDB tree model options.", nameof(options));
         _options = options;
-        _pool = options.NodeUrls.Count > 0
-            ? new SessionPool(options.NodeUrls.ToList(), options.Username, options.Password, options.FetchSize, options.ZoneId, options.PoolSize, options.Compression, options.ConnectionTimeoutInMs)
-            : new SessionPool(options.DataSource, options.Port, options.Username, options.Password, options.FetchSize, options.ZoneId, options.PoolSize, options.Compression, options.ConnectionTimeoutInMs);
+        var builder = new SessionPool.Builder()
+            .SetHost(options.DataSource)
+            .SetPort(options.Port)
+            .SetUsername(options.Username)
+            .SetPassword(options.Password)
+            .SetPoolSize(options.PoolSize)
+            .SetFetchSize(options.FetchSize)
+            .SetConnectionTimeoutInMs(options.ConnectionTimeoutInMs)
+            .SetPoolWaitTimeoutInMs(options.PoolWaitTimeoutInMs)
+            .SetEnableRpcCompression(options.Compression)
+            .SetZoneId(options.ZoneId)
+            .SetUseSsl(options.UseSsl);
+        if (!string.IsNullOrWhiteSpace(options.CertificatePath))
+            builder.SetCertificatePath(options.CertificatePath);
+        if (options.NodeUrls.Count > 0)
+            builder.SetNodeUrl(options.NodeUrls.ToList());
+        _pool = builder.Build();
     }
 
     /// <summary>

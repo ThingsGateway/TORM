@@ -39,6 +39,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
             .SetPoolSize(options.PoolSize)
             .SetFetchSize(options.FetchSize)
             .SetConnectionTimeoutInMs(options.ConnectionTimeoutInMs)
+            .SetPoolWaitTimeoutInMs(options.PoolWaitTimeoutInMs)
             .SetEnableRpcCompression(options.Compression)
             .SetZoneId(options.ZoneId)
             .SetUseSsl(options.UseSsl);
