@@ -152,18 +152,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         try
         {
             WriteCsvToFile(tempFilePath, entities, columns);
-            MySqlBulkLoader? loader = new MySqlBulkLoader(connection)
-            {
-                CharacterSet = "utf8mb4",
-                FileName = tempFilePath,
-                TableName = $"`{tableName}`",
-                Local = true,
-                FieldTerminator = "\t",
-                LineTerminator = Environment.NewLine,
-                NumberOfLinesToSkip = 0,
-            };
-            foreach (var col in columns)
-                loader.Columns.Add(col.ColumnName);
+            var loader = CreateBulkLoader(connection, tableName, tempFilePath, columns);
 
             var result = await loader.LoadAsync(cancellationToken).ConfigureAwait(false);
             return result;
@@ -173,18 +162,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             if (ex.Message.Contains("Loading local data is disabled"))
             {
                 await this._ado.ExecuteNonQueryAsync("SET GLOBAL local_infile=1", null, cancellationToken).ConfigureAwait(false);
-                MySqlBulkLoader? loader = new MySqlBulkLoader(connection)
-                {
-                    CharacterSet = "utf8mb4",
-                    FileName = tempFilePath,
-                    TableName = $"`{tableName}`",
-                    Local = true,
-                    FieldTerminator = "\t",
-                    LineTerminator = "\r\n",
-                    NumberOfLinesToSkip = 0,
-                };
-                foreach (var col in columns)
-                    loader.Columns.Add(col.ColumnName);
+                var loader = CreateBulkLoader(connection, tableName, tempFilePath, columns);
 
                 return await loader.LoadAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -203,6 +181,37 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             {
             }
         }
+    }
+
+    /// <summary>普通列直接载入，二进制列由用户变量接收 Base64 并在服务端还原，确保重试和临时表使用相同映射。</summary>
+    private static MySqlBulkLoader CreateBulkLoader(MySqlConnection connection, string tableName, string filePath, IReadOnlyList<EntityColumnInfo> columns)
+    {
+        var loader = new MySqlBulkLoader(connection)
+        {
+            CharacterSet = "utf8mb4",
+            FileName = filePath,
+            TableName = $"`{tableName.Replace("`", "``")}`",
+            Local = true,
+            FieldTerminator = "\t",
+            LineTerminator = Environment.NewLine,
+            NumberOfLinesToSkip = 0,
+        };
+        for (var index = 0; index < columns.Count; index++)
+        {
+            var column = columns[index];
+            var quotedName = $"`{column.ColumnName.Replace("`", "``")}`";
+            if (!column.IsJson && column.PropertyType == typeof(byte[]))
+            {
+                var variable = "@torm_binary_" + index.ToString(CultureInfo.InvariantCulture);
+                loader.Columns.Add(variable);
+                loader.Expressions.Add($"{quotedName}=FROM_BASE64({variable})");
+            }
+            else
+            {
+                loader.Columns.Add(quotedName);
+            }
+        }
+        return loader;
     }
 
 

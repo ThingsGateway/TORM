@@ -1,7 +1,5 @@
 ﻿
 
-using System.Text;
-
 namespace TORM;
 
 /// <summary>
@@ -93,7 +91,7 @@ public sealed class PostgreSqlDbBind : DbBindBase
         return $"{dbTypeName}({length})";
     }
 
-    /// <inheritdoc/>
+    /// <summary>普通参数与二进制COPY共用当前列映射；无符号整数扩大到可用类型，字节数组原样交给Npgsql写入bytea，不转换成SQL字面量。</summary>
     public override object ConvertParameterValue(object? value, Type propertyType)
     {
         if (value == null || value == DBNull.Value)
@@ -104,25 +102,10 @@ public sealed class PostgreSqlDbBind : DbBindBase
         if (type.IsEnum)
             return EnumAsString ? value.ToString()! : Convert.ToInt32(value);
 
+        if (value is uint unsignedInt) return (long)unsignedInt;
+        if (value is ushort unsignedShort) return (int)unsignedShort;
+        if (value is ulong unsignedLong) return (decimal)unsignedLong;
 
-        if (value is byte[] data)
-        {
-            using var sb = new ValueStringBuilder("E'");
-
-            foreach (var byteValue in data)
-            {
-                if (byteValue >= 32 && byteValue < 127 && !char.IsControl((char)byteValue)) // 可打印的ASCII字符  
-                {
-                    sb.Append((char)byteValue);
-                }
-                else // 非打印字符或控制字符  
-                {
-                    sb.Append("\\\\");
-                    sb.Append(Convert.ToString(byteValue, 8).PadLeft(3, '0'));
-                }
-            }
-            return sb.ToString();
-        }
         return value;
     }
 
