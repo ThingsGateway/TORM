@@ -18,6 +18,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\..\src\TORM\TORM.csproj" />
 		<ProjectReference Include="..\..\src\TORM.Sqlite\TORM.Sqlite.csproj" />
+		<ProjectReference Include="..\..\src\TORM.SqlServer\TORM.SqlServer.csproj" />
 		<ProjectReference Include="..\..\analyzer\TORM.Generators\TORM.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
 	</ItemGroup>
 

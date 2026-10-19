@@ -25,6 +25,8 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+		<!-- 显式覆盖 SQL Server 客户端的易受攻击传递依赖，两个目标框架统一使用已修复的当前补丁版本。 -->
+		<PackageReference Include="System.Security.Cryptography.Pkcs" Version="$(NET10Version)" />
 		<PackageReference Include="System.Formats.Asn1" Version="$(NET10Version)" />
 	</ItemGroup>
 
