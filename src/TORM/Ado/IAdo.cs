@@ -1,5 +1,6 @@
 ﻿
 
+using System.Data;
 using System.Data.Common;
 
 namespace TORM;
@@ -60,9 +61,9 @@ public interface IAdo : IAsyncDisposable, IDisposable
     DbConnection DbConnection { get; }
 
     /// <summary>
-    /// 开始事务
+    /// 按指定隔离级别开始事务；未指定时使用提供程序默认级别，不支持的级别直接报错。
     /// </summary>
-    Task BeginTransactionAsync(CancellationToken cancellationToken = default);
+    Task BeginTransactionAsync(CancellationToken cancellationToken = default, IsolationLevel isolationLevel = IsolationLevel.Unspecified);
 
     /// <summary>
     /// 提交事务

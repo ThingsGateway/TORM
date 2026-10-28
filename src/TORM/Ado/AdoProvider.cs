@@ -92,12 +92,12 @@ public class AdoProvider : IAdo
     }
 
     /// <inheritdoc/>
-    public virtual async Task BeginTransactionAsync(CancellationToken cancellationToken = default)
+    public virtual async Task BeginTransactionAsync(CancellationToken cancellationToken = default, IsolationLevel isolationLevel = IsolationLevel.Unspecified)
     {
         if (_transaction != null)
             throw new InvalidOperationException("An active transaction already exists");
         var connection = await GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
-        _transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        _transaction = await connection.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
