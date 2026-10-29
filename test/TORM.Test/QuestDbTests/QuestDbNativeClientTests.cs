@@ -62,6 +62,56 @@ public sealed class QuestDbNativeClientTests
     }
 
     /// <summary>
+    /// 验证忽略属性不参与列名、类型与时间戳校验，也不进入建表列集合和导入定义。
+    /// </summary>
+    [Fact]
+    public void Schema_IgnoredColumn_IsExcludedBeforeValidation()
+    {
+        var schema = QuestDbSchema.FromType<IgnoredColumnQuestRow>();
+
+        Assert.Equal(["collect_time", "value"], schema.Columns.Select(column => column.Name));
+        Assert.Equal("collect_time", schema.Timestamp.Name);
+        using var importSchema = JsonDocument.Parse(schema.BuildImportSchema());
+        Assert.Equal(["collect_time", "value"], importSchema.RootElement.EnumerateArray().Select(column => column.GetProperty("name").GetString()));
+    }
+
+    /// <summary>
+    /// 验证 CSV 写入跳过忽略属性的取值，实际上传的表头、列定义和行值保持一致。
+    /// </summary>
+    [Fact]
+    public async Task CsvWriter_IgnoredColumn_IsNotReadOrUploaded()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        const string response = "{\"status\":\"OK\",\"rowsRejected\":0,\"rowsImported\":1,\"header\":true,\"columns\":[]}";
+        var captureTask = CaptureImportRequestsAsync(listener, [response]);
+        var temporaryDirectory = Directory.CreateTempSubdirectory("torm-quest-ignore-");
+        try
+        {
+            using var client = new QuestDbClient(new ConnectionStringBuilder($"host=127.0.0.1;port={port}"));
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var writer = new QuestDbCsvBulkWriter<IgnoredColumnQuestRow>(client) { TemporaryDirectory = temporaryDirectory.FullName };
+
+            var result = await writer.WriteAsync([new IgnoredColumnQuestRow
+            {
+                CollectTime = new DateTime(2026, 10, 28, 1, 2, 3, DateTimeKind.Utc),
+                Value = 12.5
+            }], cancellationToken: cancellation.Token);
+            var request = Assert.Single(await captureTask.WaitAsync(cancellation.Token));
+
+            Assert.Equal(1, result.Accepted);
+            Assert.Contains($"collect_time,value{Environment.NewLine}2026-10-28T01:02:03.000000Z,12.5{Environment.NewLine}", request, StringComparison.Ordinal);
+            Assert.DoesNotContain("description", request, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(temporaryDirectory.EnumerateFiles());
+        }
+        finally
+        {
+            temporaryDirectory.Delete(true);
+        }
+    }
+
+    /// <summary>
     /// 验证真实 QuestDB 使用原生表维护和临时 CSV `/imp` 完成分批写入。
     /// </summary>
     [Fact]

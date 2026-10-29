@@ -32,6 +32,8 @@ public sealed class QuestDbColumnAttribute : Attribute
 
     /// <summary>物理列名；为空时使用属性名。</summary>
     public string? Name { get; }
+    /// <summary>忽略该属性，不参与建表、导入列定义和 CSV 写入。</summary>
+    public bool Ignore { get; set; }
     /// <summary>原生列类别。</summary>
     public QuestDbColumnKind Kind { get; set; }
     /// <summary>Symbol 是否建立索引。</summary>

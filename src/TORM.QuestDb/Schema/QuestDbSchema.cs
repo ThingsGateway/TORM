@@ -35,6 +35,7 @@ public sealed class QuestDbSchema
     /// <summary>
     /// 从运行时类型构建独立 QuestDB schema。
     /// </summary>
+    /// <remarks>标记忽略的展示或计算属性在列校验前排除，不进入建表和批量写入计划。</remarks>
     public static QuestDbSchema FromType([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
@@ -43,6 +44,8 @@ public sealed class QuestDbSchema
         foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public).OrderBy(property => property.MetadataToken))
         {
             var attribute = property.GetCustomAttribute<QuestDbColumnAttribute>(true);
+            if (attribute?.Ignore == true)
+                continue;
             var name = attribute?.Name ?? property.Name;
             QuestDbIdentifier.Validate(name, property.Name);
             var kind = attribute?.Kind ?? QuestDbColumnKind.Field;
