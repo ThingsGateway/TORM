@@ -30,17 +30,18 @@ public sealed class DefaultSplitTableService : ISplitTableService
     public IReadOnlyList<string> GetTableNames(string baseTableName, DateTime startTime, DateTime endTime)
     {
         var tables = new List<string>();
+        if (startTime > endTime)
+            return tables;
+        if (!Enable)
+            return [baseTableName];
         var current = GetPeriodStart(startTime);
-        var end = endTime;
-
-        const int maxIterations = 10000;
-        int iterations = 0;
+        var end = GetPeriodStart(endTime);
         while (current <= end)
         {
             tables.Add(GetTableName(baseTableName, current));
-            current = GetNextPeriodStart(current);
-            if (++iterations >= maxIterations)
+            if (current == end)
                 break;
+            current = GetNextPeriodStart(current);
         }
 
         return tables;

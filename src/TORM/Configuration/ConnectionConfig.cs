@@ -32,6 +32,12 @@ public class ConnectionConfig
     /// </summary>
     public int CommandTimeout { get; set; } = 30;
 
+    /// <summary>仅在分表 DDL 由当前进程统一管理时启用目录缓存；外部 DDL 后须调用 RefreshSplitTableMetadata。</summary>
+    public bool CacheSplitTableCatalog { get; set; }
+
+    /// <summary>同一逻辑表的全部写入者启用后，通过实现库跨进程锁和实时计数保证容量；会增加协调往返，外部事务需满足实现库的隔离要求。</summary>
+    public bool CoordinateSplitTableWrites { get; set; }
+
     /// <summary>
     /// 分表服务，用于自定义分表逻辑。为null时使用默认分表服务。
     /// </summary>

@@ -23,8 +23,6 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
         var options = NormalizeConnectionString(ado.ConnectionConfig.ConnectionString);
         _journalMode = options.JournalMode;
         _synchronous = options.Synchronous;
-        // 驱动可能不支持直接在连接字符串中设置日志模式和同步模式，因此先提取并移除相关参数，后续通过 PRAGMA 命令设置
-        ado.ConnectionConfig.ConnectionString = options.CleanedConnectionString;
     }
 
     /// <summary>
@@ -160,10 +158,10 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
             .FirstOrDefault(key => names.Contains(key.Replace(" ", string.Empty, StringComparison.Ordinal)));
     }
 
-    /// <inheritdoc/>
+    /// <summary>SQLite 表标识符不区分大小写，存在性检查必须接受同一物理表的大小写别名。</summary>
     public override async Task<bool> TableExistsAsync(string tableName, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name=@tableName";
+        var sql = "SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name=@tableName COLLATE NOCASE";
         var param = Ado.CreateParameter("@tableName", tableName);
         var result = await Ado.ExecuteScalarAsync(sql, [param], cancellationToken).ConfigureAwait(false);
         return Convert.ToInt64(result) > 0;
@@ -215,7 +213,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task CreateTableAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken = default)
+    protected override async Task CreateTableCoreAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(Math.Max(columns.Count, 1) * 64);
         sb.Append($"CREATE TABLE IF NOT EXISTS {DbProvider.QuoteName(tableName)} (");
@@ -240,7 +238,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task AddColumnAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken = default)
+    protected override async Task AddColumnCoreAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(256);
         sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD COLUMN {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
@@ -278,7 +276,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> DropTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> DropTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
         var sql = $"DROP TABLE IF EXISTS {DbProvider.QuoteName(tableName)}";
         await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
@@ -286,19 +284,32 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> TruncateTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
-        var columns = await GetColumnInfosAsync(tableName, cancellationToken).ConfigureAwait(false);
-        if (columns.Count == 0)
+        if (!await TableExistsAsync(tableName, cancellationToken).ConfigureAwait(false))
             return false;
-
-        await DropTableAsync(tableName, cancellationToken).ConfigureAwait(false);
-        await CreateTableAsync(tableName, columns, cancellationToken).ConfigureAwait(false);
-        return true;
+        var ownTransaction = Ado.Transaction == null;
+        if (ownTransaction)
+            await Ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Ado.ExecuteNonQueryAsync($"DELETE FROM {DbProvider.QuoteName(tableName)}", null, cancellationToken).ConfigureAwait(false);
+            if (await TableExistsAsync("sqlite_sequence", cancellationToken).ConfigureAwait(false))
+                await Ado.ExecuteNonQueryAsync("DELETE FROM sqlite_sequence WHERE name = @table COLLATE NOCASE", [DbProvider.CreateParameter("@table", tableName)], cancellationToken).ConfigureAwait(false);
+            if (ownTransaction)
+                await Ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            if (ownTransaction && Ado.Transaction != null)
+                await Ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <inheritdoc/>
-    public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
+    protected override async Task CreateIndexCoreAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique, IReadOnlyList<OrderByType>? orderByTypes, CancellationToken cancellationToken)
     {
         if (columns == null || columns.Count == 0)
             throw new ArgumentException("Index must contain at least one column", nameof(columns));
@@ -325,7 +336,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
         var masterTable = string.Equals(schemaName, "temp", StringComparison.OrdinalIgnoreCase)
             ? "sqlite_temp_master"
             : $"{DbProvider.QuoteName(schemaName)}.sqlite_master";
-        var sql = $"SELECT COUNT(1) FROM {masterTable} WHERE type='index' AND tbl_name=@tableName AND name=@indexName";
+        var sql = $"SELECT COUNT(1) FROM {masterTable} WHERE type='index' AND tbl_name=@tableName COLLATE NOCASE AND name=@indexName COLLATE NOCASE";
         var parameters = new[]
         {
             Ado.CreateParameter("@tableName", tableName),
@@ -335,10 +346,12 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
         return Convert.ToInt64(result) > 0;
     }
 
-    /// <inheritdoc/>
-    public override async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    /// <summary>索引名在库内唯一，先核对物理表归属；限定 main，避免同名临时索引遮蔽目标。</summary>
+    protected override async Task<bool> DropIndexCoreAsync(string tableName, string indexName, CancellationToken cancellationToken)
     {
-        await Ado.ExecuteNonQueryAsync($"DROP INDEX IF EXISTS {DbProvider.QuoteName(indexName)}", null, cancellationToken).ConfigureAwait(false);
+        if (!await IndexExistsAsync(tableName, indexName, cancellationToken: cancellationToken).ConfigureAwait(false))
+            return false;
+        await Ado.ExecuteNonQueryAsync($"DROP INDEX IF EXISTS main.{DbProvider.QuoteName(indexName)}", null, cancellationToken).ConfigureAwait(false);
         return true;
     }
 

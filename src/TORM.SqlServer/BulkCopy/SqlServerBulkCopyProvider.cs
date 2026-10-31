@@ -67,6 +67,8 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <inheritdoc/>
     public override async Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return await BulkModifyWithSplitTableAsync(entities, false, cancellationToken).ConfigureAwait(false);
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
@@ -136,6 +138,8 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <remarks>临时表保留全部源列，MERGE 可直接同时读取插入列与仅更新列。</remarks>
     public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return await BulkModifyWithSplitTableAsync(entities, true, cancellationToken).ConfigureAwait(false);
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
@@ -257,7 +261,9 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         for (int i = 0; i < primaryKeys.Count; i++)
         {
             if (i > 0) sb.Append(" AND ");
-            sb.Append($"target.[{primaryKeys[i].ColumnName}] = source.[{primaryKeys[i].ColumnName}]");
+            var left = "target." + _dbProvider.QuoteName(primaryKeys[i].ColumnName);
+            var right = "source." + _dbProvider.QuoteName(primaryKeys[i].ColumnName);
+            sb.Append(primaryKeys[i].IsNullable ? _dbProvider.SqlBuilder.GetNullSafeEqualityExpression(left, right) : left + " = " + right);
         }
         sb.Append(" WHEN MATCHED THEN UPDATE SET ");
         for (int i = 0; i < updateColumns.Count; i++)

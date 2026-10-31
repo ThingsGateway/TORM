@@ -130,7 +130,7 @@ public partial class OrmQueryableProvider<T> where T : class
         {
             parameterName = $"{_dbProvider.ParameterPrefix}torm_bucket_{suffix}_{index++}";
         }
-        while (parameters.ContainsKey(parameterName));
+        while (ContainsParameterName(parameters, parameterName));
         parameters.Add(parameterName, _dbProvider.DbBind.ConvertParameterValue(value, propertyType));
         return parameterName;
     }
@@ -164,30 +164,17 @@ public partial class OrmQueryableProvider<T> where T : class
         var stateExpression = _dbProvider.SqlBuilder.GetBooleanToIntegerExpression(quotedState);
         var builder = new StringBuilder(1024 + tables.Count * 256);
         builder.Append("WITH _torm_bucket_source AS (");
-        for (var index = 0; index < tables.Count; index++)
+        builder.Append(SplitTableSqlBuilder.BuildUnion(_dbProvider, tables, tableName =>
         {
-            if (index > 0)
-                builder.Append(" UNION ALL ");
-            builder.Append("SELECT ");
-            builder.Append(bucketExpression);
-            builder.Append(" AS ");
-            builder.Append(TimeBucketIndexAlias);
-            builder.Append(", ");
-            builder.Append(quotedTime);
-            builder.Append(" AS ");
-            builder.Append(TimeBucketTimeAlias);
-            builder.Append(", ");
-            builder.Append(quotedValue);
-            builder.Append(" AS ");
-            builder.Append(TimeBucketValueAlias);
-            builder.Append(", ");
-            builder.Append(stateExpression);
-            builder.Append(" AS ");
-            builder.Append(TimeBucketStateAlias);
-            builder.Append(" FROM ");
-            builder.Append(QuoteTimeBucketTable(tables[index]));
-            AppendTimeBucketWhere(builder);
-        }
+            var branch = new StringBuilder("SELECT ");
+            branch.Append(bucketExpression).Append(" AS ").Append(TimeBucketIndexAlias)
+                .Append(", ").Append(quotedTime).Append(" AS ").Append(TimeBucketTimeAlias)
+                .Append(", ").Append(quotedValue).Append(" AS ").Append(TimeBucketValueAlias)
+                .Append(", ").Append(stateExpression).Append(" AS ").Append(TimeBucketStateAlias)
+                .Append(" FROM ").Append(QuoteTimeBucketTable(tableName));
+            AppendTimeBucketWhere(branch);
+            return branch.ToString();
+        }));
         builder.Append(')');
         AppendTimeBucketAggregate(builder, aggregation);
         _dbProvider.SqlBuilder.AppendPageSql(builder, take, null, $"{TimeBucketIndexAlias} ASC");

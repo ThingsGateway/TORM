@@ -42,6 +42,32 @@ public sealed class SqlServerProvider : IDbProvider
     public int MaxIdentifierLength => 128;
 
     /// <inheritdoc/>
+    public int MaxParametersPerCommand => 2000;
+
+    /// <summary>重入键与应用锁使用相同的保守大小写归一规则。</summary>
+    public string GetSplitTableWriteLockKey(string baseTableName) => baseTableName.ToUpperInvariant();
+
+    /// <summary>应用锁归当前数据库会话所有，名称按不区分大小写的逻辑身份归一并包含默认 schema。</summary>
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    {
+        var resource = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(baseTableName.ToUpperInvariant())));
+        const string name = "DECLARE @torm_name nvarchar(255)=CONCAT('TORM:',SCHEMA_NAME(),':',@torm_lock); DECLARE @torm_result int; ";
+        return SessionSplitTableWriteLock.AcquireAsync(ado,
+            name + "EXEC @torm_result=sys.sp_getapplock @Resource=@torm_name,@LockMode='Exclusive',@LockOwner='Session',@LockTimeout=@torm_timeout; SELECT @torm_result;",
+            name + "EXEC @torm_result=sys.sp_releaseapplock @Resource=@torm_name,@LockOwner='Session'; SELECT @torm_result;",
+            [CreateParameter("@torm_lock", resource), CreateParameter("@torm_timeout", ado.ConnectionConfig.CommandTimeout == 0 ? -1 : checked(ado.ConnectionConfig.CommandTimeout * 1000))],
+            [CreateParameter("@torm_lock", resource)], static value => value != null && value != DBNull.Value && Convert.ToInt32(value) >= 0,
+            DiscardSplitTableWriteSessionAsync, cancellationToken);
+    }
+
+    /// <summary>异常应用锁会话必须物理退出，不能依赖下一次取池时才进行的会话重置。</summary>
+    public async ValueTask DiscardSplitTableWriteSessionAsync(DbConnection connection)
+    {
+        SqlConnection.ClearPool((SqlConnection)connection);
+        await connection.CloseAsync().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)
     {
         return new SqlConnection(connectionString);
@@ -51,6 +77,18 @@ public sealed class SqlServerProvider : IDbProvider
     public DbParameter CreateParameter(string parameterName, object? parameterValue)
     {
         return new SqlParameter(parameterName, parameterValue ?? DBNull.Value);
+    }
+
+    /// <summary>二进制列显式使用可变二进制参数，空值和空数组也保留与目标列相同的数据库类型。</summary>
+    public DbParameter CreateParameter(string parameterName, object? parameterValue, EntityColumnInfo? column)
+    {
+        var parameter = new SqlParameter(parameterName, parameterValue ?? DBNull.Value);
+        if (column is { IsJson: false } && column.PropertyType == typeof(byte[]))
+        {
+            parameter.SqlDbType = System.Data.SqlDbType.VarBinary;
+            parameter.Size = column.Length > 0 ? column.Length : -1;
+        }
+        return parameter;
     }
 
     /// <inheritdoc/>

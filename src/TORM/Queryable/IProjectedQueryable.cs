@@ -8,6 +8,9 @@ namespace TORM
     /// <typeparam name="TTarget">目标类型</typeparam>
     public interface IProjectedQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TTarget>
     {
+        /// <summary>生成包含真实物理分表的投影 SQL；目录解析可取消，不执行取数。</summary>
+        Task<(string Sql, Dictionary<string, object?> Parameters)> ToSqlAsync(CancellationToken cancellationToken = default);
+
         /// <summary>
         /// 指定用于查询的表名（支持分表场景）
         /// </summary>

@@ -346,68 +346,121 @@ await ormClient.BulkCopy<User>().BulkMergeAsync(users);
 **定义分表实体：**
 
 ```csharp
-// 按月分表：表名后缀格式 _yyyyMM
+/// <summary>按月保存日志，物理表名后缀为 _yyyyMM。</summary>
 [OrmTable(TableName = "logs", SplitType = SplitTableType.Month, SplitColumn = nameof(CreateTime))]
 public class Log
 {
+    /// <summary>每张物理表独立生成主键。</summary>
     [OrmColumn(IsPrimaryKey = true, IsIdentity = true)]
     public long Id { get; set; }
-    
-    public string Message { get; set; }
-    
-    // 分表依据列（必须为 DateTime 类型）
+
+    /// <summary>日志内容。</summary>
+    [OrmColumn(IsNullable = NullableState.Nullable)]
+    public string? Message { get; set; }
+
+    /// <summary>用于决定月份，分表依据列必须为 DateTime。</summary>
+    [OrmColumn(IsNullable = NullableState.Nullable)]
     public DateTime CreateTime { get; set; }
 }
 
-// 按记录数分表：每 10000 条自动创建新表
+/// <summary>按记录数保存采样，每个物理桶最多分配 10000 条插入记录。</summary>
 [OrmTable(TableName = "sensor_data", MaxRowCount = 10000)]
 public class SensorData
 {
+    /// <summary>每张物理表独立生成主键。</summary>
     [OrmColumn(IsPrimaryKey = true, IsIdentity = true)]
     public long Id { get; set; }
-    
+
+    /// <summary>本次采样值。</summary>
+    [OrmColumn(IsNullable = NullableState.Nullable)]
     public double Value { get; set; }
 }
 
-// 混合策略：按月分表 + 每月内按记录数分表
+/// <summary>按月和记录数保存事件，物理表形如 events_202401_1。</summary>
 [OrmTable(TableName = "events", 
     SplitType = SplitTableType.Month, 
     SplitColumn = nameof(EventTime),
     MaxRowCount = 50000)]
 public class Event
 {
+    /// <summary>每张物理表独立生成主键。</summary>
     [OrmColumn(IsPrimaryKey = true, IsIdentity = true)]
     public long Id { get; set; }
-    
+
+    /// <summary>决定事件所属的月份。</summary>
+    [OrmColumn(IsNullable = NullableState.Nullable)]
     public DateTime EventTime { get; set; }
 }
 ```
 
 **分表操作示例：**
 
+通过 `.Split(startTime, endTime)` 查询已有物理表，省略范围则查询全部分表；范围用于筛选分表，精确到行的时间条件仍需用 `Where` 指定。
+
 ```csharp
-// 分表查询（自动跨所有分表查询，可指定时间范围）
-var list = await ormClient.SplitQueryableAsync<Log>(
-    query => query.Where(l => l.Message.Contains("error")),
-    startTime: DateTime.Now.AddDays(-30),
-    endTime: DateTime.Now
-);
-
-// 分表插入（自动路由到正确的分表）
-await ormClient.SplitInsertableAsync(logs);
-
-// 分表更新
-await ormClient.SplitUpdatableAsync(logs, update => update.Set(l => l.Message, "updated"));
-
-// 分表删除
-await ormClient.SplitDeletableAsync(logs);
+var startTime = DateTime.Now.AddDays(-30);
+var endTime = DateTime.Now;
+var list = await ormClient.Queryable<Log>()
+    .Split(startTime, endTime)
+    .Where(log => log.CreateTime >= startTime && log.CreateTime <= endTime)
+    .ToListAsync();
 ```
+
+实体增删改使用 `.SplitTable()`，更新时间分表时实体应携带原来的分表时间。行数分表按主键定位首张匹配物理表。返回单个自增标识的分表插入只接受一条实体。
+
+```csharp
+await ormClient.InsertableRange(logs).SplitTable().ExecuteAsync();
+await ormClient.UpdatableRange(logs).SplitTable().ExecuteAsync();
+await ormClient.DeletableRange(logs).SplitTable().ExecuteAsync();
+
+await ormClient.BulkCopy<Log>().SplitTable().BulkInsertAsync(logs);
+await ormClient.BulkCopy<Log>().SplitTable().BulkUpdateAsync(logs);
+await ormClient.BulkCopy<Log>().SplitTable().BulkMergeAsync(logs);
+await ormClient.Savable(logs).SplitTable().ExecuteAsync();
+```
+
+`Savable(...).SplitTable()` 按实际条件键定位已有记录，更新首张匹配表，并将新增记录交给相同的容量租约。行数实体路由按物理表名的 Ordinal 升序选择首个匹配桶，查询和分页目录按表名倒序读取。修改分表时间应显式调用 `MoveSplitTableAsync(original, replacement)`，传入原、新快照；完整主键必须相同且不能是自增键，删除与插入在同一事务内完成。条件更新通过 `SetColumns` 改分表时间会提前拒绝。
+
+`Where(log => log.CreateTime >= startTime && log.CreateTime < endTime)` 中直接作用于时间分表列的合取比较可自动裁剪物理表，原始 WHERE 始终保留。OR、NOT、布尔比较包装、方法调用等复杂条件不推断范围，严格边界仍由数据库筛选行。
+
+跨表 SQL 预览使用异步 `ToSqlAsync()`，实体、投影和聚合均返回基于实际目录的等价数据 SQL 与参数；同步 `ToSql()` 对跨表查询报错。预览不代表分页计数定位等全部执行命令。
+
+```csharp
+var query = ormClient.Queryable<Log>().Split()
+    .Where(log => log.CreateTime >= startTime);
+var preview = await query.ToSqlAsync();
+var firstPage = await query.ToCursorPageAsync(100);
+var secondPage = firstPage.HasMore
+    ? await query.ToCursorPageAsync(100, firstPage.NextCursor)
+    : null;
+```
+
+游标分页不查询总数，按物理表名倒序、表内完整主键升序返回，每页仅多读取一行判断 `HasMore`。只支持完整实体、完整非空主键及参数化查询，不能混用自定义排序、投影、Distinct 或 Skip/Take。令牌属于相同逻辑表、连接配置和筛选参数；并发修改时不提供跨页快照。需要总数、页码或自定义排序时使用 `ToPageListAsync()`。
+
+自动写入首次同步当前实体的物理表结构，后续热写入复用成功状态。需要主动同步列和索引时，显式调用 `CodeFirst.InitTableAsync(physicalTableName, EntityInfo.GetEntityInfo<Log>())`；同步只撤销该表的结构缓存，保留已发放的容量租约。物理表索引名由逻辑索引名和物理表名生成，各表独立维护唯一约束。实体查询的无排序 `FirstAsync()` 和从起点开始的有界 `Take()` 直接读取所需物理表，不预先统计全部历史表；需要总数的页码查询仍执行真实计数。
+
+空分表目录的实体、投影及聚合查询均使用空集语义，`SumAsync()` 等可空标量返回 `null`；异步 SQL 预览也能直接执行。`BulkUpdateAsync()` 没有匹配记录时返回 0，不开启空数据事务；新增记录分类只用于合并。维护索引时，`DropIndexAsync(tableName, indexName)` 核对索引的物理表归属，避免误删邻表索引；SQLite 也隔离主库与同名临时索引。
+
+默认每次查询真实分表目录，便于看见其它连接新建的表。表结构完全由当前进程管理时，可在创建客户端时设置 `ConnectionConfig.CacheSplitTableCatalog = true`，减少目录查询。经 TORM 维护 API 执行的 DDL 自动失效；外部 DDL、原始 SQL 或绕过分表路由的插入后，应在写入停止时调用 `ormClient.RefreshSplitTableMetadata()` 刷新目录、初始化及容量状态。
+
+默认内置行数策略在同进程、相同完整连接配置的活动客户端之间共享容量预留，客户端副本也复用状态。SQLite 按驱动规则统一 `Data Source`、`DataSource` 和 `Filename` 等标准别名，保留日志与同步选项，其它配置相同的文件客户端共享容量。需要跨进程容量约束时，全部写入者启用 `ConnectionConfig.CoordinateSplitTableWrites = true` 并通过分表路由写入：MySQL 使用会话命名锁，PostgreSQL 使用会话建议锁，SQL Server 使用会话应用锁，SQLite 文件库使用数据库旁的稳定独占锁文件。协调锁覆盖表准备、数据事务和调用方外部事务完成，锁内重新读取目录及当前容量；该模式增加协调和实时统计成本，默认关闭。SQLite 锁文件在释放句柄后保留，存在文件不表示仍被锁定，不应在其它进程运行时删除。
+
+服务器协调模式的外部事务必须使用 `ReadCommitted`；MySQL 在开始外部事务前还须预建物理表和索引。SQLite 外部事务若不能立即取得协调文件锁会明确失败，调用方须回滚后重试整个事务，避免其已持有的数据库锁与另一写入者形成反向等待；无外部事务的普通写入仍可取消等待。锁取得被取消、解锁失败或事务结果未知时，由各实现库淘汰物理会话，避免携锁连接返回池。正常锁等待超时不会释放其它会话的锁。该约束只覆盖全部遵守相同策略的 ORM 写入者，不涵盖旁路 SQL、不同容量配置及外部并发 DDL；SQLite 内存库不提供跨进程共享。
+
+自定义 `IRowCountSplitTableService` 必须实现 `ReserveTablesAsync`，一次返回完整批次的 `IRowCountTableReservation`。每段须有非空表名、正条数和独立租约，条数之和等于请求数；分配失败由服务回收已发额度。执行器在写入前调用 `Enlist(ado)`，成功后以真实条数调用 `Complete(affected, ado)`，最后调用可重复的 `ReleasePending()`。已开始写入的额度归事务收尾，已知回滚归还，未知结果保守保留。自定义服务自行保证并发和容量策略；ORM 不再为其逐块追加 COUNT。显式 `NotifyInserted(tableName, count, ado)` 仍须按数据库归属处理，不能对同一租约重复通知。
+
+采用内置数字桶名称规则的自定义服务可声明 `UsesNumericTableSuffix = true`，直接从一次真实目录中筛选时间与行数混合表；公共流程依据命名契约执行，不判断服务实现类型。其它命名保留默认值 `false`，由服务提供物理表列表。分表修改的可空 `WhereColumns` 将两个空值视为同一条件键，普通更新、Savable 与原生 Bulk 使用一致的比较规则；非空主键保留直接等号比较。
+
+PostgreSQL 目录及维护操作使用连接的 `current_schema()`，SQL Server 使用登录用户的默认 schema。不同 schema 使用不同连接配置；不在活动客户端上切换搜索路径或默认 schema。逻辑表名按实现库的保守规则严格匹配，SQLite 忽略大小写，其余实现精确匹配；应始终使用物理名称的实际大小写。
+
+一次分表增删改或 Bulk 调用的各物理表数据写入共用事务。已有外部事务时由调用方提交或回滚，调用失败后应回滚该事务；提交结果未知时保守保留容量。MySQL 外部事务开始前应预建所需表、列及索引，自动准备发现结构缺失会明确报错，避免 DDL 隐式提交。自动建表在自有数据事务之前执行，失败时已建的空表可能保留。MySQL 原生 Bulk 的重复键、截断等警告通过 `MySqlBulkLoadException` 抛出。
 
 **分表类型说明：**
 
 | SplitTableType | 说明 | 表名后缀格式 |
 |----------------|------|-------------|
 | None | 不分表（默认） | - |
+| Day | 按日分表 | _yyyyMMdd |
 | Week | 按周分表 | _yyyyMMdd（周一日期） |
 | Month | 按月分表 | _yyyyMM |
 | Quarter | 按季度分表 | _yyyyQn |

@@ -25,6 +25,10 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// </summary>
     DbParameter CreateParameter(string parameterName, object parameterValue);
 
+    /// <summary>已知映射列时保留类型信息，使空二进制等值不会被驱动推断为字符串。</summary>
+    DbParameter CreateParameter(string parameterName, object? parameterValue, EntityColumnInfo? column)
+        => CreateParameter(parameterName, parameterValue ?? DBNull.Value);
+
     /// <summary>
     /// 获取参数前缀符号，如 @ : ?
     /// </summary>
@@ -67,6 +71,32 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// 标识符允许的最大长度。
     /// </summary>
     int MaxIdentifierLength => 255;
+
+    /// <summary>单条命令的参数预算，为不同数据库保留内部参数余量。</summary>
+    int MaxParametersPerCommand => 10000;
+
+    /// <summary>单层联合查询的分支预算，避免超过数据库编译限制。</summary>
+    int MaxUnionAllTerms => 1000;
+
+    /// <summary>少量键、多分表时首次定位的表数预算；低延迟本地库可先探测目录首表，网络库默认整批定位。</summary>
+    int InitialSplitLookupTables => int.MaxValue;
+
+    /// <summary>由实现库取得跨进程逻辑表写锁；锁必须覆盖结构准备、数据事务及外部事务完成。</summary>
+    Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+        => throw new NotSupportedException("This provider does not support coordinated split-table writes.");
+
+    /// <summary>锁取得或事务结果未知时淘汰原会话；服务器实现必须防止物理会话携锁返回连接池。</summary>
+    ValueTask DiscardSplitTableWriteSessionAsync(DbConnection connection) => new(connection.CloseAsync());
+
+    /// <summary>实现库给出与其服务器锁相同的逻辑身份，使同一外部事务可重入且不混淆大小写敏感对象。</summary>
+    string GetSplitTableWriteLockKey(string baseTableName) => baseTableName;
+
+    /// <summary>目录身份采用实现方的保守名称比较，大小写敏感数据库不能把邻近逻辑表混入缓存。</summary>
+    StringComparison SplitTableNameComparison => StringComparison.Ordinal;
+
+    /// <summary>实现方规范化可共享状态的存储身份；返回空值表示只能在当前连接内保留状态。</summary>
+    string? GetSplitTableStorageIdentity(string connectionString)
+        => new DbConnectionStringBuilder { ConnectionString = connectionString }.ConnectionString;
 
     /// <summary>
     /// 包装并转义标识符名称，拒绝空值和控制字符以避免生成不可预测的SQL。

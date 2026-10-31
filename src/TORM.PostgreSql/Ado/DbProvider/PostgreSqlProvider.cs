@@ -13,6 +13,22 @@ namespace TORM;
 /// </summary>
 public sealed class PostgreSqlProvider : IDbProvider
 {
+    /// <summary>PostgreSQL 会话建议锁按数据库、当前 schema 及逻辑表隔离，事务提交前持续持有。</summary>
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    {
+        const string key = "hashtextextended(current_database() || ':' || current_schema() || ':' || @torm_lock, 0)";
+        return SessionSplitTableWriteLock.AcquireAsync(ado, $"SELECT pg_advisory_lock({key})", $"SELECT pg_advisory_unlock({key})",
+            [CreateParameter("@torm_lock", baseTableName)], [CreateParameter("@torm_lock", baseTableName)], static _ => true,
+            DiscardSplitTableWriteSessionAsync, cancellationToken);
+    }
+
+    /// <summary>异常会话不返回池，包含禁用会话重置时可能遗留的建议锁。</summary>
+    public async ValueTask DiscardSplitTableWriteSessionAsync(DbConnection connection)
+    {
+        NpgsqlConnection.ClearPool((NpgsqlConnection)connection);
+        await connection.CloseAsync().ConfigureAwait(false);
+    }
+
     /// <summary>数据库右引号的缓存双写文本。</summary>
     private readonly string _escapedRightQuote = "\"\"";
 
@@ -69,6 +85,19 @@ public sealed class PostgreSqlProvider : IDbProvider
             param.NpgsqlDbType = NpgsqlDbType.TimestampTz;
         }
         return param;
+    }
+
+    /// <summary>派生输入关系中的空条件键没有类型推断上下文，按映射声明空参数类型，避免整数或日期键被推断成文本。</summary>
+    public DbParameter CreateParameter(string parameterName, object? parameterValue, EntityColumnInfo? column)
+    {
+        var parameter = (NpgsqlParameter)CreateParameter(parameterName, parameterValue);
+        if (column != null && parameterValue is null or DBNull)
+        {
+            var type = column.IsJson ? DbBind.GetJsonDbTypeName() : DbBind.GetDbTypeName(column.PropertyType);
+            var modifier = type.IndexOf('(');
+            parameter.DataTypeName = modifier < 0 ? type : type[..modifier];
+        }
+        return parameter;
     }
 
     /// <inheritdoc/>

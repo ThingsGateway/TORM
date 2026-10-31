@@ -171,8 +171,7 @@ public class DbMaintenanceTests : OrmTestBase
 
                 Assert.Equal("WAL", maintenance.JournalMode);
                 Assert.Equal("NORMAL", maintenance.Synchronous);
-                Assert.DoesNotContain("Journal", db.ConnectionConfig.ConnectionString, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain("Synchronous", db.ConnectionConfig.ConnectionString, StringComparison.OrdinalIgnoreCase);
+                Assert.Equal(connectionString, db.ConnectionConfig.ConnectionString);
 
                 await maintenance.CreateDatabaseAsync();
 

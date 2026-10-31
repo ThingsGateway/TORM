@@ -17,6 +17,8 @@ public class MySqlSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableEnabled)
+            return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
         var entityList = _entities as ICollection<T> ?? _entities.ToArray();
         if (entityList.Count == 0)
             return 0;

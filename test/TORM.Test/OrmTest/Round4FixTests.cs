@@ -215,6 +215,7 @@ public class Round4FixTests : OrmTestBase
         }
     }
 
+    /// <summary>存在性查询只取一行，不统计总数，限行语法由各实现库的分页构建器负责。</summary>
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
     public async Task Queryable_AnyAsync_UsesExistsStyleLimitQuery(DatabaseType dbType, string connectionString)
@@ -241,7 +242,7 @@ public class Round4FixTests : OrmTestBase
             Assert.NotNull(anySql);
             Assert.DoesNotContain("COUNT", anySql, StringComparison.OrdinalIgnoreCase);
             if (dbType == DatabaseType.SqlServer)
-                Assert.Contains("TOP 1", anySql, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("FETCH NEXT 1 ROWS ONLY", anySql, StringComparison.OrdinalIgnoreCase);
             else
                 Assert.Contains("LIMIT 1", anySql, StringComparison.OrdinalIgnoreCase);
         }
@@ -478,21 +479,6 @@ public class Round4FixTests : OrmTestBase
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         public void Dispose() { }
         public void SetLastCommand(FakeDbCommand command) => LastCommand = command;
-    }
-
-    private sealed class MissingTableRowCountSplitTableService(string tableName) : IRowCountSplitTableService
-    {
-        public int MaxRowCount => 10;
-
-        public Task<string> GetTableNameAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
-            => Task.FromResult(tableName);
-
-        public Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<string>>([tableName]);
-
-        public void NotifyInserted(string tableName, int count)
-        {
-        }
     }
 
     private sealed class FakeDbConnection(FakeReaderDbProvider provider) : DbConnection

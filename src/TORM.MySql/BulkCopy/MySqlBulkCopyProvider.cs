@@ -20,6 +20,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     public MySqlBulkCopyProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 
     /// <inheritdoc/>
+    /// <remarks>原生加载产生数据警告时按失败处理，自有事务保证部分成功行也能回滚。</remarks>
     public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -27,10 +28,24 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             return await BulkInsertWithSplitTableAsync(entities, cancellationToken).ConfigureAwait(false);
         }
 
-        var insertColumns = GetInsertColumns();
-        var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var mysqlConnection = (MySqlConnection)connection;
-        return await BulkLoadAsync(mysqlConnection, GetTableName(), entities, insertColumns, cancellationToken).ConfigureAwait(false);
+        var ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var insertColumns = GetInsertColumns();
+            var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
+            var affected = await BulkLoadAsync((MySqlConnection)connection, GetTableName(), entities, insertColumns, cancellationToken).ConfigureAwait(false);
+            if (ownTransaction)
+                await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return affected;
+        }
+        catch
+        {
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <inheritdoc/>
@@ -47,6 +62,8 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <inheritdoc/>
     public override async Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return await BulkModifyWithSplitTableAsync(entities, false, cancellationToken).ConfigureAwait(false);
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
@@ -80,7 +97,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             }
             finally
             {
-                var result = await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS `{tempTableName}`", null, CancellationToken.None).ConfigureAwait(false);
+                await _ado.ExecuteNonQueryAsync($"DROP TEMPORARY TABLE IF EXISTS `{tempTableName}`", null, CancellationToken.None).ConfigureAwait(false);
 
             }
         }
@@ -96,6 +113,8 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <remarks>临时表保留全部源列，冲突更新可直接读取仅更新列。</remarks>
     public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return await BulkModifyWithSplitTableAsync(entities, true, cancellationToken).ConfigureAwait(false);
         if (HasCustomWhereColumns)
             return await base.BulkMergeAsync(entities, cancellationToken).ConfigureAwait(false);
 
@@ -132,7 +151,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             }
             finally
             {
-                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS `{tempTableName}`", null, CancellationToken.None).ConfigureAwait(false);
+                await _ado.ExecuteNonQueryAsync($"DROP TEMPORARY TABLE IF EXISTS `{tempTableName}`", null, CancellationToken.None).ConfigureAwait(false);
             }
         }
         catch
@@ -154,7 +173,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             WriteCsvToFile(tempFilePath, entities, columns);
             var loader = CreateBulkLoader(connection, tableName, tempFilePath, columns);
 
-            var result = await loader.LoadAsync(cancellationToken).ConfigureAwait(false);
+            var result = await LoadCheckedAsync(connection, loader, cancellationToken).ConfigureAwait(false);
             return result;
         }
         catch (MySqlException ex)
@@ -164,7 +183,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
                 await this._ado.ExecuteNonQueryAsync("SET GLOBAL local_infile=1", null, cancellationToken).ConfigureAwait(false);
                 var loader = CreateBulkLoader(connection, tableName, tempFilePath, columns);
 
-                return await loader.LoadAsync(cancellationToken).ConfigureAwait(false);
+                return await LoadCheckedAsync(connection, loader, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -181,6 +200,22 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             {
             }
         }
+    }
+
+    /// <summary>仅在服务端返回警告时由驱动读取详情；暂时订阅并最终解除，避免重复键或截断被当成成功。</summary>
+    private static async Task<int> LoadCheckedAsync(MySqlConnection connection, MySqlBulkLoader loader, CancellationToken cancellationToken)
+    {
+        var warnings = new List<MySqlError>();
+        MySqlInfoMessageEventHandler capture = (_, args) => warnings.AddRange(args.Errors.Where(error => error.Level != "Note"));
+        connection.InfoMessage += capture;
+        try
+        {
+            var affected = await loader.LoadAsync(cancellationToken).ConfigureAwait(false);
+            if (warnings.Count > 0)
+                throw new MySqlBulkLoadException(warnings);
+            return affected;
+        }
+        finally { connection.InfoMessage -= capture; }
     }
 
     /// <summary>普通列直接载入，二进制列由用户变量接收 Base64 并在服务端还原，确保重试和临时表使用相同映射。</summary>
@@ -302,7 +337,9 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         for (int i = 0; i < primaryKeys.Count; i++)
         {
             if (i > 0) sb.Append(" AND ");
-            sb.Append($"t.`{primaryKeys[i].ColumnName}` = s.`{primaryKeys[i].ColumnName}`");
+            var left = "t." + _dbProvider.QuoteName(primaryKeys[i].ColumnName);
+            var right = "s." + _dbProvider.QuoteName(primaryKeys[i].ColumnName);
+            sb.Append(primaryKeys[i].IsNullable ? _dbProvider.SqlBuilder.GetNullSafeEqualityExpression(left, right) : left + " = " + right);
         }
         sb.Append(" SET ");
         for (int i = 0; i < updateColumns.Count; i++)

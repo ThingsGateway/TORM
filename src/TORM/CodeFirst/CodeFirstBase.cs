@@ -24,6 +24,11 @@ public class CodeFirstBase : ICodeFirst
     /// 自定义表名覆盖（用于分表场景）
     /// </summary>
     protected string? _tableNameOverride;
+    /// <summary>数据库准备结果归属当前连接配置，切换数据库后不得复用此前状态。</summary>
+    private string? _preparedConnectionString;
+
+    /// <summary>实现库可据此决定是否还需执行连接级准备。</summary>
+    protected bool IsDatabasePrepared => _preparedConnectionString == Ado.ConnectionConfig.ConnectionString;
 
     /// <summary>
     /// 构造函数
@@ -46,9 +51,10 @@ public class CodeFirstBase : ICodeFirst
     }
 
     /// <inheritdoc/>
-    public virtual Task InitDatabaseAsync(CancellationToken cancellationToken = default)
+    public virtual async Task InitDatabaseAsync(CancellationToken cancellationToken = default)
     {
-        return DbMaintenance.CreateDatabaseAsync(cancellationToken);
+        await DbMaintenance.CreateDatabaseAsync(cancellationToken).ConfigureAwait(false);
+        _preparedConnectionString = Ado.ConnectionConfig.ConnectionString;
     }
 
     /// <inheritdoc/>
@@ -72,9 +78,46 @@ public class CodeFirstBase : ICodeFirst
     /// <inheritdoc/>
     public virtual async Task InitTableAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default)
     {
-        await DbMaintenance.CreateDatabaseAsync(cancellationToken).ConfigureAwait(false);
+        SplitTableRuntime.Get(Ado).InvalidateTable(tableName, false);
+        entityInfo = entityInfo.WithTableName(tableName);
+        await InitDatabaseAsync(cancellationToken).ConfigureAwait(false);
+        await SynchronizeTableAsync(tableName, entityInfo, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>热写入不重复建库或读取列与索引；失败和事务回滚不会发布成功状态。</summary>
+    public virtual async Task EnsureTableAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default)
+    {
+        var runtime = SplitTableRuntime.Get(Ado);
+        var key = (entityInfo.EntityType, tableName);
+        await PrepareAutomaticTableAsync(runtime.InitializedTables.ContainsKey(key), cancellationToken).ConfigureAwait(false);
+        if (runtime.InitializedTables.ContainsKey(key))
+            return;
+        await runtime.InitializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (runtime.InitializedTables.ContainsKey(key))
+                return;
+            await SynchronizeTableAsync(tableName, entityInfo.WithTableName(tableName), cancellationToken).ConfigureAwait(false);
+            if (Ado.Transaction == null)
+                runtime.InitializedTables[key] = 0;
+            else
+                Ado.EnlistTransactionCompletion(outcome =>
+                {
+                    if (outcome.Committed)
+                        runtime.InitializedTables[key] = 0;
+                    runtime.InvalidateCatalog();
+                });
+            runtime.InvalidateCatalog();
+        }
+        finally { runtime.InitializationLock.Release(); }
+    }
+
+    /// <summary>显式同步和首次自动初始化复用同一套列与索引检查，不隐式执行建库。</summary>
+    private async Task SynchronizeTableAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken)
+    {
         if (!await DbMaintenance.TableExistsAsync(tableName, cancellationToken).ConfigureAwait(false))
         {
+            EnsureSchemaChangeAllowed();
             var dbColumns = BuildDbColumns(entityInfo);
             await DbMaintenance.CreateTableAsync(tableName, dbColumns, cancellationToken).ConfigureAwait(false);
         }
@@ -87,13 +130,13 @@ public class CodeFirstBase : ICodeFirst
             {
                 if (!existingColumnNames.Contains(col.ColumnName))
                 {
+                    EnsureSchemaChangeAllowed();
                     var dbCol = BuildDbColumn(col);
                     await DbMaintenance.AddColumnAsync(tableName, dbCol, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
 
-        // 创建索引
         await CreateIndexesAsync(tableName, entityInfo, cancellationToken).ConfigureAwait(false);
     }
 
@@ -102,21 +145,32 @@ public class CodeFirstBase : ICodeFirst
     /// </summary>
     protected virtual async Task CreateIndexesAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default)
     {
+        if (entityInfo.Indexes.Count == 0)
+            return;
         var existingIndexes = await DbMaintenance.GetIndexInfosAsync(tableName, cancellationToken).ConfigureAwait(false);
         foreach (var index in entityInfo.Indexes)
         {
             var existing = existingIndexes.FirstOrDefault(item => string.Equals(item.IndexName, index.Name, StringComparison.OrdinalIgnoreCase));
             if (existing == null)
             {
+                EnsureSchemaChangeAllowed();
                 await DbMaintenance.CreateIndexAsync(tableName, index.Name, index.Columns, index.IsUnique, index.OrderByTypes, cancellationToken).ConfigureAwait(false);
             }
             else if (!IsIndexDefinitionEqual(existing, index))
             {
+                EnsureSchemaChangeAllowed();
                 await DbMaintenance.DropIndexAsync(tableName, index.Name, cancellationToken).ConfigureAwait(false);
                 await DbMaintenance.CreateIndexAsync(tableName, index.Name, index.Columns, index.IsUnique, index.OrderByTypes, cancellationToken).ConfigureAwait(false);
             }
         }
     }
+
+    /// <summary>已知物理表或现有事务无需重复管理连接准备，连接专属初始化由实现库重写。</summary>
+    protected virtual Task PrepareAutomaticTableAsync(bool tableInitialized, CancellationToken cancellationToken)
+        => tableInitialized || IsDatabasePrepared || Ado.Transaction != null ? Task.CompletedTask : InitDatabaseAsync(cancellationToken);
+
+    /// <summary>结构变更前由实现库校验其事务限制，基库只负责在所有 DDL 入口调用。</summary>
+    protected virtual void EnsureSchemaChangeAllowed() { }
 
     /// <summary>
     /// 比较索引的列顺序、唯一性和排序定义。

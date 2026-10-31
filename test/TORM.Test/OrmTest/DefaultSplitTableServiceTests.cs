@@ -436,14 +436,14 @@ public class DefaultSplitTableServiceTests
         Assert.Equal("log", result[0]);
     }
 
+    /// <summary>禁用时间分表后逻辑表只返回一次，不能随日期范围产生重复表名。</summary>
     [Fact]
-    public void GetTableNames_None_MultipleDays_ReturnsBaseTableNameForEachDay()
+    public void GetTableNames_None_MultipleDays_ReturnsSingleBaseTable()
     {
         var service = new DefaultSplitTableService(SplitTableType.None);
         var result = service.GetTableNames("log", new DateTime(2024, 1, 1), new DateTime(2024, 1, 3));
 
-        Assert.Equal(3, result.Count);
-        Assert.All(result, r => Assert.Equal("log", r));
+        Assert.Equal("log", Assert.Single(result));
     }
 
     #endregion

@@ -16,14 +16,17 @@ internal static class SplitTableResolver
         ISplitTableService? splitTableService,
         IRowCountSplitTableService? rowCountSplitTableService,
         IAdo ado,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool ascendingRowTables = false)
     {
+        if (splitTableContext.StartTime > splitTableContext.EndTime)
+            return [];
         var result = new List<string>();
 
         if (rowCountSplitTableService != null && splitTableService != null)
         {
             var endTime = splitTableContext.EndTime ?? DateTime.MaxValue;
-            if (rowCountSplitTableService is RowCountSplitTableService)
+            if (rowCountSplitTableService.UsesNumericTableSuffix)
             {
                 return await GetExistingHybridRowTablesAsync(
                     baseTableName,
@@ -31,7 +34,7 @@ internal static class SplitTableResolver
                     splitTableContext.StartTime,
                     endTime,
                     ado,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken, ascendingRowTables).ConfigureAwait(false);
             }
 
             var timeTables = !splitTableContext.StartTime.HasValue || splitTableContext.StartTime.Value == DateTime.MinValue
@@ -39,32 +42,17 @@ internal static class SplitTableResolver
                 : splitTableService.GetTableNames(baseTableName, splitTableContext.StartTime.Value, endTime);
             foreach (var timeTable in timeTables)
             {
-                var rowTables = await GetRowCountTablesForReadAsync(timeTable, rowCountSplitTableService, ado, cancellationToken).ConfigureAwait(false);
+                var rowTables = await GetRowCountTablesForReadAsync(timeTable, rowCountSplitTableService, ado, cancellationToken, ascendingRowTables).ConfigureAwait(false);
                 result.AddRange(rowTables);
             }
         }
         else if (rowCountSplitTableService != null)
         {
-            var tables = await GetRowCountTablesForReadAsync(baseTableName, rowCountSplitTableService, ado, cancellationToken).ConfigureAwait(false);
-            result.AddRange(tables);
+            return await GetRowCountTablesForReadAsync(baseTableName, rowCountSplitTableService, ado, cancellationToken, ascendingRowTables).ConfigureAwait(false);
         }
         else if (splitTableService != null)
         {
-            // 当 StartTime 未指定时，默认查询数据库中所有已存在的分表
-            var startTime = splitTableContext.StartTime ?? DateTime.MinValue;
-            var endTime = splitTableContext.EndTime ?? DateTime.MaxValue;
-
-            if (startTime == DateTime.MinValue)
-            {
-                var tables = await GetExistingTablesByEndTimeAsync(baseTableName, splitTableService, endTime, ado, cancellationToken).ConfigureAwait(false);
-                result.AddRange(tables);
-            }
-            else
-            {
-                var tables = splitTableService.GetTableNames(baseTableName, startTime, endTime);
-                var existingTables = await FilterExistingTablesAsync(baseTableName, tables, ado, cancellationToken).ConfigureAwait(false);
-                result.AddRange(existingTables);
-            }
+            return await GetTimeTablesAsync(baseTableName, splitTableContext, splitTableService, ado, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -78,20 +66,23 @@ internal static class SplitTableResolver
         string baseTableName,
         IRowCountSplitTableService rowCountSplitTableService,
         IAdo ado,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool ascendingRowTables)
     {
-        if (rowCountSplitTableService is RowCountSplitTableService)
+        if (rowCountSplitTableService.UsesNumericTableSuffix)
         {
-            return await GetExistingRowTablesAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
+            return await GetExistingRowTablesAsync(baseTableName, ado, cancellationToken, ascendingRowTables).ConfigureAwait(false);
         }
 
         return await rowCountSplitTableService.GetTableNamesAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<IReadOnlyList<string>> GetExistingRowTablesAsync(
+    /// <summary>严格校验逻辑表前缀和数字后缀；候选已完整且有序时借用只读结果，不重复复制和排序目录。</summary>
+    internal static async Task<IReadOnlyList<string>> GetExistingRowTablesAsync(
         string baseTableName,
         IAdo ado,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool ascending = false)
     {
         var tables = await GetExistingTablesByPatternAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
         if (tables.Count == 0)
@@ -99,12 +90,37 @@ internal static class SplitTableResolver
             return [];
         }
 
-        var result = tables
-            .Where(tableName => TryExtractRowCountBaseTableName(tableName, out var rowBaseTableName) &&
-                string.Equals(rowBaseTableName, baseTableName, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var completeAndOrdered = true;
+        for (var index = 0; index < tables.Count; index++)
+        {
+            var table = tables[index];
+            if (table.LastIndexOf('_') != baseTableName.Length ||
+                !int.TryParse(table.AsSpan(baseTableName.Length + 1), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var number) || number < 0 ||
+                index > 0 && (ascending
+                    ? string.CompareOrdinal(tables[index - 1], table) > 0
+                    : string.CompareOrdinal(tables[index - 1], table) < 0))
+            {
+                completeAndOrdered = false;
+                break;
+            }
+        }
+        if (completeAndOrdered)
+            return tables;
+        var result = new List<string>(tables.Count);
+        for (var index = 0; index < tables.Count; index++)
+        {
+            var table = tables[index];
+            if (table.LastIndexOf('_') == baseTableName.Length &&
+                int.TryParse(table.AsSpan(baseTableName.Length + 1), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var number) && number >= 0)
+                result.Add(table);
+        }
 
-        result.Sort((a, b) => string.CompareOrdinal(b, a));
+        if (ascending)
+            result.Sort(StringComparer.Ordinal);
+        else
+            result.Sort((a, b) => string.CompareOrdinal(b, a));
         return result;
     }
 
@@ -114,7 +130,8 @@ internal static class SplitTableResolver
         DateTime? startTime,
         DateTime endTime,
         IAdo ado,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool ascending)
     {
         var tables = await GetExistingTablesByPatternAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
         if (tables.Count == 0)
@@ -139,10 +156,14 @@ internal static class SplitTableResolver
             }
         }
 
-        result.Sort((a, b) => string.CompareOrdinal(b, a));
+        if (ascending)
+            result.Sort(StringComparer.Ordinal);
+        else
+            result.Sort((a, b) => string.CompareOrdinal(b, a));
         return result;
     }
 
+    /// <summary>以时间桶起点比较范围，包含开始时间所在的整个分表。</summary>
     private static bool IsTableTimeInRange(
         string baseTableName,
         ISplitTableService splitTableService,
@@ -170,27 +191,7 @@ internal static class SplitTableResolver
         return tableTime >= startBoundary;
     }
 
-    private static async Task<IReadOnlyList<string>> FilterExistingTablesAsync(
-        string baseTableName,
-        IReadOnlyList<string> tableNames,
-        IAdo ado,
-        CancellationToken cancellationToken)
-    {
-        if (tableNames.Count == 0)
-        {
-            return tableNames;
-        }
-
-        var existingTables = await GetExistingTablesByPatternAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
-        if (existingTables.Count == 0)
-        {
-            return [];
-        }
-
-        var existingTableSet = new HashSet<string>(existingTables, StringComparer.OrdinalIgnoreCase);
-        return tableNames.Where(existingTableSet.Contains).ToArray();
-    }
-
+    /// <summary>只查询物理目录；数据库错误和取消必须由调用方观察。</summary>
     private static async Task<IReadOnlyList<string>> GetExistingTablesByPatternAsync(
         string baseTableName,
         IAdo ado,
@@ -204,9 +205,21 @@ internal static class SplitTableResolver
             return [];
         }
 
-        return await dbMaintenance.GetTableNamesByPatternAsync($"{baseTableName}_%", cancellationToken).ConfigureAwait(false);
+        var tables = await SplitTableRuntime.Get(ado).GetTablesAsync(ado, dbMaintenance, baseTableName + "_%", cancellationToken).ConfigureAwait(false);
+        var prefix = baseTableName + "_";
+        var allMatch = true;
+        for (var index = 0; index < tables.Count; index++)
+            if (!tables[index].StartsWith(prefix, dbProvider.SplitTableNameComparison))
+            {
+                allMatch = false;
+                break;
+            }
+        if (allMatch)
+            return tables;
+        return tables.Where(table => table.StartsWith(prefix, dbProvider.SplitTableNameComparison)).ToArray();
     }
 
+    /// <summary>仅接受非负十进制桶编号，不把任意数字形式作为分表。</summary>
     private static bool TryExtractRowCountBaseTableName(string tableName, out string baseTableName)
     {
         baseTableName = string.Empty;
@@ -217,7 +230,7 @@ internal static class SplitTableResolver
         }
 
         var indexPart = tableName.AsSpan(lastUnderscoreIndex + 1);
-        if (!int.TryParse(indexPart, out _))
+        if (!int.TryParse(indexPart, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index) || index < 0)
         {
             return false;
         }
@@ -237,20 +250,18 @@ internal static class SplitTableResolver
         CancellationToken cancellationToken)
     {
         var endTime = splitTableContext.EndTime ?? DateTime.MaxValue;
-
-        if (!splitTableContext.StartTime.HasValue)
+        if (splitTableContext.StartTime > endTime)
+            return [];
+        var tables = await GetExistingTablesByPatternAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
+        var result = new List<string>();
+        foreach (var table in tables)
         {
-            return await GetExistingTablesByEndTimeAsync(baseTableName, splitTableService, endTime, ado, cancellationToken).ConfigureAwait(false);
+            if (splitTableService.TryParseTableTime(table, baseTableName, out var time) && time.HasValue &&
+                IsTableTimeInRange(baseTableName, splitTableService, time.Value, splitTableContext.StartTime, endTime))
+                result.Add(table);
         }
-
-        var startTime = splitTableContext.StartTime.Value;
-
-        if (startTime == DateTime.MinValue)
-        {
-            return await GetExistingTablesByEndTimeAsync(baseTableName, splitTableService, endTime, ado, cancellationToken).ConfigureAwait(false);
-        }
-
-        return splitTableService.GetTableNames(baseTableName, startTime, endTime);
+        result.Sort((a, b) => string.CompareOrdinal(b, a));
+        return result;
     }
 
     /// <summary>
@@ -263,16 +274,7 @@ internal static class SplitTableResolver
         IAdo ado,
         CancellationToken cancellationToken)
     {
-        using var dbProvider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
-        var dbMaintenance = dbProvider.CreateDbMaintenance(ado);
-
-        if (dbMaintenance == null)
-        {
-            return [];
-        }
-
-        var pattern = $"{baseTableName}_%";
-        var allTables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
+        var allTables = await GetExistingTablesByPatternAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
 
         if (allTables.Count == 0)
         {

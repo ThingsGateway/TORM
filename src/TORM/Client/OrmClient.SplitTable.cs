@@ -9,8 +9,47 @@ namespace TORM;
 /// </summary>
 public partial class OrmClient
 {
+    /// <summary>显式搬移一条分表记录：保留完整主键，使用原快照定位旧表，将新快照写入新策略目标；删除和插入共用事务。</summary>
+    public async Task<int> MoveSplitTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
+        T original, T replacement, string? asName = null, CancellationToken cancellationToken = default) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(replacement);
+        var client = GetClientForEntity<T>();
+        var info = EntityInfo.GetEntityInfo<T>();
+        var time = client.GetSplitTableService<T>();
+        var rows = client.GetRowCountSplitTableService<T>();
+        if (info.PrimaryKeys.Count == 0 || time == null && rows == null)
+            throw new InvalidOperationException("Moving split records requires primary keys and a split-table strategy.");
+        if (info.PrimaryKeys.Any(key => key.IsIdentity))
+            throw new NotSupportedException("Explicit split moves require caller-assigned primary keys.");
+        foreach (var key in info.PrimaryKeys)
+            if (!System.Collections.StructuralComparisons.StructuralEqualityComparer.Equals(
+                key.PropertyInfo.GetValueFast(original), key.PropertyInfo.GetValueFast(replacement)))
+                throw new ArgumentException("Moving a split record must preserve every primary key.", nameof(replacement));
+        var baseName = asName ?? info.TableName;
+        await SplitTableWriteExecutor.ExecuteAsync(info, client.Ado, baseName, new[] { replacement }, time, rows, client.CodeFirst,
+            async (chunk, table, token) =>
+            {
+                var affected = await client.DbProvider.CreateInsertable(client.Ado, chunk).As(table).ExecuteAsync(token).ConfigureAwait(false);
+                if (affected != 1)
+                    throw new InvalidOperationException("The replacement record was not inserted exactly once.");
+                return new SplitTableWriteResult(affected, 0);
+            }, cancellationToken, async token =>
+            {
+                var deleted = await client.Deletable(original).As(baseName).SplitTable().ExecuteAsync(token).ConfigureAwait(false);
+                if (deleted != 1)
+                    throw new InvalidOperationException("The original split record was not found exactly once.");
+                return deleted;
+            }).ConfigureAwait(false);
+        return 1;
+    }
+
     private readonly ConcurrentDictionary<Type, object> _rowCountSplitServices = new();
     private readonly ConcurrentDictionary<Type, object> _splitTableServices = new();
+
+    /// <summary>外部修改表结构或分表策略后，使当前数据库协调域的目录、容量和自动初始化状态重新读取。</summary>
+    public void RefreshSplitTableMetadata() => SplitTableRuntime.Get(Ado).Invalidate();
 
     /// <summary>
     /// 获取实体对应的时间分表服务
@@ -19,7 +58,7 @@ public partial class OrmClient
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
         if (SplitTableService != null)
-            return SplitTableService;
+            return SplitTableService.Enable ? SplitTableService : null;
 
         if (entityInfo.SplitType == SplitTableType.None)
             return null;

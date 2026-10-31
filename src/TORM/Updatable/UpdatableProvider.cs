@@ -1,4 +1,4 @@
-﻿
+
 
 using System.Data.Common;
 using System.Linq.Expressions;
@@ -303,113 +303,48 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         }
     }
 
-    /// <summary>
-    /// 执行分表更新
-    /// </summary>
+    /// <summary>一次解析路由后在同一事务中修改各物理表，实体只进入首个匹配桶。</summary>
     protected async Task<int> ExecuteWithSplitTableAsync(CancellationToken cancellationToken)
     {
-        if (_splitTableContext.EnableCrossTable)
-        {
-            return await ExecuteCrossTableUpdateAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        if (_entities == null)
-            return 0;
-
-        var entityList = _entities as ICollection<T> ?? _entities.ToArray();
-        if (entityList.Count == 0)
-            return 0;
-
-        int totalAffected = 0;
-        var baseTableName = GetTableName();
-
-        if (_rowCountSplitTableService != null && _splitTableService != null)
-        {
-            var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
-            foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
-            {
-                var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
-                var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, groupEntities.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
-                foreach (var (tableName, routedEntities) in routed)
-                    totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        else if (_rowCountSplitTableService != null)
-        {
-            var tableNames = await _rowCountSplitTableService.GetTableNamesAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, entityList.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
-            foreach (var (tableName, routedEntities) in routed)
-                totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
-        }
-        else if (_splitTableService != null)
-        {
-            var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, baseTableName);
-            foreach (var (tableName, groupEntities) in groups)
-            {
-                totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        return totalAffected;
-    }
-
-    /// <summary>
-    /// 跨分表执行条件更新
-    /// </summary>
-    private async Task<int> ExecuteCrossTableUpdateAsync(CancellationToken cancellationToken)
-    {
-        var tableNames = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
-        int totalAffected = 0;
-
+        if (_splitTableService != null && _entityInfo.SplitColumn is string split &&
+            (_setColumnValueGetters?.ContainsKey(split) == true || _setColumnSqlExpressions?.ContainsKey(split) == true))
+            throw new InvalidOperationException("Changing the split column requires an explicit MoveSplitTableAsync operation.");
+        var groups = new Dictionary<string, List<T>>(StringComparer.FromComparison(_dbProvider.SplitTableNameComparison));
         if (_entities != null)
         {
-            var entityList = _entities as ICollection<T> ?? _entities.ToArray();
-            if (entityList.Count == 0)
+            var data = _entities as IReadOnlyList<T> ?? _entities.ToArray();
+            if (data.Count == 0)
                 return 0;
-            if (_splitTableService != null && _rowCountSplitTableService != null)
-            {
-                var allowedTables = new HashSet<string>(tableNames, StringComparer.OrdinalIgnoreCase);
-                var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, GetTableName());
-                foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
-                {
-                    var rowTables = await _rowCountSplitTableService.GetTableNamesAsync(timeTableName, _ado, cancellationToken).ConfigureAwait(false);
-                    var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, groupEntities.ToArray(), rowTables, cancellationToken).ConfigureAwait(false);
-                    foreach (var (tableName, routedEntities) in routed)
-                    {
-                        if (allowedTables.Contains(tableName))
-                            totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
-                    }
-                }
-            }
-            else if (_splitTableService != null)
-            {
-                var allowedTables = new HashSet<string>(tableNames, StringComparer.OrdinalIgnoreCase);
-                var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, GetTableName());
-                foreach (var (tableName, groupEntities) in groups)
-                {
-                    if (allowedTables.Contains(tableName))
-                        totalAffected += await ExecuteOnTableAsync(groupEntities, tableName, cancellationToken).ConfigureAwait(false);
-                }
-            }
-            else if (_rowCountSplitTableService != null)
-            {
-                var routed = await SplitTableEntityRouter.RouteAsync<T>(_entityInfo, _dbProvider, _ado, entityList.ToArray(), tableNames, cancellationToken).ConfigureAwait(false);
-                foreach (var (tableName, routedEntities) in routed)
-                    totalAffected += await ExecuteOnTableAsync(routedEntities, tableName, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                throw new InvalidOperationException("Entity-based cross-table updates require a split-table routing service.");
-            }
-            return totalAffected;
+            groups = await SplitTableEntityRouter.RouteSplitAsync(_entityInfo, _dbProvider, _ado, data,
+                GetTableName(), _splitTableContext, _splitTableService, _rowCountSplitTableService,
+                cancellationToken, GetWhereColumns()).ConfigureAwait(false);
         }
-
-        foreach (var tableName in tableNames)
+        else if (_splitTableContext.EnableCrossTable)
         {
-            totalAffected += await ExecuteOnTableAsync(null, tableName, cancellationToken).ConfigureAwait(false);
+            var tables = await GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var table in tables)
+                groups.Add(table, new List<T>());
         }
-
-        return totalAffected;
+        if (groups.Count == 0)
+            return 0;
+        var ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var affected = 0;
+            foreach (var group in groups)
+                affected += await ExecuteOnTableAsync(_entities == null ? null : group.Value, group.Key, cancellationToken).ConfigureAwait(false);
+            if (ownTransaction)
+                await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return affected;
+        }
+        catch
+        {
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>
@@ -1048,7 +983,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <returns>创建的数据库参数。</returns>
     protected virtual DbParameter CreateParameter(string parameterName, object? parameterValue, EntityColumnInfo? column)
     {
-        return _dbProvider.CreateParameter(parameterName, parameterValue ?? DBNull.Value);
+        return _dbProvider.CreateParameter(parameterName, parameterValue ?? DBNull.Value, column);
     }
 
     /// <summary>

@@ -1,322 +1,135 @@
-﻿
-
-using System.Collections.Concurrent;
+using System.Globalization;
 
 namespace TORM;
 
-/// <summary>
-/// 记录数分表服务实现，支持按记录数自动分表
-/// 表名格式：{BaseTableName}_{Index}，如 MyTable_1, MyTable_2
-/// 混合策略时：{TimeTableName}_{Index}，如 MyTable_202401_1, MyTable_202401_2
-/// </summary>
-public sealed class RowCountSplitTableService : IRowCountSplitTableService, IRowCountSplitTableReservationService
+/// <summary>按数据库协调域维护容量；同进程同库客户端共享预留，不把进程内锁视作跨进程容量保证。</summary>
+public sealed class RowCountSplitTableService : IRowCountSplitTableService
 {
+    /// <summary>此策略的每个物理桶容量，参与共享状态键。</summary>
     private readonly int _maxRowCount;
-    private readonly ConcurrentDictionary<string, TableCacheInfo> _tableCache = new();
-    private readonly SemaphoreSlim _reservationLock = new(1, 1);
 
-    /// <summary>
-    /// 构造函数
-    /// </summary>
-    /// <param name="maxRowCount">每个分表的最大记录数</param>
+    /// <summary>容量必须为正数，避免无法推进的写入循环。</summary>
     public RowCountSplitTableService(int maxRowCount)
     {
         if (maxRowCount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxRowCount), "MaxRowCount must be greater than 0");
+            throw new ArgumentOutOfRangeException(nameof(maxRowCount));
         _maxRowCount = maxRowCount;
     }
 
-    /// <summary>
-    /// 每个分表的最大记录数
-    /// </summary>
+    /// <summary>返回当前策略的物理桶容量上限。</summary>
     public int MaxRowCount => _maxRowCount;
 
-    /// <inheritdoc/>
+    /// <summary>内置策略的目录以十进制桶编号命名，允许直接筛选完整目录。</summary>
+    public bool UsesNumericTableSuffix => true;
+
+    /// <summary>读取可写桶而不预留；实际批量写入使用一次性租约。</summary>
     public async Task<string> GetTableNameAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
     {
-        var cacheKey = baseTableName;
-
-        if (_tableCache.TryGetValue(cacheKey, out var cacheInfo))
-        {
-            if (cacheInfo.CurrentCount < _maxRowCount)
-            {
-                return cacheInfo.CurrentTableName;
-            }
-        }
-
-        await _reservationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var state = GetState(baseTableName, ado);
+        await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_tableCache.TryGetValue(cacheKey, out cacheInfo))
-            {
-                if (cacheInfo.CurrentCount < _maxRowCount)
-                {
-                    return cacheInfo.CurrentTableName;
-                }
-            }
-
-            var tableInfo = await GetOrCreateTableInfoAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
-            return tableInfo.CurrentTableName;
+            await InitializeAsync(state, baseTableName, ado, cancellationToken).ConfigureAwait(false);
+            lock (state.Sync)
+                return $"{baseTableName}_{GetAvailableIndex(state)}";
         }
-        finally
-        {
-            _reservationLock.Release();
-        }
+        finally { state.Gate.Release(); }
     }
 
-    /// <inheritdoc/>
-    public async Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
+    /// <summary>只返回真实存在且严格符合前缀和桶编号规则的表，不为读取虚构空桶。</summary>
+    public Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
+        => SplitTableResolver.GetExistingRowTablesAsync(baseTableName, ado, cancellationToken);
+
+    /// <summary>自定义逐块写入通知必须携带数据库归属，避免同名表污染其它数据库。</summary>
+    public void NotifyInserted(string tableName, int count, IAdo ado)
     {
-        using var dbProvider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
-        var dbMaintenance = dbProvider.CreateDbMaintenance(ado);
-
-        if (dbMaintenance != null)
-        {
-            var pattern = $"{baseTableName}_%";
-            var tables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
-            return tables.Count > 0 ? tables : [$"{baseTableName}_1"];
-        }
-
-        return [$"{baseTableName}_1"];
-    }
-
-    /// <summary>
-    /// 通知已插入记录
-    /// </summary>
-    /// <param name="tableName">表名</param>
-    /// <param name="count">插入记录数</param>
-    public void NotifyInserted(string tableName, int count)
-    {
-        if (count <= 0)
+        if (count == 0)
             return;
-
-        var baseTableName = ExtractBaseTableName(tableName);
-        if (baseTableName == null) return;
-
-        var cacheKey = baseTableName;
-        if (_tableCache.TryGetValue(cacheKey, out var cacheInfo))
-        {
-            if (cacheInfo.CurrentTableName == tableName)
-            {
-                Interlocked.Add(ref cacheInfo.CurrentCountField, count);
-            }
-        }
+        var separator = tableName.LastIndexOf('_');
+        if (separator <= 0 || !TryIndex(tableName.AsSpan(separator + 1), out var index))
+            return;
+        var state = GetState(tableName[..separator], ado);
+        lock (state.Sync)
+            state.SetCount(index, Math.Max(0, state.Counts.GetValueOrDefault(index) + count));
     }
 
-    async Task<IReadOnlyList<RowCountTableReservation>> IRowCountSplitTableReservationService.ReserveTablesAsync(
-        string baseTableName,
-        int requestedCount,
-        IAdo ado,
-        CancellationToken cancellationToken)
+    /// <summary>整批预留在同一逻辑表的同步区内完成，多个连接不会分别使用旧计数。</summary>
+    public async Task<IReadOnlyList<IRowCountTableReservation>> ReserveTablesAsync(
+        string baseTableName, int requestedCount, IAdo ado, CancellationToken cancellationToken = default)
     {
         if (requestedCount <= 0)
             return [];
-
-        await _reservationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var state = GetState(baseTableName, ado);
+        await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var result = new List<RowCountTableReservation>();
-            var remaining = requestedCount;
-
-            while (remaining > 0)
+            await InitializeAsync(state, baseTableName, ado, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (state.Sync)
             {
-                var cacheInfo = await GetReservationTableInfoAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
-                var available = _maxRowCount - cacheInfo.CurrentCount;
-                if (available <= 0)
+                var result = new List<IRowCountTableReservation>();
+                try
                 {
-                    cacheInfo = MoveToNextTable(baseTableName, cacheInfo);
-                    available = _maxRowCount;
+                    while (requestedCount > 0)
+                    {
+                        var index = GetAvailableIndex(state);
+                        var current = state.Counts.GetValueOrDefault(index);
+                        var count = Math.Min(requestedCount, _maxRowCount - current);
+                        state.SetCount(index, current + count);
+                        result.Add(new RowCountTableReservation($"{baseTableName}_{index}", count, state, index));
+                        requestedCount -= count;
+                    }
+                    return result;
                 }
-
-                var reservedCount = Math.Min(remaining, available);
-                cacheInfo.CurrentCountField += reservedCount;
-                result.Add(new RowCountTableReservation(cacheInfo.CurrentTableName, reservedCount));
-                remaining -= reservedCount;
-            }
-
-            return result;
-        }
-        finally
-        {
-            _reservationLock.Release();
-        }
-    }
-
-    void IRowCountSplitTableReservationService.ReleaseReservation(string tableName, int count)
-    {
-        if (count <= 0)
-            return;
-
-        var baseTableName = ExtractBaseTableName(tableName);
-        if (baseTableName == null)
-            return;
-
-        if (!_tableCache.TryGetValue(baseTableName, out var cacheInfo) ||
-            !string.Equals(cacheInfo.CurrentTableName, tableName, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        int current;
-        int updated;
-        do
-        {
-            current = cacheInfo.CurrentCountField;
-            updated = Math.Max(0, current - count);
-        }
-        while (Interlocked.CompareExchange(ref cacheInfo.CurrentCountField, updated, current) != current);
-    }
-
-    private async Task<TableCacheInfo> GetOrCreateTableInfoAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)
-    {
-        if (_tableCache.TryGetValue(baseTableName, out var existingCache))
-        {
-            if (existingCache.CurrentCount < _maxRowCount)
-            {
-                return existingCache;
-            }
-        }
-
-        var (maxIndex, maxCount) = await GetTableStatsAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
-
-        string targetTableName;
-        int targetCount;
-
-        if (maxIndex == 0)
-        {
-            targetTableName = $"{baseTableName}_1";
-            targetCount = 0;
-        }
-        else if (maxCount >= _maxRowCount)
-        {
-            var newIndex = maxIndex + 1;
-            targetTableName = $"{baseTableName}_{newIndex}";
-            targetCount = 0;
-        }
-        else
-        {
-            targetTableName = $"{baseTableName}_{maxIndex}";
-            targetCount = maxCount;
-        }
-
-        var cacheInfo = new TableCacheInfo
-        {
-            CurrentTableName = targetTableName,
-            CurrentCountField = targetCount
-        };
-
-        _tableCache[baseTableName] = cacheInfo;
-
-        return cacheInfo;
-    }
-
-    private async Task<TableCacheInfo> GetReservationTableInfoAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)
-    {
-        if (_tableCache.TryGetValue(baseTableName, out var existingCache))
-        {
-            return existingCache;
-        }
-
-        return await GetOrCreateTableInfoAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
-    }
-
-    private TableCacheInfo MoveToNextTable(string baseTableName, TableCacheInfo currentCache)
-    {
-        var currentIndex = ExtractTableIndex(currentCache.CurrentTableName, baseTableName);
-        var nextIndex = currentIndex > 0 ? currentIndex + 1 : 1;
-        var nextCache = new TableCacheInfo
-        {
-            CurrentTableName = $"{baseTableName}_{nextIndex}",
-            CurrentCountField = 0
-        };
-        _tableCache[baseTableName] = nextCache;
-        return nextCache;
-    }
-
-    private static async Task<(int MaxIndex, int MaxCount)> GetTableStatsAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken)
-    {
-        int maxIndex = 0;
-        int maxCount = 0;
-
-        using var dbProvider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
-        var dbMaintenance = dbProvider.CreateDbMaintenance(ado);
-
-        if (dbMaintenance == null)
-        {
-            return (0, 0);
-        }
-
-        try
-        {
-            var pattern = $"{baseTableName}_%";
-            var tables = await dbMaintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);
-
-            foreach (var tableName in tables)
-            {
-                var index = ExtractTableIndex(tableName, baseTableName);
-                if (index > maxIndex)
+                catch
                 {
-                    maxIndex = index;
+                    foreach (var lease in result)
+                        lease.ReleasePending();
+                    throw;
                 }
             }
         }
-        catch
+        finally { state.Gate.Release(); }
+    }
+
+    /// <summary>共享键包含物理逻辑前缀和容量，数据库及连接选项由协调域隔离。</summary>
+    private RowCountTableState GetState(string baseTableName, IAdo ado)
+        => SplitTableRuntime.Get(ado).RowCounts.GetOrAdd((baseTableName, _maxRowCount), static key => new RowCountTableState(key.Limit));
+
+    /// <summary>优先回填失败预留留下的空位，没有空位时再推进编号。</summary>
+    private int GetAvailableIndex(RowCountTableState state)
+    {
+        if (state.WritableIndexes.Count > 0)
+            return state.WritableIndexes.Min;
+        return state.Counts.Count == 0 ? 1 : checked(state.HighestIndex + 1);
+    }
+
+    /// <summary>只统计实际最新桶；数据库错误和取消不能被解释成空表。</summary>
+    private async Task InitializeAsync(RowCountTableState state, string baseTableName, IAdo ado, CancellationToken cancellationToken)
+    {
+        if (state.Initialized)
+            return;
+        var tables = await GetTableNamesAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);
+        var latest = -1;
+        foreach (var table in tables)
+            if (TryIndex(table.AsSpan(baseTableName.Length + 1), out var index))
+                latest = Math.Max(latest, index);
+        var count = 0;
+        if (latest >= 0)
         {
+            using var provider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
+            var scalar = await ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {provider.QuoteName($"{baseTableName}_{latest}")}", null, cancellationToken).ConfigureAwait(false);
+            count = scalar is null or DBNull ? 0 : Convert.ToInt32(scalar);
         }
-
-        if (maxIndex > 0)
+        lock (state.Sync)
         {
-            var countSql = BuildCountSql($"{baseTableName}_{maxIndex}", dbProvider);
-            try
-            {
-                var result = await ado.ExecuteScalarAsync(countSql, null, cancellationToken).ConfigureAwait(false);
-                maxCount = result == null ? 0 : Convert.ToInt32(result);
-            }
-            catch
-            {
-                maxCount = 0;
-            }
+            if (latest >= 0)
+                state.SetCount(latest, count);
+            state.Initialized = true;
         }
-
-        return (maxIndex, maxCount);
     }
 
-    private static int ExtractTableIndex(string fullTableName, string baseTableName)
-    {
-        var prefix = $"{baseTableName}_";
-        if (!fullTableName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            return 0;
-
-        var indexPart = fullTableName.AsSpan(prefix.Length);
-        if (int.TryParse(indexPart, out var index))
-            return index;
-
-        return 0;
-    }
-
-    private static string? ExtractBaseTableName(string fullTableName)
-    {
-        var lastUnderscoreIndex = fullTableName.LastIndexOf('_');
-        if (lastUnderscoreIndex <= 0)
-            return null;
-
-        var indexPart = fullTableName.AsSpan(lastUnderscoreIndex + 1);
-        if (int.TryParse(indexPart, out _))
-            return fullTableName.Substring(0, lastUnderscoreIndex);
-
-        return null;
-    }
-
-    private static string BuildCountSql(string tableName, IDbProvider dbProvider)
-    {
-        var quotedTableName = dbProvider.QuoteName(tableName);
-        return $"SELECT COUNT(*) FROM {quotedTableName}";
-    }
-
-    private sealed class TableCacheInfo
-    {
-        public string CurrentTableName = string.Empty;
-        public int CurrentCountField;
-        public int CurrentCount => CurrentCountField;
-    }
+    /// <summary>拒绝正负号、空白和负数，只接受十进制桶编号。</summary>
+    private static bool TryIndex(ReadOnlySpan<char> suffix, out int index)
+        => int.TryParse(suffix, NumberStyles.None, CultureInfo.InvariantCulture, out index) && index >= 0;
 }

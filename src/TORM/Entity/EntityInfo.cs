@@ -2,6 +2,8 @@
 
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 
 using TUtility.StringExtension;
 
@@ -92,7 +94,7 @@ public sealed class EntityInfo
             EntityType = EntityType,
             TableName = tableName,
             Columns = Columns,
-            ColumnNameKeys = ColumnNameKeys, // 复用原实例的列映射字典，避免重建
+            ColumnNameKeys = ColumnNameKeys,
             ParameterColumnKeys = ParameterColumnKeys,
             PrimaryKeys = PrimaryKeys,
             NonPrimaryKeys = NonPrimaryKeys,
@@ -100,8 +102,22 @@ public sealed class EntityInfo
             SplitColumn = SplitColumn,
             MaxRowCount = MaxRowCount,
             ConfigId = ConfigId,
-            Indexes = Indexes,
+            Indexes = Indexes.Select(index => new EntityIndexInfo
+            {
+                Name = GetPhysicalIndexName(index.LogicalName ?? index.Name, tableName),
+                LogicalName = index.LogicalName ?? index.Name,
+                Columns = index.Columns,
+                IsUnique = index.IsUnique,
+                OrderByTypes = index.OrderByTypes
+            }).ToArray(),
         };
+    }
+
+    /// <summary>将索引绑定到物理表，并在最短标识符预算内保留稳定摘要，防止全库同名冲突。</summary>
+    private static string GetPhysicalIndexName(string logicalName, string tableName)
+    {
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(logicalName + "\0" + tableName)));
+        return string.Concat("IX_", digest.AsSpan(0, 32));
     }
     /// <summary>
     /// 构建列名到实体列信息的字典，用于 O(1) 查找

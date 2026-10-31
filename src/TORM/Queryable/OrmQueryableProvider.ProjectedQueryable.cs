@@ -114,8 +114,12 @@ public partial class OrmQueryableProvider<T> where T : class
         /// <inheritdoc/>
         public (string Sql, Dictionary<string, object?> Parameters) ToSql()
         {
-            return _source.BuildSelectSql();
+            return _source.ToSql();
         }
+
+        /// <summary>保留当前投影及聚合配置，只异步解析物理数据源。</summary>
+        public Task<(string Sql, Dictionary<string, object?> Parameters)> ToSqlAsync(CancellationToken cancellationToken = default)
+            => _source.ToSqlAsync(cancellationToken);
 
 
         public async Task<List<TTarget>> ToListAsync(CancellationToken cancellationToken = default)
@@ -149,7 +153,9 @@ public partial class OrmQueryableProvider<T> where T : class
             if (pageNumber < 1) pageNumber = 1;
             if (pageSize < 1) pageSize = 10;
 
-            var total = await _source.CountAsync(cancellationToken).ConfigureAwait(false);
+            var tables = _source._splitTableContext.EnableCrossTable
+                ? await _source.GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false) : null;
+            var total = await _source.CountAsync(tables, cancellationToken).ConfigureAwait(false);
 
             var oldSkip = _source._skip;
             var oldTake = _source._take;
@@ -158,7 +164,8 @@ public partial class OrmQueryableProvider<T> where T : class
                 _source._skip = (pageNumber - 1) * pageSize;
                 _source._take = pageSize;
 
-                var records = await ToListAsync(cancellationToken).ConfigureAwait(false);
+                var records = new List<TTarget>();
+                using var reader = await ToDatas(records, cancellationToken, tables).ConfigureAwait(false);
 
                 var pages = (int)System.Math.Ceiling(total / (double)pageSize);
 
@@ -179,55 +186,44 @@ public partial class OrmQueryableProvider<T> where T : class
                 _source._take = oldTake;
             }
         }
-        private async Task<DbDataReader> ToDatas(ICollection<TTarget> result, CancellationToken cancellationToken)
+        /// <summary>投影分页复用物理目录；转换或取消失败时释放读取器，防止连接继续被未完成命令占用。</summary>
+        private async Task<DbDataReader> ToDatas(ICollection<TTarget> result, CancellationToken cancellationToken, IReadOnlyList<string>? tables = null)
         {
-            var (sql, parameters) = await BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
+            var (sql, parameters) = await _source.BuildExecutionSqlAsync(cancellationToken, tables).ConfigureAwait(false);
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            // 单列选择：当 selectColumns 只有1列，且没有复杂投影映射或聚合函数时，直接读取第一列
-            if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null) && IsScalarResultType())
+            try
             {
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null) && IsScalarResultType())
                 {
-                    var entity = reader.GetValue(0)!;
-                    // 空表或空分组的 SUM/MAX/MIN/AVG 返回 NULL，按 SQL 语义保持无行，使 FirstAsync 返回可空默认值而不是 0。
-                    if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
-                        continue;
-                    var targetType = castType ?? _targetType;
-                    if (targetType != null && entity.GetType() != targetType)
-                        entity = entity.ChangeTypeEx(targetType);
-                    result.Add((TTarget)entity!);
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        var entity = reader.GetValue(0)!;
+                        if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
+                            continue;
+                        var targetType = castType ?? _targetType;
+                        if (targetType != null && entity.GetType() != targetType)
+                            entity = entity.ChangeTypeEx(targetType);
+                        result.Add((TTarget)entity!);
+                    }
+                }
+                else
+                {
+                    var columnMap = BuildColumnMap();
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        var entity = Activator.CreateInstance<TTarget>();
+                        _source.ReadEntity(reader, entity, columnMap);
+                        result.Add(entity);
+                    }
                 }
                 return reader;
             }
-            else
+            catch
             {
-                var columnMap = BuildColumnMap();
-
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    var entity = Activator.CreateInstance<TTarget>();
-                    _source.ReadEntity(reader, entity, columnMap);
-                    result.Add(entity);
-                }
+                await reader.DisposeAsync().ConfigureAwait(false);
+                throw;
             }
-
-            return reader;
-        }
-
-        /// <summary>
-        /// 为投影查询生成单表或跨分表的统一SQL，保证排序、去重和分页只应用一次。
-        /// </summary>
-        private async Task<(string Sql, Dictionary<string, object?> Parameters)> BuildExecutionSqlAsync(CancellationToken cancellationToken)
-        {
-            if (_source._splitTableContext.EnableCrossTable && (_source._splitTableService != null || _source._rowCountSplitTableService != null))
-            {
-                var tableNames = await _source.GetSplitTableNamesAsync(cancellationToken).ConfigureAwait(false);
-                if (tableNames.Count > 0)
-                    return (_source.BuildUnionAllSql(tableNames, out var parameters), parameters);
-            }
-
-            return _source.BuildSelectSql();
         }
 
         public async Task<TTarget?> FirstAsync(CancellationToken cancellationToken = default)
@@ -244,21 +240,20 @@ public partial class OrmQueryableProvider<T> where T : class
             }
         }
 
+        /// <summary>流式投影与列表使用相同 SQL 和空聚合规则，在退出枚举时释放读取器。</summary>
         public virtual async IAsyncEnumerable<TTarget> ToAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             if (_source._take == 0)
                 yield break;
 
-            var (sql, parameters) = await BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
+            var (sql, parameters) = await _source.BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-            // 单列选择：当 selectColumns 只有1列，且没有复杂投影映射或聚合函数时，直接读取第一列
             if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null) && IsScalarResultType())
             {
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = reader.GetValue(0)!;
-                    // 空表或空分组的 SUM/MAX/MIN/AVG 返回 NULL，按 SQL 语义保持无行，与 ToDatas 的聚合空集处理一致。
                     if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
                         continue;
                     var targetType = castType ?? _targetType;

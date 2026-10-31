@@ -12,6 +12,9 @@ public sealed class EntityIndexInfo
     /// </summary>
     public string Name { get; init; } = string.Empty;
 
+    /// <summary>保留模型中的索引名称，使重复切换物理表时仍生成同一个确定名称。</summary>
+    internal string? LogicalName { get; init; }
+
     /// <summary>
     /// 索引包含的列名列表
     /// </summary>

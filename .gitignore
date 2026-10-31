@@ -362,3 +362,4 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 /TORM功能审计与演进方案.md
+/TORM分表审查与优化方案.md

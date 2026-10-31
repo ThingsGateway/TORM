@@ -82,6 +82,8 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
     /// <inheritdoc/>
     public override async Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return await BulkModifyWithSplitTableAsync(entities, false, cancellationToken).ConfigureAwait(false);
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
@@ -145,6 +147,8 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
     /// <remarks>临时表保留全部源列，冲突更新可直接读取仅更新列。</remarks>
     public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return await BulkModifyWithSplitTableAsync(entities, true, cancellationToken).ConfigureAwait(false);
         var keyColumns = GetWhereColumns();
         var updateColumns = GetUpdateColumns(keyColumns);
         if (updateColumns.Length == 0)
@@ -262,7 +266,9 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
         for (int i = 0; i < primaryKeys.Count; i++)
         {
             if (i > 0) sb.Append(" AND ");
-            sb.Append($"\"{GetTableName()}\".\"{primaryKeys[i].ColumnName}\" = s.\"{primaryKeys[i].ColumnName}\"");
+            var left = _dbProvider.QuoteName(GetTableName()) + "." + _dbProvider.QuoteName(primaryKeys[i].ColumnName);
+            var right = "s." + _dbProvider.QuoteName(primaryKeys[i].ColumnName);
+            sb.Append(primaryKeys[i].IsNullable ? _dbProvider.SqlBuilder.GetNullSafeEqualityExpression(left, right) : left + " = " + right);
         }
         return sb.ToString();
     }

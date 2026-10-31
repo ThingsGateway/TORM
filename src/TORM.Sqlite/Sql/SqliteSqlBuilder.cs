@@ -9,6 +9,9 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteSqlBuilder : SqlBuilderBase
 {
+    /// <summary>SQLite 的 IS 保留列排序规则和索引比较，同时把两个空值视为相同条件键。</summary>
+    public override string GetNullSafeEqualityExpression(string left, string right) => $"{left} IS {right}";
+
     /// <summary>
     /// 构造函数
     /// </summary>

@@ -17,4 +17,11 @@ public sealed class MySqlCodeFirst : CodeFirstBase
         : base(ado, dbProvider, dbMaintenance)
     {
     }
+
+    /// <summary>建表、加列和索引变更会隐式提交，调用方必须在外部事务开始前完成结构准备。</summary>
+    protected override void EnsureSchemaChangeAllowed()
+    {
+        if (Ado.Transaction != null)
+            throw new InvalidOperationException("Prepare table columns and indexes before starting a MySQL transaction; DDL would implicitly commit it.");
+    }
 }

@@ -42,6 +42,8 @@ public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <inheritdoc/>
     public override Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return BulkModifyWithSplitTableAsync(entities, false, cancellationToken);
         var updatable = _dbProvider.CreateUpdatable<T>(_ado, entities);
         if (_tableNameOverride != null)
             updatable.As(_tableNameOverride);
@@ -60,6 +62,8 @@ public class SqliteBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <inheritdoc/>
     public override Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable)
+            return BulkModifyWithSplitTableAsync(entities, true, cancellationToken);
         var savable = _dbProvider.CreateSavable<T>(_ado, entities);
         if (_tableNameOverride != null)
             savable.As(_tableNameOverride);

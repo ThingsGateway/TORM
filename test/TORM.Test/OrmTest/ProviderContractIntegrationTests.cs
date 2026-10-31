@@ -200,7 +200,7 @@ public sealed class ProviderContractIntegrationTests : OrmTestBase
     public async Task IndexPolicy_CodeFirst_RebuildsMismatchedDefinition(DatabaseType dbType, string connectionString)
     {
         const string tableName = "contract_index_rebuild";
-        const string indexName = "IX_contract_Code_Name";
+        var indexName = EntityInfo.GetEntityInfo<IndexPolicyEntity>().WithTableName(tableName).Indexes.Single().Name;
         using var db = await CreateClient(dbType, connectionString);
         try
         {

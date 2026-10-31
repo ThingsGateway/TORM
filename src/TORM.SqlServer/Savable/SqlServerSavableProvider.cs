@@ -17,6 +17,8 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableEnabled)
+            return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
         var entityList = _entities as ICollection<T> ?? _entities.ToArray();
         if (entityList.Count == 0)
             return 0;
@@ -50,7 +52,7 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
                     {
                         var column = insertColumns[col];
                         var value = GetConvertedValue(entity, column);
-                        dbParameters[paramIndex++] = _dbProvider.CreateParameter($"@{column.ColumnName}_{row}", value ?? DBNull.Value);
+                        dbParameters[paramIndex++] = _dbProvider.CreateParameter($"@{column.ColumnName}_{row}", value ?? DBNull.Value, column);
                     }
                 }
 

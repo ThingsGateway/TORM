@@ -63,6 +63,38 @@ public sealed class SqliteProvider : IDbProvider
     public string QuoteRight => "\"";
 
     /// <inheritdoc/>
+    public int MaxParametersPerCommand => 900;
+
+    /// <inheritdoc/>
+    public int MaxUnionAllTerms => 400;
+
+    /// <summary>本地往返便宜，先探测首表避免常用记录每次编译和分配整段百表联合查询。</summary>
+    public int InitialSplitLookupTables => 1;
+
+    /// <summary>SQLite 的表标识符不区分大小写，与驱动解析规则一致。</summary>
+    public StringComparison SplitTableNameComparison => StringComparison.OrdinalIgnoreCase;
+
+    /// <summary>文件句柄在异步事务完成时释放；具体文件身份由 SQLite 驱动解析。</summary>
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+        => SqliteSplitTableWriteLock.AcquireAsync(ado, baseTableName, cancellationToken);
+
+    /// <summary>SQLite 标识符不区分大小写，同一物理表的不同写法必须竞争同一个文件锁。</summary>
+    public string GetSplitTableWriteLockKey(string baseTableName) => baseTableName.ToUpperInvariant();
+
+    /// <summary>由驱动规范化连接串别名并保留 TORM 日志选项，同一文件共享容量，内存库仍按连接隔离。</summary>
+    public string? GetSplitTableStorageIdentity(string connectionString)
+    {
+        var options = SqliteDbMaintenance.NormalizeConnectionString(connectionString);
+        var builder = new SqliteConnectionStringBuilder(options.CleanedConnectionString);
+        var source = builder.DataSource;
+        if (source.Length == 0 || source.Contains(":memory:", StringComparison.OrdinalIgnoreCase) || builder.Mode == SqliteOpenMode.Memory)
+            return null;
+        if (!source.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            builder.DataSource = Path.GetFullPath(source);
+        return $"{builder.ConnectionString}|{options.JournalMode}|{options.Synchronous}";
+    }
+
+    /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)
     {
         var cleanedConnectionString = SqliteDbMaintenance.CleanConnectionString(connectionString);

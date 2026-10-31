@@ -1,5 +1,7 @@
 # TORM 当前变更测试矩阵
 
+最新全部 Git 更改复审验证（2026-10-31）：net10.0 使用 `Category!=ExternalDatabase` 执行项目级测试，4001 项通过、0 失败、0 跳过，包含 SQLite、MySQL、PostgreSQL、SQL Server 真实回归；最终定向 156 项全部通过，已包含在完整回归中，不重复累加。本轮新增游标/时间桶参数重名及 SQLite 清空表别名的 18 个实例；修复前 SQLite 边界集合真实复现 3 失败、3 通过。首次四库定向有 15 项因 SQL Server 夹具未预建测试库失败，修正夹具准备后同一套定向全部通过，失败记录保留。net8.0 核心及四个关系型实现库构建均为 0 警告、0 错误。详细修复、14 项性能实测和验证边界维护在 [分表审查与优化报告第 15 节](E:/tgall/src/TORM/TORM分表审查与优化方案.md)。QuestDB、IoTDB、TDengine 的外部服务测试不在本轮执行范围。
+
 | 变更范围 | 直接覆盖测试 |
 |---|---|
 | `IDbProvider`、MySQL/PostgreSQL/SQL Server 标识符长度 | `IdentifierPolicy_AllProviders_EnforcesCurrentContract` |
@@ -44,6 +46,35 @@
 | QuestDB CSV 空输入、批次切分、字段转义、超大字段和临时文件清理 | `CsvWriter_EmptyInputAndInvalidBatchSize_AreHandledLocally`、`CsvWriter_MultipleBatches_StreamsEscapedFieldsAndPreservesCounts`、`CsvWriter_LargeField_StreamsCompleteRowWithoutTemporaryLeak`、`CsvWriter_RejectedRows_ThrowsAndDeletesTemporaryFile` |
 | SQL Server、MySQL、PostgreSQL 原生 BulkMerge 对仅更新插入忽略列的覆盖 | `BulkMerge_OnlyIgnoreInsertColumn_UsesNativeMergePath` |
 | QuestDB/TDengine 去 ORM/ADO 结构门禁 | `NativeTimeSeriesPackages_ShouldNotContainRelationalProviderShells` |
+| 分表目录严格身份、近似表隔离、数据库键比较 | `Routing_RejectsWildcardNeighbors_AndPreservesDatabaseKeyEquality`、`SplitGlobalQueries_ExecuteOnEveryProvider` |
+| 分表原生 Bulk、同月份新键合并、跨表原子写入 | `BulkAndIdentity_UsePhysicalTables`、`SplitNativeBulk_RespectsRoutingAndAtomicDataWrites`、`FailedBatch_ReleasesEveryReservation_AndRollsBackEarlierTables` |
+| 全局聚合、Distinct、加权平均、聚合前分页及未投影排序列 | `Aggregate_UsesGlobalRows_DistinctAndExplicitPaging`、`SplitGlobalQueries_ExecuteOnEveryProvider` |
+| 物理表独立唯一索引、稳定命名、清空保留触发器和约束 | `UniqueIndexes_AreIndependent_AndSurviveTruncate`、`IndexPolicy_CodeFirst_RebuildsMismatchedDefinition` |
+| 空目录、超过 10000 周期、最大日期、混合倒置范围、501 表及无排序深分页 | `EmptyDirectories_DoNotProbeLogicalOrInventedTables`、`TimeRanges_IncludeLateTables_AndMaximumDate`、`ManyTables_RespectProviderUnionBudget` |
+| 同库副本/根客户端共享容量、真实并发、整批租约及准备失败 | `Capacity_IsSharedAcrossConnections`、`PreparationFailure_ReleasesWholeBatchBeforeStartingTransaction`、`FailedBatch_ReleasesEveryReservation_AndRollsBackEarlierTables` |
+| 分表取消、外部事务回滚/释放、未知提交与回调异常隔离 | `Cancellation_ReleasesReservationsAndRollsBackData`、`ExternalRollback_RestoresCapacityAndInitialization`、`CanceledCommit_ReportsUnknownAndRetainsCapacityConservatively`、`SplitCapacity_FollowsExternalTransactionOutcome` |
+| 分表维护、禁用时间策略、SQL 预算、目录刷新与 WAL 保留 | `MaintenanceAndDisabledTime_UseEffectivePhysicalStrategy`、`HotPaths_StayWithinSqlBudgets_AndRefreshExternalDdl`、`DbMaintenance_SqliteConnectionStringOptions_AppliesJournalModeAndSynchronous` |
+| MySQL 原生加载警告失败、缺表/缺索引不隐式提交外部事务 | `SplitNativeBulk_RespectsRoutingAndAtomicDataWrites`、`SplitCapacity_FollowsExternalTransactionOutcome` |
+| SQL Server 空二进制参数、四库投影失败后连接可继续使用 | `Parameters_ShouldPreserveBinaryAcrossInsertUpdateAndQuery`、`SplitGlobalQueries_ExecuteOnEveryProvider` |
+| 物理 SQL 异步预览、安全时间裁剪、捕获变量及布尔包装不漏表 | `PreviewAndPruning_UsePhysicalTablesAndSafeDateBounds`、`CompletionContracts_ExecuteOnEveryProvider` |
+| 无总数游标、跨表重复键、完整复合键、空二进制键及非法令牌 | `CursorPaging_UsesPhysicalTableAndCompleteKeyWithoutCount`、`CursorPaging_RoundTripsEmptyAndBinaryKeys`、`CompletionContracts_ExecuteOnEveryProvider` |
+| 四库游标内部参数与调用方带前缀/无前缀同名参数避让，逐页完整性 | `CursorPaging_PreservesCallerParameterNames`（8 个实例） |
+| 四库时间桶内部宽度参数与调用方带前缀/无前缀同名参数避让，过滤及聚合结果 | `TimeBuckets_PreserveCallerParameterNames`（8 个实例） |
+| SQLite 同名/大写表名别名清空行、复位自增序列 | `SqliteTruncate_ResetsRowsAndIdentityThroughTableAlias`（2 个实例） |
+| Savable 分表、全已有键的原子回滚、显式搬移及拒绝隐式修改分表列 | `ExistingOnlyMergeAndSavable_RollBackEveryPhysicalTable`、`ExplicitMove_IsAtomicAndPreservesIdentity`、`CompletionContracts_ExecuteOnEveryProvider` |
+| 自定义公开租约的错误分配、在途容量归属及首匹配桶顺序 | `PublicReservations_RejectInvalidAllocationAndRetainInFlightCapacity`、`DuplicateKeys_KeepFirstEntityRoutingTarget` |
+| 协调写入的外部事务重入、取消等待、服务器物理会话淘汰 | `CoordinatedWrites_CancelWaiterWithoutReleasingOwner`、`ServerCoordination_DiscardsPhysicalSessionAndKeepsOwner`、`CompletionContracts_ExecuteOnEveryProvider` |
+| PostgreSQL/SQL Server 非默认 schema、PostgreSQL 大小写缓存邻表、SQL Server 引号及最大长度表名 | `CompletionContracts_ExecuteOnEveryProvider` |
+| 显式结构同步保留同表及其它表的活动预留 | `ExplicitSchemaSync_PreservesOutstandingReservations` |
+| 无排序实体浅页不统计历史表、跨空表及筛选未命中继续读取 | `ShallowReads_DoNotCountHistoricalTables` |
+| 可空条件分类、空整数参数类型、四库普通更新/Savable/BulkUpdate/BulkMerge | `NullableRoutingKeys_RecognizeExistingRows`、`NullableKeys_ModifyThroughEverySplitEntry` |
+| 大批次容量索引、旧桶回收、部分配额、重复收尾 | `Reservations_ReuseReleasedBucketsAndPartialCapacity` |
+| SQLite 大小写别名共享额度、PostgreSQL 大小写邻表维护隔离 | `SqliteTableCase_SharesOutstandingCapacity`、`Maintenance_PreservesOtherLogicalTableReservations` |
+| 自定义数字命名策略通过能力契约解析混合目录 | `CustomNumericStrategy_UsesHybridCatalogContract` |
+| 四库空目录数值聚合、日期列投影及实际执行异步 SQL 预览 | `EmptyCatalog_ExecutesTypedAggregatesAndProjections` |
+| 四库误传邻表不删除目标索引、SQLite 大小写名称与同名临时索引隔离 | `DropIndex_PreservesIndexesOwnedByAnotherTable`、`SqliteDropIndex_DoesNotDeleteShadowingTemporaryIndex` |
+| SQLite 三种标准连接串别名在双客户端预热后共享容量，并保留 WAL | `SqliteConnectionAliases_ShareCapacityAndPreserveWal`（3 个实例） |
+| 四库自定义目录条件更新、删除，PostgreSQL 大小写邻表保持独立 | `ConditionalMutations_RespectCustomCatalogNames`（8 个实例） |
 
 ## Gateway 时序层补充覆盖
 
@@ -71,6 +102,9 @@
 - `src/TORM/CodeFirst/CodeFirstBase.cs`、`src/TORM/DbMaintenance/IDbMaintenance.cs`、`src/TORM/DbMaintenance/DbMaintenanceBase.cs`：表名覆盖和索引契约测试。
 - `src/TORM.MySql/DbMaintenance/MySqlDbMaintenance.cs`、`src/TORM.PostgreSql/DbMaintenance/PostgreSqlDbMaintenance.cs`、`src/TORM.SqlServer/DbMaintenance/SqlServerDbMaintenance.cs`、`src/TORM.Sqlite/DbMaintenance/SqliteDbMaintenance.cs`：四库新增列、索引读取和重建测试。
 - `src/TORM.MySql/Ado/DbProvider/MySqlProvider.cs`、`src/TORM.PostgreSql/Ado/DbProvider/PostgreSqlProvider.cs`、`src/TORM.SqlServer/Ado/DbProvider/SqlServerProvider.cs`：数据库标识符长度测试。
+- `src/TORM/SplitTable/SplitTableRuntime.cs`、`RowCountTableState.cs`、`RowCountTableReservation.cs`、`SplitTableWriteExecutor.cs`、`SplitTableSqlBuilder.cs`：分表容量、事务、SQL预算、目录失效及大量表全局查询测试。
+- `src/TORM.Sqlite/Ado/DbProvider/SqliteProvider.cs`、`src/TORM.Sqlite/CodeFirst/SqliteCodeFirst.cs`、`src/TORM.MySql/CodeFirst/MySqlCodeFirst.cs`：实现库承担存储身份、连接级初始化及DDL事务规则；真实文件WAL、隔离容量和MySQL事务测试。
+- `src/TORM.MySql/BulkCopy/MySqlBulkLoadException.cs`、`src/TORM.SqlServer/Savable/SqlServerSavableProvider.cs`：原生加载警告进入回滚和按列参数类型绑定。
 - `src/TORM.IoTDB/Attributes/IoTdbColumnAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbDeviceAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbMeasurementAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbTableAttribute.cs`、`src/TORM.IoTDB/Attributes/IoTdbTimestampAttribute.cs`：双模型映射和错误模型测试。
 - `src/TORM.IoTDB/IoTdbClient.cs`、`src/TORM.IoTDB/IoTdbModel.cs`、`src/TORM.IoTDB/IoTdbConnectionOptions.cs`、`src/TORM.IoTDB/IoTdbConnectionStringBuilder.cs`、`src/TORM.IoTDB/IoTdbIdentifier.cs`：连接串、模型互斥、标识符和安全诊断测试。
 - `src/TORM.IoTDB/IoTdbDataType.cs`、`src/TORM.IoTDB/IoTdbColumnCategory.cs`、`src/TORM.IoTDB/IoTdbValueConverter.cs`、`src/TORM.IoTDB/IoTdbSqlLiteralEncoder.cs`：类型映射、TAG约束、UTC毫秒和字面量测试。

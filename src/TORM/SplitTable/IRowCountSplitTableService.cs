@@ -7,6 +7,13 @@ namespace TORM;
 /// </summary>
 public interface IRowCountSplitTableService
 {
+    /// <summary>物理名称严格为逻辑前缀加非负十进制编号时可一次筛选真实目录，混合时间桶也无需逐桶查询；其它命名由服务自行解析。</summary>
+    bool UsesNumericTableSuffix => false;
+
+    /// <summary>一次预留整个输入批次；失败时由实现释放全部已发放额度，不得返回部分分配结果。</summary>
+    Task<IReadOnlyList<IRowCountTableReservation>> ReserveTablesAsync(
+        string baseTableName, int requestedCount, IAdo ado, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// 每个分表的最大记录数
     /// </summary>
@@ -31,22 +38,10 @@ public interface IRowCountSplitTableService
     Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 通知服务指定表已插入指定数量的记录（用于优化缓存）
+    /// 通知指定数据库中表的行数变化，正数表示插入，负数表示事务回滚归还。
     /// </summary>
     /// <param name="tableName">表名</param>
-    /// <param name="count">插入的记录数</param>
-    void NotifyInserted(string tableName, int count);
-}
-
-internal readonly record struct RowCountTableReservation(string TableName, int Count);
-
-internal interface IRowCountSplitTableReservationService
-{
-    Task<IReadOnlyList<RowCountTableReservation>> ReserveTablesAsync(
-        string baseTableName,
-        int requestedCount,
-        IAdo ado,
-        CancellationToken cancellationToken = default);
-
-    void ReleaseReservation(string tableName, int count);
+    /// <param name="count">插入为正数，回滚归还为负数。</param>
+    /// <param name="ado">行数变化所归属的数据库连接。</param>
+    void NotifyInserted(string tableName, int count, IAdo ado);
 }

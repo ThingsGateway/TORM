@@ -1,4 +1,4 @@
-﻿
+
 #pragma warning disable CA2100 // 检查 SQL 查询是否存在安全漏洞
 
 using System.Data;
@@ -19,6 +19,10 @@ public class AdoProvider : IAdo
     protected IDbProvider DbProvider { get; }
     private DbTransaction? _transaction;
     private int _disposed;
+    /// <summary>事务结束前保留相关分表状态的确认动作，完成后一次性释放引用。</summary>
+    private List<Action<TransactionOutcome>>? _transactionCompletions;
+    /// <summary>异步资源在同步状态确认之后释放，跨进程锁不能早于容量及初始化状态完成。</summary>
+    private List<Func<TransactionOutcome, ValueTask>>? _asyncTransactionCompletions;
 
     /// <summary>
     /// 构造函数
@@ -40,6 +44,46 @@ public class AdoProvider : IAdo
 
     /// <inheritdoc/>
     public DbTransaction? Transaction => _transaction;
+
+    /// <summary>当前连接串行执行事务，状态确认必须归属现存事务，不能登记到下一次事务。</summary>
+    public void EnlistTransactionCompletion(Action<TransactionOutcome> completion)
+    {
+        ArgumentNullException.ThrowIfNull(completion);
+        if (_transaction == null)
+            throw new InvalidOperationException("No active transaction to enlist.");
+        (_transactionCompletions ??= new()).Add(completion);
+    }
+
+    /// <summary>异步参与者属于当前活动事务，不能挂到后续事务或在后台脱离连接生命周期。</summary>
+    public void EnlistTransactionCompletionAsync(Func<TransactionOutcome, ValueTask> completion)
+    {
+        ArgumentNullException.ThrowIfNull(completion);
+        if (_transaction == null)
+            throw new InvalidOperationException("No active transaction to enlist.");
+        (_asyncTransactionCompletions ??= new()).Add(completion);
+    }
+
+    /// <summary>先分离登记列表，再通知所有参与者，避免用户回调异常阻止其它状态释放。</summary>
+    private async Task CompleteTransactionAsync(bool committed, bool outcomeKnown = true)
+    {
+        var callbacks = _transactionCompletions;
+        var asyncCallbacks = _asyncTransactionCompletions;
+        _transactionCompletions = null;
+        _asyncTransactionCompletions = null;
+        var outcome = new TransactionOutcome(committed, outcomeKnown);
+        if (callbacks != null)
+        foreach (var callback in callbacks)
+        {
+            try { callback(outcome); }
+            catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
+        }
+        if (asyncCallbacks != null)
+        foreach (var callback in asyncCallbacks)
+        {
+            try { await callback(outcome).ConfigureAwait(false); }
+            catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
+        }
+    }
 
     /// <inheritdoc/>
     public DbConnection DbConnection { get; private set; }
@@ -105,14 +149,18 @@ public class AdoProvider : IAdo
     {
         if (_transaction == null)
             throw new InvalidOperationException("No active transaction to commit");
+        var committed = false;
         try
         {
             await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            committed = true;
         }
         finally
         {
-            await _transaction.DisposeAsync().ConfigureAwait(false);
+            var transaction = _transaction;
             _transaction = null;
+            try { await transaction.DisposeAsync().ConfigureAwait(false); }
+            finally { await CompleteTransactionAsync(committed, committed).ConfigureAwait(false); }
         }
     }
 
@@ -121,14 +169,18 @@ public class AdoProvider : IAdo
     {
         if (_transaction == null)
             throw new InvalidOperationException("No active transaction to rollback");
+        var rolledBack = false;
         try
         {
             await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            rolledBack = true;
         }
         finally
         {
-            await _transaction.DisposeAsync().ConfigureAwait(false);
+            var transaction = _transaction;
             _transaction = null;
+            try { await transaction.DisposeAsync().ConfigureAwait(false); }
+            finally { await CompleteTransactionAsync(false, rolledBack).ConfigureAwait(false); }
         }
     }
 
@@ -275,16 +327,36 @@ public class AdoProvider : IAdo
     public virtual async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        if (_transaction != null)
+        try
         {
-            await _transaction.DisposeAsync().ConfigureAwait(false);
+            var transaction = _transaction;
             _transaction = null;
+            var released = false;
+            try
+            {
+                if (transaction != null)
+                    await transaction.DisposeAsync().ConfigureAwait(false);
+                released = true;
+            }
+            finally { await CompleteTransactionAsync(false, released).ConfigureAwait(false); }
         }
-        if (DbConnection != null)
-            await DbConnection.DisposeAsync().ConfigureAwait(false);
-
-        await DbProvider.AdoCleanAsync(this).ConfigureAwait(false);
-        DbConnection = null!;
+        finally
+        {
+            try
+            {
+                if (DbConnection != null)
+                    await DbConnection.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                try { await DbProvider.AdoCleanAsync(this).ConfigureAwait(false); }
+                finally
+                {
+                    DbConnection = null!;
+                    SplitTableRuntime.Release(this);
+                }
+            }
+        }
     }
 
     /// <inheritdoc/>
@@ -294,13 +366,36 @@ public class AdoProvider : IAdo
     public virtual void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _transaction?.Dispose();
-        _transaction = null;
-        if (DbConnection != null)
-            DbConnection.Dispose();
-
-        DbProvider?.AdoClean(this);
-        DbConnection = null!;
+        try
+        {
+            var transaction = _transaction;
+            _transaction = null;
+            var released = false;
+            try
+            {
+                transaction?.Dispose();
+                released = true;
+            }
+            finally
+            {
+                if (_asyncTransactionCompletions is { Count: > 0 })
+                    Task.Run(() => CompleteTransactionAsync(false, released)).GetAwaiter().GetResult();
+                else
+                    CompleteTransactionAsync(false, released).GetAwaiter().GetResult();
+            }
+        }
+        finally
+        {
+            try { DbConnection?.Dispose(); }
+            finally
+            {
+                try { DbProvider?.AdoClean(this); }
+                finally
+                {
+                    DbConnection = null!;
+                    SplitTableRuntime.Release(this);
+                }
+            }
+        }
     }
-
 }

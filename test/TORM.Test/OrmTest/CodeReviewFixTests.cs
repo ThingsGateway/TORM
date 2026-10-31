@@ -585,24 +585,6 @@ public class CodeReviewFixTests : OrmTestBase
 
     #endregion
 
-    #region P3-22: RowCountSplitTableService SemaphoreSlim
-
-    [Fact]
-    public async Task RowCountSplitTableService_ConcurrentAccess_DoesNotDeadlock()
-    {
-        var service = new RowCountSplitTableService(100);
-        var tasks = new List<Task>();
-
-        for (int i = 0; i < 10; i++)
-        {
-            service.NotifyInserted($"log_1", 5);
-        }
-
-        await Task.WhenAll(tasks);
-    }
-
-    #endregion
-
     #region P0-2: TDengine ChangeDatabase 验证
 
     [Fact]
@@ -993,15 +975,17 @@ public class CodeReviewFixTests : OrmTestBase
 
     #endregion
 
-    #region Round2-P3-8: DefaultSplitTableService 最大迭代保护
+    #region 时间范围完整性
 
+    /// <summary>长范围不能用固定迭代上限静默截断，必须包含最后一天。</summary>
     [Fact]
-    public void DefaultSplitTableService_LargeRange_ReturnsLimitedTables()
+    public void DefaultSplitTableService_LargeRange_ReturnsCompleteTables()
     {
         var service = new DefaultSplitTableService(SplitTableType.Day);
         var tables = service.GetTableNames("log", new DateTime(2024, 1, 1), new DateTime(2054, 1, 1));
 
-        Assert.True(tables.Count <= 10001);
+        Assert.Equal((new DateTime(2054, 1, 1) - new DateTime(2024, 1, 1)).Days + 1, tables.Count);
+        Assert.Equal("log_20540101", tables[^1]);
     }
 
     #endregion

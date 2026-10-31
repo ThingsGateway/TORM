@@ -33,35 +33,6 @@ public class RowCountSplitTableServiceTests : OrmTestBase
 
     #endregion
 
-    #region NotifyInserted Tests
-
-    [Fact]
-    public void NotifyInserted_ValidTableName_DoesNotThrow()
-    {
-        var service = new RowCountSplitTableService(100);
-        var exception = Record.Exception(() => service.NotifyInserted("log_1", 10));
-        Assert.Null(exception);
-    }
-
-    [Fact]
-    public void NotifyInserted_InvalidTableName_DoesNotThrow()
-    {
-        var service = new RowCountSplitTableService(100);
-        var exception = Record.Exception(() => service.NotifyInserted("invalid", 10));
-        Assert.Null(exception);
-    }
-
-    [Fact]
-    public void NotifyInserted_MultipleCalls_AccumulatesCount()
-    {
-        var service = new RowCountSplitTableService(100);
-        service.NotifyInserted("log_1", 10);
-        service.NotifyInserted("log_1", 20);
-        service.NotifyInserted("log_1", 30);
-    }
-
-    #endregion
-
     #region GetTableNameAsync Integration Tests
 
     [Theory]
@@ -154,9 +125,10 @@ public class RowCountSplitTableServiceTests : OrmTestBase
 
     #region GetTableNamesAsync Integration Tests
 
+    /// <summary>读取空目录不返回尚未创建的首桶，调用方不应探测不存在表。</summary>
     [Theory]
     [MemberData(nameof(SqliteOnly))]
-    public async Task GetTableNamesAsync_NoExistingTables_ReturnsDefaultTable(DatabaseType dbType, string connectionString)
+    public async Task GetTableNamesAsync_NoExistingTables_ReturnsEmpty(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -164,8 +136,7 @@ public class RowCountSplitTableServiceTests : OrmTestBase
             var service = new RowCountSplitTableService(100);
             var tableNames = await service.GetTableNamesAsync("test_log", db.Ado);
 
-            Assert.Single(tableNames);
-            Assert.Equal("test_log_1", tableNames[0]);
+            Assert.Empty(tableNames);
         }
         finally
         {
@@ -241,7 +212,7 @@ public class RowCountSplitTableServiceTests : OrmTestBase
             var tableName1 = await service.GetTableNameAsync("test_log", db.Ado);
             Assert.Equal("test_log_1", tableName1);
 
-            service.NotifyInserted("test_log_1", 50);
+            service.NotifyInserted("test_log_1", 50, db.Ado);
 
             var tableName2 = await service.GetTableNameAsync("test_log", db.Ado);
             Assert.Equal("test_log_1", tableName2);
@@ -266,7 +237,7 @@ public class RowCountSplitTableServiceTests : OrmTestBase
             var tableName1 = await service.GetTableNameAsync("test_log", db.Ado);
             Assert.Equal("test_log_1", tableName1);
 
-            service.NotifyInserted("test_log_1", 50);
+            service.NotifyInserted("test_log_1", 50, db.Ado);
 
             var tableName2 = await service.GetTableNameAsync("test_log", db.Ado);
             Assert.Equal("test_log_1", tableName2);

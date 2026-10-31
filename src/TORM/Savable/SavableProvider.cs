@@ -53,6 +53,14 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// 是否强制使用传统模式（先查询再操作）
     /// </summary>
     protected bool _useLegacyMode;
+    /// <summary>显式启用物理分表保存后，原生单表 UPSERT 交由公共路由入口处理。</summary>
+    protected bool _splitTableEnabled;
+    /// <summary>时间策略与客户端其它写入入口保持一致。</summary>
+    private ISplitTableService? _splitTableService;
+    /// <summary>新增记录消费相同数据库协调域的容量租约。</summary>
+    private IRowCountSplitTableService? _rowCountSplitTableService;
+    /// <summary>所有目标表先准备完毕，再开启自有数据事务。</summary>
+    private ICodeFirst? _codeFirst;
 
     /// <summary>
     /// DataExecutingEventArgs对象池
@@ -71,6 +79,24 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         _dbProvider = dbProvider;
         _entityInfo = EntityInfo.GetEntityInfo<T>();
         _entities = entities;
+    }
+
+    /// <summary>由客户端注入实际数据库的分表策略，物理单表实例不再次路由。</summary>
+    internal SavableProvider<T> WithSplitTableServices(ISplitTableService? time, IRowCountSplitTableService? rows, ICodeFirst? codeFirst)
+    {
+        _splitTableService = time;
+        _rowCountSplitTableService = rows;
+        _codeFirst = codeFirst;
+        return this;
+    }
+
+    /// <summary>只有显式分表保存才启用路由，缺失策略时提前拒绝。</summary>
+    public ISavable<T> SplitTable()
+    {
+        if (_splitTableService == null && _rowCountSplitTableService == null)
+            throw new InvalidOperationException("No split-table strategy is configured for this entity.");
+        _splitTableEnabled = true;
+        return this;
     }
 
     /// <inheritdoc/>
@@ -213,6 +239,13 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         if (entityList.Count == 0)
             return (new List<T>(), new List<T>());
 
+        if (_splitTableEnabled)
+        {
+            var routed = await RouteSplitEntitiesAsync(entityList as IReadOnlyList<T> ?? entityList.ToArray(), cancellationToken).ConfigureAwait(false);
+            var matched = new HashSet<T>(routed.Values.SelectMany(group => group), ReferenceEqualityComparer.Instance);
+            return (entityList.Where(item => !matched.Contains(item)).ToList(), entityList.Where(matched.Contains).ToList());
+        }
+
         var whereColumns = GetWhereColumns();
         var existingKeys = await QueryExistingKeysAsync(whereColumns, entityList, cancellationToken)
             .ConfigureAwait(false);
@@ -237,6 +270,8 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// <remarks>回退模式会把存在性查询和后续写入放在同一个事务快照中；失败后仅回滚仍活动的自有事务，避免覆盖提交失败的原始异常。</remarks>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableEnabled)
+            return await ExecuteSplitAsync(cancellationToken).ConfigureAwait(false);
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -282,6 +317,47 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
                 await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>使用数据库比较规则和当前物理目录判断存在性，不将日期或二进制主键转换为字符串。</summary>
+    private Task<Dictionary<string, List<T>>> RouteSplitEntitiesAsync(IReadOnlyList<T> data, CancellationToken cancellationToken)
+        => SplitTableEntityRouter.RouteSplitAsync(_entityInfo, _dbProvider, _ado, data, GetTableName(),
+            SplitTableContext.CrossTable(), _splitTableService, _rowCountSplitTableService, cancellationToken,
+            GetWhereColumns(), requireExistingKey: true);
+
+    /// <summary>一次枚举输入，已有记录只更新目标表，新增记录统一准备、预留和提交。</summary>
+    private async Task<int> ExecuteSplitAsync(CancellationToken cancellationToken)
+    {
+        var data = _entities as IReadOnlyList<T> ?? _entities.ToArray();
+        if (data.Count == 0)
+            return 0;
+        var routed = await RouteSplitEntitiesAsync(data, cancellationToken).ConfigureAwait(false);
+        var matched = new HashSet<T>(routed.Values.SelectMany(group => group), ReferenceEqualityComparer.Instance);
+        var inserts = data.Where(item => !matched.Contains(item)).ToArray();
+        var result = await SplitTableWriteExecutor.ExecuteAsync(_entityInfo, _ado, GetTableName(), inserts,
+            _splitTableService, _rowCountSplitTableService, _codeFirst, async (chunk, table, token) =>
+            {
+                var insert = _dbProvider.CreateInsertable(_ado, chunk).As(table).BatchSize(_batchSize ?? 0);
+                if (_ignoreColumns != null)
+                    insert.IgnoreColumns(_ignoreColumns.ToArray());
+                return new SplitTableWriteResult(await insert.ExecuteAsync(token).ConfigureAwait(false), 0);
+            }, cancellationToken, async token =>
+            {
+                var affected = 0;
+                foreach (var group in routed)
+                {
+                    var update = _dbProvider.CreateUpdatable(_ado, group.Value).As(group.Key).BatchSize(_batchSize ?? 0);
+                    if (_updateColumns != null)
+                        update.UpdateColumns(_updateColumns.ToArray());
+                    if (_ignoreColumns != null)
+                        update.IgnoreColumns(_ignoreColumns.ToArray());
+                    if (_whereColumnNames != null)
+                        update.WhereColumns(_whereColumnNames.ToArray());
+                    affected += await update.ExecuteAsync(token).ConfigureAwait(false);
+                }
+                return affected;
+            }).ConfigureAwait(false);
+        return result.Affected;
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-﻿
+
 
 using System.Linq.Expressions;
 
@@ -174,133 +174,71 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     protected bool HasCustomWhereColumns => _whereColumnNames != null;
 
-    /// <summary>
-    /// 执行分表批量插入（子类调用）
-    /// </summary>
+    /// <summary>批量插入与普通插入共用容量和事务边界，保留提供程序的原生批量执行。</summary>
     protected async Task<int> BulkInsertWithSplitTableAsync(IEnumerable<T> entities, CancellationToken cancellationToken)
     {
-        var entityList = entities as ICollection<T> ?? entities.ToArray();
-        if (entityList.Count == 0)
+        var data = entities as IReadOnlyList<T> ?? entities.ToArray();
+        var result = await SplitTableWriteExecutor.ExecuteAsync(_entityInfo, _ado, GetTableName(), data,
+            _splitTableService, _rowCountSplitTableService, _codeFirst, async (chunk, table, token) =>
+            {
+                var affected = await CreateInstanceForTable(table).BulkInsertAsync(chunk, token).ConfigureAwait(false);
+                return new SplitTableWriteResult(affected, 0);
+            }, cancellationToken).ConfigureAwait(false);
+        return result.Affected;
+    }
+
+    /// <summary>批量更新和合并只修改首张匹配物理表；无匹配更新不启动空事务，只有合并需要分类未匹配的插入输入。</summary>
+    protected async Task<int> BulkModifyWithSplitTableAsync(IEnumerable<T> entities, bool merge, CancellationToken cancellationToken)
+    {
+        var data = entities as IReadOnlyList<T> ?? entities.ToArray();
+        if (data.Count == 0)
             return 0;
-
-        int totalAffected = 0;
-        var baseTableName = GetTableName();
-
-        if (_rowCountSplitTableService != null && _splitTableService != null)
+        var routed = await SplitTableEntityRouter.RouteSplitAsync(_entityInfo, _dbProvider, _ado, data,
+            GetTableName(), SplitTableContext.CrossTable(null, null), _splitTableService, _rowCountSplitTableService,
+            cancellationToken, GetWhereColumns(), requireExistingKey: merge).ConfigureAwait(false);
+        var inserts = Array.Empty<T>();
+        if (merge)
         {
-            var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
-            foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
-            {
-                totalAffected += await BulkInsertRowCountSplitAsync(groupEntities, timeTableName, cancellationToken).ConfigureAwait(false);
-            }
+            var matched = new HashSet<T>(ReferenceEqualityComparer.Instance);
+            foreach (var group in routed.Values)
+                matched.UnionWith(group);
+            inserts = data.Where(item => !matched.Contains(item)).ToArray();
         }
-        else if (_rowCountSplitTableService != null)
-        {
-            totalAffected += await BulkInsertRowCountSplitAsync(entityList.ToArray(), baseTableName, cancellationToken).ConfigureAwait(false);
-        }
-        else if (_splitTableService != null)
-        {
-            var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, baseTableName);
-            foreach (var (tableName, groupEntities) in groups)
-            {
-                await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
-
-                var bulkCopy = CreateInstanceForTable(tableName);
-                var affected = await bulkCopy.BulkInsertAsync(groupEntities, cancellationToken).ConfigureAwait(false);
-                totalAffected += affected;
-            }
-        }
-        else
-        {
-            totalAffected = await BulkInsertAsync(entityList, cancellationToken).ConfigureAwait(false);
-        }
-
-        return totalAffected;
-    }
-
-    private async Task<int> BulkInsertRowCountSplitAsync(IReadOnlyList<T> entities, string baseTableName, CancellationToken cancellationToken)
-    {
-        if (_rowCountSplitTableService == null || entities.Count == 0)
+        if (routed.Count == 0 && inserts.Length == 0)
             return 0;
-
-        if (_rowCountSplitTableService is IRowCountSplitTableReservationService reservationService)
+        if (inserts.Length > 0)
         {
-            var reservations = await reservationService.ReserveTablesAsync(baseTableName, entities.Count, _ado, cancellationToken).ConfigureAwait(false);
-            var offset = 0;
-            var totalAffected = 0;
-
-            foreach (var reservation in reservations)
-            {
-                var chunk = entities.Skip(offset).Take(reservation.Count).ToArray();
-                try
+            var result = await SplitTableWriteExecutor.ExecuteAsync(_entityInfo, _ado, GetTableName(), inserts,
+                _splitTableService, _rowCountSplitTableService, _codeFirst, async (chunk, table, token) =>
                 {
-                    var affected = await BulkInsertChunkOnTableAsync(chunk, reservation.TableName, cancellationToken).ConfigureAwait(false);
-                    totalAffected += affected;
-                    if (affected < reservation.Count)
-                    {
-                        reservationService.ReleaseReservation(reservation.TableName, reservation.Count - affected);
-                    }
-                }
-                catch
+                    var affected = await CreateInstanceForTable(table).BulkInsertAsync(chunk, token).ConfigureAwait(false);
+                    return new SplitTableWriteResult(affected, 0);
+                }, cancellationToken, async token =>
                 {
-                    reservationService.ReleaseReservation(reservation.TableName, reservation.Count);
-                    throw;
-                }
-                offset += reservation.Count;
-            }
-
-            return totalAffected;
+                    var affected = 0;
+                    foreach (var group in routed)
+                        affected += await CreateInstanceForTable(group.Key).BulkUpdateAsync(group.Value, token).ConfigureAwait(false);
+                    return affected;
+                }).ConfigureAwait(false);
+            return result.Affected;
         }
-
-        return await BulkInsertRowCountSplitFallbackAsync(entities, baseTableName, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<int> BulkInsertRowCountSplitFallbackAsync(IReadOnlyList<T> entities, string baseTableName, CancellationToken cancellationToken)
-    {
-        var totalAffected = 0;
-        var offset = 0;
-
-        while (offset < entities.Count)
-        {
-            var tableName = await _rowCountSplitTableService!.GetTableNameAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            var remainingCapacity = await GetRemainingRowCapacityAsync(tableName, cancellationToken).ConfigureAwait(false);
-            if (remainingCapacity <= 0)
-            {
-                _rowCountSplitTableService.NotifyInserted(tableName, _rowCountSplitTableService.MaxRowCount);
-                continue;
-            }
-
-            var count = Math.Min(remainingCapacity, entities.Count - offset);
-            var chunk = entities.Skip(offset).Take(count).ToArray();
-            var affected = await BulkInsertChunkOnTableAsync(chunk, tableName, cancellationToken).ConfigureAwait(false);
-            totalAffected += affected;
-            _rowCountSplitTableService.NotifyInserted(tableName, affected);
-            offset += count;
-        }
-
-        return totalAffected;
-    }
-
-    private async Task<int> BulkInsertChunkOnTableAsync(IReadOnlyList<T> entities, string tableName, CancellationToken cancellationToken)
-    {
-        await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
-
-        var bulkCopy = CreateInstanceForTable(tableName);
-        return await bulkCopy.BulkInsertAsync(entities, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<int> GetRemainingRowCapacityAsync(string tableName, CancellationToken cancellationToken)
-    {
+        var ownTransaction = _ado.Transaction == null;
+        if (ownTransaction)
+            await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var quotedTableName = _dbProvider.QuoteName(tableName);
-            var result = await _ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {quotedTableName}", null, cancellationToken).ConfigureAwait(false);
-            var currentCount = result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
-            return Math.Max(0, _rowCountSplitTableService!.MaxRowCount - currentCount);
+            var affected = 0;
+            foreach (var group in routed)
+                affected += await CreateInstanceForTable(group.Key).BulkUpdateAsync(group.Value, cancellationToken).ConfigureAwait(false);
+            if (ownTransaction)
+                await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return affected;
         }
         catch
         {
-            return _rowCountSplitTableService!.MaxRowCount;
+            if (ownTransaction && _ado.Transaction != null)
+                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
         }
     }
 
@@ -308,17 +246,6 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// 创建指定表名的实例（子类实现）
     /// </summary>
     protected abstract BulkCopyProvider<T> CreateInstanceForTable(string tableName);
-
-    /// <summary>
-    /// 确保分表存在
-    /// </summary>
-    protected async Task EnsureSplitTableExistsAsync(string tableName, CancellationToken cancellationToken)
-    {
-        if (_codeFirst != null)
-        {
-            await _codeFirst.InitTableAsync(tableName, _entityInfo, cancellationToken).ConfigureAwait(false);
-        }
-    }
 
     /// <inheritdoc/>
     public abstract Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
@@ -330,7 +257,8 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <remarks>回退合并的存在性查询与批量写入共享同一个事务。</remarks>
     public virtual async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-
+        if (_splitTableContext.EnableSplitTable)
+            return await BulkModifyWithSplitTableAsync(entities, true, cancellationToken).ConfigureAwait(false);
         var savable = _dbProvider.CreateSavable(_ado, entities);
         if (_tableNameOverride != null)
             savable.As(_tableNameOverride);

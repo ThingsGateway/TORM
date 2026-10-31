@@ -248,6 +248,12 @@ public abstract class SqlBuilderBase : ISqlBuilder
         for (int i = 0; i < whereColumns.Count; i++)
         {
             if (i > 0) builder.Append(" AND ");
+            if (whereColumns[i].IsNullable)
+            {
+                var parameter = DbProvider.ParameterPrefix + "w_" + paramPrefix + whereColumns[i].ColumnName;
+                builder.Append(GetNullSafeEqualityExpression(DbProvider.QuoteName(whereColumns[i].ColumnName), parameter));
+                continue;
+            }
             builder.Append(DbProvider.QuoteName(whereColumns[i].ColumnName));
             builder.Append(" = ");
             builder.Append(DbProvider.ParameterPrefix);
@@ -256,6 +262,18 @@ public abstract class SqlBuilderBase : ISqlBuilder
                 builder.Append(paramPrefix);
             builder.Append(whereColumns[i].ColumnName);
         }
+    }
+
+    /// <summary>通用条件键比较保留数据库排序规则，并使两个空值匹配；非空主键仍沿用直接等号。</summary>
+    public virtual string GetNullSafeEqualityExpression(string left, string right)
+        => $"({left} = {right} OR ({left} IS NULL AND {right} IS NULL))";
+
+    /// <summary>无物理表时仍按映射声明空列类型，防止强类型数据库把数值列推断为文本或未定类型。</summary>
+    public virtual string GetEmptyColumnExpression(EntityColumnInfo column)
+    {
+        var type = column.ColumnDataType != null ? DbProvider.DbBind.ResolveColumnDataType(column.ColumnDataType)
+            : column.IsJson ? DbProvider.DbBind.GetJsonDbTypeName() : DbProvider.DbBind.GetDbTypeName(column.PropertyType);
+        return $"CAST(NULL AS {type})";
     }
 
     /// <inheritdoc/>

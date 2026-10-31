@@ -1,4 +1,4 @@
-﻿
+
 
 using System.Data.Common;
 
@@ -188,155 +188,34 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         }
     }
 
-    /// <summary>
-    /// 执行分表插入
-    /// </summary>
+    /// <summary>普通插入与返回标识入口共享同一份分表计划和容量租约。</summary>
     protected async Task<int> ExecuteWithSplitTableAsync(CancellationToken cancellationToken)
     {
-        var entityList = _entities as ICollection<T> ?? _entities.ToArray();
-        if (entityList.Count == 0)
-            return 0;
+        var result = await ExecuteSplitWriteAsync(false, cancellationToken).ConfigureAwait(false);
+        return result.Affected;
+    }
 
-        int totalAffected = 0;
-        var baseTableName = GetTableName();
-
-        if (_rowCountSplitTableService != null && _splitTableService != null)
-        {
-            var timeGroups = SplitTableHelper.GroupByTimeTable(_entityInfo, entityList, _splitTableService, baseTableName);
-            foreach (var (_, (timeTableName, groupEntities)) in timeGroups)
+    /// <summary>物理表子实例保留选列、批大小和参数化设置；标量标识返回只接受单条输入。</summary>
+    private Task<SplitTableWriteResult> ExecuteSplitWriteAsync(bool returnIdentity, CancellationToken cancellationToken)
+    {
+        var entities = _entities as IReadOnlyList<T> ?? _entities.ToArray();
+        if (returnIdentity && entities.Count != 1)
+            throw new InvalidOperationException("Split identity insertion requires exactly one entity.");
+        return SplitTableWriteExecutor.ExecuteAsync(_entityInfo, _ado, GetTableName(), entities,
+            _splitTableService, _rowCountSplitTableService, _codeFirst, async (chunk, table, token) =>
             {
-                totalAffected += await ExecuteRowCountSplitInsertAsync(groupEntities, timeTableName, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        else if (_rowCountSplitTableService != null)
-        {
-            totalAffected += await ExecuteRowCountSplitInsertAsync(entityList.ToArray(), baseTableName, cancellationToken).ConfigureAwait(false);
-        }
-        else if (_splitTableService != null)
-        {
-            var groups = SplitTableHelper.GroupByTable(_entityInfo, entityList, _splitTableService, baseTableName);
-            foreach (var (tableName, groupEntities) in groups)
-            {
-                await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
-
-                var insertable = new InsertableProvider<T>(_ado, _dbProvider, groupEntities);
+                var insertable = (InsertableProvider<T>)_dbProvider.CreateInsertable<T>(_ado, chunk);
                 insertable._insertColumns = _insertColumns;
                 insertable._ignoreColumns = _ignoreColumns;
                 insertable._batchSize = _batchSize;
-                insertable._tableNameOverride = tableName;
-
-                totalAffected += await insertable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
-            }
-        }
-        else
-        {
-            return await ExecuteAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        return totalAffected;
+                insertable._tableNameOverride = table;
+                insertable.UseParameterized = UseParameterized;
+                if (returnIdentity)
+                    return new SplitTableWriteResult(chunk.Count, await insertable.ExecuteReturnIdentityAsync(token).ConfigureAwait(false));
+                return new SplitTableWriteResult(await insertable.ExecuteAsync(token).ConfigureAwait(false), 0);
+            }, cancellationToken);
     }
 
-    private async Task<int> ExecuteRowCountSplitInsertAsync(IReadOnlyList<T> entities, string baseTableName, CancellationToken cancellationToken)
-    {
-        if (_rowCountSplitTableService == null || entities.Count == 0)
-            return 0;
-
-        if (_rowCountSplitTableService is IRowCountSplitTableReservationService reservationService)
-        {
-            var reservations = await reservationService.ReserveTablesAsync(baseTableName, entities.Count, _ado, cancellationToken).ConfigureAwait(false);
-            var offset = 0;
-            var totalAffected = 0;
-
-            foreach (var reservation in reservations)
-            {
-                var chunk = entities.Skip(offset).Take(reservation.Count).ToArray();
-                try
-                {
-                    var affected = await ExecuteInsertChunkOnTableAsync(chunk, reservation.TableName, cancellationToken).ConfigureAwait(false);
-                    totalAffected += affected;
-                    if (affected < reservation.Count)
-                    {
-                        reservationService.ReleaseReservation(reservation.TableName, reservation.Count - affected);
-                    }
-                }
-                catch
-                {
-                    reservationService.ReleaseReservation(reservation.TableName, reservation.Count);
-                    throw;
-                }
-                offset += reservation.Count;
-            }
-
-            return totalAffected;
-        }
-
-        return await ExecuteRowCountSplitInsertFallbackAsync(entities, baseTableName, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<int> ExecuteRowCountSplitInsertFallbackAsync(IReadOnlyList<T> entities, string baseTableName, CancellationToken cancellationToken)
-    {
-        var totalAffected = 0;
-        var offset = 0;
-        while (offset < entities.Count)
-        {
-            var tableName = await _rowCountSplitTableService!.GetTableNameAsync(baseTableName, _ado, cancellationToken).ConfigureAwait(false);
-            var remainingCapacity = await GetRemainingRowCapacityAsync(tableName, cancellationToken).ConfigureAwait(false);
-            if (remainingCapacity <= 0)
-            {
-                _rowCountSplitTableService.NotifyInserted(tableName, _rowCountSplitTableService.MaxRowCount);
-                continue;
-            }
-
-            var count = Math.Min(remainingCapacity, entities.Count - offset);
-            var chunk = entities.Skip(offset).Take(count).ToArray();
-            var affected = await ExecuteInsertChunkOnTableAsync(chunk, tableName, cancellationToken).ConfigureAwait(false);
-            totalAffected += affected;
-            _rowCountSplitTableService.NotifyInserted(tableName, affected);
-            offset += count;
-        }
-
-        return totalAffected;
-    }
-
-    private async Task<int> ExecuteInsertChunkOnTableAsync(IReadOnlyList<T> entities, string tableName, CancellationToken cancellationToken)
-    {
-        await EnsureSplitTableExistsAsync(tableName, cancellationToken).ConfigureAwait(false);
-
-        var insertable = new InsertableProvider<T>(_ado, _dbProvider, entities);
-        insertable._insertColumns = _insertColumns;
-        insertable._ignoreColumns = _ignoreColumns;
-        insertable._batchSize = _batchSize;
-        insertable._tableNameOverride = tableName;
-        insertable.UseParameterized = UseParameterized;
-
-        return await insertable.ExecuteAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<int> GetRemainingRowCapacityAsync(string tableName, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var quotedTableName = _dbProvider.QuoteName(tableName);
-            var result = await _ado.ExecuteScalarAsync($"SELECT COUNT(*) FROM {quotedTableName}", null, cancellationToken).ConfigureAwait(false);
-            var currentCount = result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
-            return Math.Max(0, _rowCountSplitTableService!.MaxRowCount - currentCount);
-        }
-        catch
-        {
-            return _rowCountSplitTableService!.MaxRowCount;
-        }
-    }
-
-    /// <summary>
-    /// 确保分表存在
-    /// </summary>
-    private async Task EnsureSplitTableExistsAsync(string tableName, CancellationToken cancellationToken)
-    {
-        if (_codeFirst != null)
-        {
-            await _codeFirst.InitTableAsync(tableName, _entityInfo, cancellationToken).ConfigureAwait(false);
-        }
-    }
     /// <summary>
     /// 执行插入并返回自增标识列的值
     /// </summary>
@@ -344,6 +223,8 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <returns>自增标识列的值</returns>
     public virtual async Task<long> ExecuteReturnIdentityAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
+            return (await ExecuteSplitWriteAsync(true, cancellationToken).ConfigureAwait(false)).Identity;
         var isInline = _dbProvider.SqlBuilder.IsInsertReturnIdInline;
         List<(string sql, Dictionary<string, object?> parameters)> list = ToSqlList();
         for (int i = 0; i < list.Count; i++)
@@ -361,7 +242,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
                 else
                 {
                     await _ado.ExecuteNonQueryAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-                    var returnIdSql = _dbProvider.SqlBuilder.GetInsertReturnIdSql(_entityInfo.TableName, _entityInfo.Columns.FirstOrDefault(c => c.IsIdentity)?.ColumnName ?? "id");
+                    var returnIdSql = _dbProvider.SqlBuilder.GetInsertReturnIdSql(GetTableName(), _entityInfo.Columns.FirstOrDefault(c => c.IsIdentity)?.ColumnName ?? "id");
                     if (!string.IsNullOrEmpty(returnIdSql))
                     {
                         var result = await _ado.ExecuteScalarAsync(returnIdSql, null, cancellationToken).ConfigureAwait(false);
@@ -566,6 +447,6 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <returns>创建的数据库参数。</returns>
     protected virtual DbParameter CreateParameter(string parameterName, object? parameterValue, EntityColumnInfo? column)
     {
-        return _dbProvider.CreateParameter(parameterName, parameterValue ?? DBNull.Value);
+        return _dbProvider.CreateParameter(parameterName, parameterValue ?? DBNull.Value, column);
     }
 }

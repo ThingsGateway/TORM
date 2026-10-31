@@ -17,6 +17,8 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
+        if (_splitTableEnabled)
+            return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
         if (!_entities.Any())
             return 0;
 

@@ -38,7 +38,7 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<bool> TableExistsAsync(string tableName, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT COUNT(1) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME=@tableName";
+        var sql = "SELECT COUNT(1) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=SCHEMA_NAME() AND TABLE_NAME=@tableName";
         var param = Ado.CreateParameter("@tableName", tableName);
         var result = await Ado.ExecuteScalarAsync(sql, [param], cancellationToken).ConfigureAwait(false);
         return Convert.ToInt64(result) > 0;
@@ -47,7 +47,7 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<List<string>> GetTableNamesAsync(CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME";
+        var sql = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=SCHEMA_NAME() AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME";
         var tables = new List<string>();
         using var reader = await Ado.ExecuteReaderAsync(sql, null, cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -60,7 +60,7 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<List<string>> GetTableNamesByPatternAsync(string pattern, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT name FROM sys.tables WHERE name LIKE @pattern ORDER BY name";
+        var sql = "SELECT name FROM sys.tables WHERE schema_id=SCHEMA_ID() AND name LIKE @pattern ORDER BY name";
         var param = Ado.CreateParameter("@pattern", pattern);
         var tables = new List<string>();
         using var reader = await Ado.ExecuteReaderAsync(sql, [param], cancellationToken).ConfigureAwait(false);
@@ -81,10 +81,10 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
                     LEFT JOIN (
                         SELECT ku.COLUMN_NAME
                         FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
-                        JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE ku ON tc.CONSTRAINT_NAME = ku.CONSTRAINT_NAME
-                        WHERE tc.TABLE_NAME = @tableName AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY'
+                        JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE ku ON tc.CONSTRAINT_NAME = ku.CONSTRAINT_NAME AND tc.CONSTRAINT_SCHEMA = ku.CONSTRAINT_SCHEMA
+                        WHERE tc.TABLE_SCHEMA=SCHEMA_NAME() AND tc.TABLE_NAME = @tableName AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY'
                     ) pk ON c.COLUMN_NAME = pk.COLUMN_NAME
-                    WHERE c.TABLE_NAME = @tableName
+                    WHERE c.TABLE_SCHEMA=SCHEMA_NAME() AND c.TABLE_NAME = @tableName
                     ORDER BY c.ORDINAL_POSITION";
         var param = Ado.CreateParameter("@tableName", tableName);
         var columns = new List<DbColumnInfo>();
@@ -108,10 +108,11 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task CreateTableAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken = default)
+    /// <remarks>主键约束由数据库命名，避免合法表名中的右引号或最大长度被额外前缀破坏。</remarks>
+    protected override async Task CreateTableCoreAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(Math.Max(columns.Count, 1) * 64);
-        sb.Append($"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='{tableName}') ");
+        sb.Append("IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=SCHEMA_NAME() AND TABLE_NAME=@tableName) ");
         sb.Append($"CREATE TABLE {DbProvider.QuoteName(tableName)} (");
         var pkColumns = new List<string>();
         for (int i = 0; i < columns.Count; i++)
@@ -126,14 +127,14 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
         }
         if (pkColumns.Count > 0)
         {
-            sb.Append($", CONSTRAINT [PK_{tableName}] PRIMARY KEY ({string.Join(", ", pkColumns.Select(c => DbProvider.QuoteName(c)))})");
+            sb.Append($", PRIMARY KEY ({string.Join(", ", pkColumns.Select(c => DbProvider.QuoteName(c)))})");
         }
         sb.Append(')');
-        await Ado.ExecuteNonQueryAsync(sb.ToString(), null, cancellationToken).ConfigureAwait(false);
+        await Ado.ExecuteNonQueryAsync(sb.ToString(), [Ado.CreateParameter("@tableName", tableName)], cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public override async Task AddColumnAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken = default)
+    protected override async Task AddColumnCoreAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(256);
         sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
@@ -143,15 +144,15 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> DropTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> DropTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
-        var sql = $"IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME='{tableName}') DROP TABLE {DbProvider.QuoteName(tableName)}";
-        await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
+        var sql = $"IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=SCHEMA_NAME() AND TABLE_NAME=@tableName) DROP TABLE {DbProvider.QuoteName(tableName)}";
+        await Ado.ExecuteNonQueryAsync(sql, [Ado.CreateParameter("@tableName", tableName)], cancellationToken).ConfigureAwait(false);
         return true;
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> TruncateTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
         var sql = $"TRUNCATE TABLE {DbProvider.QuoteName(tableName)}";
         await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
@@ -159,7 +160,7 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
+    protected override async Task CreateIndexCoreAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique, IReadOnlyList<OrderByType>? orderByTypes, CancellationToken cancellationToken)
     {
         if (columns == null || columns.Count == 0)
             throw new ArgumentException("Index must contain at least one column", nameof(columns));
@@ -182,19 +183,19 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT COUNT(1) FROM sys.indexes i INNER JOIN sys.tables t ON i.object_id=t.object_id INNER JOIN sys.schemas s ON t.schema_id=s.schema_id WHERE t.name=@tableName AND i.name=@indexName AND s.name=@schema";
+        var sql = "SELECT COUNT(1) FROM sys.indexes i INNER JOIN sys.tables t ON i.object_id=t.object_id INNER JOIN sys.schemas s ON t.schema_id=s.schema_id WHERE t.name=@tableName AND i.name=@indexName AND s.name=COALESCE(NULLIF(@schema,''),SCHEMA_NAME())";
         var parameters = new[]
         {
             Ado.CreateParameter("@tableName", tableName),
             Ado.CreateParameter("@indexName", indexName),
-            Ado.CreateParameter("@schema", schema ?? "dbo"),
+            Ado.CreateParameter("@schema", schema ?? string.Empty),
         };
         var result = await Ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return Convert.ToInt64(result) > 0;
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> DropIndexCoreAsync(string tableName, string indexName, CancellationToken cancellationToken)
     {
         await Ado.ExecuteNonQueryAsync($"DROP INDEX {DbProvider.QuoteName(indexName)} ON {DbProvider.QuoteName(tableName)}", null, cancellationToken).ConfigureAwait(false);
         return true;
@@ -217,7 +218,7 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
                                   FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 1, '') AS orders
                     FROM sys.indexes i
                     JOIN sys.tables t ON i.object_id = t.object_id
-                    WHERE t.name = @tableName AND i.is_primary_key = 0";
+                    WHERE t.schema_id=SCHEMA_ID() AND t.name = @tableName AND i.is_primary_key = 0";
         var param = Ado.CreateParameter("@tableName", tableName);
         var indexes = new List<DbIndexInfo>();
         using var reader = await Ado.ExecuteReaderAsync(sql, [param], cancellationToken).ConfigureAwait(false);

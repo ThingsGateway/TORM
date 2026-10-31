@@ -55,6 +55,12 @@ public interface IAdo : IAsyncDisposable, IDisposable
     /// </summary>
     DbTransaction? Transaction { get; }
 
+    /// <summary>将状态确认登记到当前事务；提交或回滚失败时明确报告结果未知，不能当作已回滚。</summary>
+    void EnlistTransactionCompletion(Action<TransactionOutcome> completion);
+
+    /// <summary>登记需要异步释放的事务参与者；事务完成及 DisposeAsync 会等待所有参与者收尾。</summary>
+    void EnlistTransactionCompletionAsync(Func<TransactionOutcome, ValueTask> completion);
+
     /// <summary>
     /// 当前数据库连接，可能未打开
     /// </summary>
@@ -80,3 +86,8 @@ public interface IAdo : IAsyncDisposable, IDisposable
     /// </summary>
     Task<int> ExecuteNonQueryAsync(DbCommand? command, DbParameter[]? parameters = null, CancellationToken cancellationToken = default);
 }
+
+/// <summary>事务完成的可观察结果；结果未知时容量预留必须保守保留。</summary>
+/// <param name="Committed">是否已确认提交成功。</param>
+/// <param name="OutcomeKnown">是否确认数据库最终状态。</param>
+public readonly record struct TransactionOutcome(bool Committed, bool OutcomeKnown);

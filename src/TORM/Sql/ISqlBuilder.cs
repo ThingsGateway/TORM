@@ -14,6 +14,12 @@ public interface ISqlBuilder
     /// </summary>
     string LikeEscapeClause => " ESCAPE '\\'";
 
+    /// <summary>条件键可空时将两个数据库空值视为相同，具体等值语法和索引策略由实现库提供。</summary>
+    string GetNullSafeEqualityExpression(string left, string right);
+
+    /// <summary>空目录以无行关系参与投影和聚合，空列的类型表达式由数据库方言提供。</summary>
+    string GetEmptyColumnExpression(EntityColumnInfo column);
+
     /// <summary>
     /// 构建INSERT语句
     /// </summary>

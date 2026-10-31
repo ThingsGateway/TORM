@@ -46,7 +46,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<bool> TableExistsAsync(string tableName, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT COUNT(1) FROM information_schema.tables WHERE table_schema='public' AND table_name=@tableName";
+        var sql = "SELECT COUNT(1) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=@tableName";
         var param = Ado.CreateParameter("@tableName", tableName);
         var result = await Ado.ExecuteScalarAsync(sql, [param], cancellationToken).ConfigureAwait(false);
         return Convert.ToInt64(result) > 0;
@@ -55,7 +55,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<List<string>> GetTableNamesAsync(CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name";
+        var sql = "SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE' ORDER BY table_name";
         var tables = new List<string>();
         using var reader = await Ado.ExecuteReaderAsync(sql, null, cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -89,9 +89,9 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
                         SELECT kcu.column_name
                         FROM information_schema.table_constraints tc
                         JOIN information_schema.key_column_usage kcu ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-                        WHERE tc.table_name = @tableName AND tc.table_schema = 'public' AND tc.constraint_type = 'PRIMARY KEY'
+                        WHERE tc.table_name = @tableName AND tc.table_schema = current_schema() AND tc.constraint_type = 'PRIMARY KEY'
                     ) pk ON c.column_name = pk.column_name
-                    WHERE c.table_name = @tableName AND c.table_schema = 'public'
+                    WHERE c.table_name = @tableName AND c.table_schema = current_schema()
                     ORDER BY c.ordinal_position";
         var param = Ado.CreateParameter("@tableName", tableName);
         var columns = new List<DbColumnInfo>();
@@ -112,7 +112,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task CreateTableAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken = default)
+    protected override async Task CreateTableCoreAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(Math.Max(columns.Count, 1) * 64);
         sb.Append($"CREATE TABLE IF NOT EXISTS {DbProvider.QuoteName(tableName)} (");
@@ -135,7 +135,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task AddColumnAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken = default)
+    protected override async Task AddColumnCoreAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(256);
         sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD COLUMN {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
@@ -144,7 +144,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> DropTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> DropTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
         var sql = $"DROP TABLE IF EXISTS {DbProvider.QuoteName(tableName)} CASCADE";
         await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
@@ -152,7 +152,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> TruncateTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
         var sql = $"TRUNCATE TABLE {DbProvider.QuoteName(tableName)} RESTART IDENTITY CASCADE";
         await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
@@ -160,7 +160,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
+    protected override async Task CreateIndexCoreAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique, IReadOnlyList<OrderByType>? orderByTypes, CancellationToken cancellationToken)
     {
         if (columns == null || columns.Count == 0)
             throw new ArgumentException("Index must contain at least one column", nameof(columns));
@@ -183,10 +183,10 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default)
     {
-        var sql = "SELECT COUNT(1) FROM pg_indexes WHERE schemaname=@schema AND tablename=@tableName AND indexname=@indexName";
+        var sql = "SELECT COUNT(1) FROM pg_indexes WHERE schemaname=COALESCE(NULLIF(@schema,''),current_schema()) AND tablename=@tableName AND indexname=@indexName";
         var parameters = new[]
         {
-            Ado.CreateParameter("@schema", schema ?? "public"),
+            Ado.CreateParameter("@schema", schema ?? string.Empty),
             Ado.CreateParameter("@tableName", tableName),
             Ado.CreateParameter("@indexName", indexName),
         };
@@ -194,10 +194,15 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
         return Convert.ToInt64(result) > 0;
     }
 
-    /// <inheritdoc/>
-    public override async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    /// <summary>仅删除当前 schema 中归属指定物理表的索引，不能按全 schema 唯一名称误删邻表索引。</summary>
+    protected override async Task<bool> DropIndexCoreAsync(string tableName, string indexName, CancellationToken cancellationToken)
     {
-        await Ado.ExecuteNonQueryAsync($"DROP INDEX IF EXISTS {DbProvider.QuoteName(indexName)}", null, cancellationToken).ConfigureAwait(false);
+        var schema = Convert.ToString(await Ado.ExecuteScalarAsync(
+            "SELECT schemaname FROM pg_indexes WHERE schemaname=current_schema() AND tablename=@tableName AND indexname=@indexName",
+            [Ado.CreateParameter("@tableName", tableName), Ado.CreateParameter("@indexName", indexName)], cancellationToken).ConfigureAwait(false));
+        if (string.IsNullOrEmpty(schema))
+            return false;
+        await Ado.ExecuteNonQueryAsync($"DROP INDEX IF EXISTS {DbProvider.QuoteName(schema)}.{DbProvider.QuoteName(indexName)}", null, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -211,7 +216,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
                     JOIN pg_class i ON i.oid = ix.indexrelid
                     JOIN pg_namespace n ON n.oid = t.relnamespace
                     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
-                    WHERE n.nspname = 'public' AND t.relname = @tableName AND NOT ix.indisprimary
+                    WHERE n.nspname = current_schema() AND t.relname = @tableName AND NOT ix.indisprimary
                     GROUP BY i.relname, indisunique";
         var param = Ado.CreateParameter("@tableName", tableName);
         var indexes = new List<DbIndexInfo>();

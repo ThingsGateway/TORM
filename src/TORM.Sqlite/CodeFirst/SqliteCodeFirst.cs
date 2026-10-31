@@ -17,4 +17,8 @@ public sealed class SqliteCodeFirst : CodeFirstBase
         : base(ado, dbProvider, dbMaintenance)
     {
     }
+
+    /// <summary>每个连接首次自动写入都应用自身的日志和同步选项，不能因另一连接已建表而省略。</summary>
+    protected override Task PrepareAutomaticTableAsync(bool tableInitialized, CancellationToken cancellationToken)
+        => IsDatabasePrepared ? Task.CompletedTask : InitDatabaseAsync(cancellationToken);
 }

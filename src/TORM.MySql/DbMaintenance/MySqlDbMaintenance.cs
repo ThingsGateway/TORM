@@ -112,7 +112,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task CreateTableAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken = default)
+    protected override async Task CreateTableCoreAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(Math.Max(columns.Count, 1) * 64);
         sb.Append($"CREATE TABLE IF NOT EXISTS {DbProvider.QuoteName(tableName)} (");
@@ -136,7 +136,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task AddColumnAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken = default)
+    protected override async Task AddColumnCoreAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken)
     {
         var sb = new StringBuilder(256);
         sb.Append($"ALTER TABLE {DbProvider.QuoteName(tableName)} ADD COLUMN {DbProvider.QuoteName(column.ColumnName)} {column.DbTypeName}");
@@ -146,7 +146,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> DropTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> DropTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
         var sql = $"DROP TABLE IF EXISTS {DbProvider.QuoteName(tableName)}";
         await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
@@ -154,7 +154,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> TruncateTableCoreAsync(string tableName, CancellationToken cancellationToken)
     {
         var sql = $"TRUNCATE TABLE {DbProvider.QuoteName(tableName)}";
         await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);
@@ -162,7 +162,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
+    protected override async Task CreateIndexCoreAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique, IReadOnlyList<OrderByType>? orderByTypes, CancellationToken cancellationToken)
     {
         if (columns == null || columns.Count == 0)
             throw new ArgumentException("Index must contain at least one column", nameof(columns));
@@ -198,7 +198,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     }
 
     /// <inheritdoc/>
-    public override async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
+    protected override async Task<bool> DropIndexCoreAsync(string tableName, string indexName, CancellationToken cancellationToken)
     {
         var sql = $"ALTER TABLE {DbProvider.QuoteName(tableName)} DROP INDEX {DbProvider.QuoteName(indexName)}";
         await Ado.ExecuteNonQueryAsync(sql, null, cancellationToken).ConfigureAwait(false);

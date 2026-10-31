@@ -9,6 +9,9 @@ namespace TORM;
 /// </summary>
 public interface ISavable<T> where T : class
 {
+    /// <summary>按配置的时间及行数策略保存；先定位真实存在的键，缺失输入使用插入容量租约。</summary>
+    ISavable<T> SplitTable();
+
     /// <summary>
     /// 指定更新列
     /// </summary>

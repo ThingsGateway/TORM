@@ -621,9 +621,10 @@ public class RowCountSplitTableTests : OrmTestBase
         Assert.Equal(100, service.MaxRowCount);
     }
 
+    /// <summary>没有物理桶时目录为空，写入目标由容量服务另外计算。</summary>
     [Theory]
     [MemberData(nameof(AllAvailableDbTypes))]
-    public async Task RowCountSplit_GetTableNamesAsync_ShouldReturnTables(DatabaseType dbType, string connectionString)
+    public async Task RowCountSplit_GetTableNamesAsync_ShouldReturnEmptyDirectory(DatabaseType dbType, string connectionString)
     {
         using var db = await CreateClient(dbType, connectionString);
         try
@@ -631,8 +632,7 @@ public class RowCountSplitTableTests : OrmTestBase
             var service = new RowCountSplitTableService(10);
             var tables = await service.GetTableNamesAsync("test_table", db.Ado);
 
-            Assert.NotEmpty(tables);
-            Assert.Contains("test_table_1", tables);
+            Assert.Empty(tables);
         }
         finally
         {
@@ -5605,19 +5605,4 @@ public class RowCountSplitTableServiceUnitTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new RowCountSplitTableService(maxRowCount));
     }
 
-    [Fact]
-    public void NotifyInserted_WithValidTableName_ShouldNotThrow()
-    {
-        var service = new RowCountSplitTableService(10);
-        var exception = Record.Exception(() => service.NotifyInserted("test_table_1", 5));
-        Assert.Null(exception);
-    }
-
-    [Fact]
-    public void NotifyInserted_WithInvalidTableName_ShouldNotThrow()
-    {
-        var service = new RowCountSplitTableService(10);
-        var exception = Record.Exception(() => service.NotifyInserted("invalid_tablename", 5));
-        Assert.Null(exception);
-    }
 }

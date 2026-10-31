@@ -41,6 +41,26 @@ public sealed class MySqlProvider : IDbProvider
     /// <inheritdoc/>
     public int MaxIdentifierLength => 64;
 
+    /// <summary>不同服务器的大小写配置可不同，锁采用保守归一，至多串行化两个本可独立的表。</summary>
+    public string GetSplitTableWriteLockKey(string baseTableName) => baseTableName.ToUpperInvariant();
+
+    /// <summary>MySQL 会话锁覆盖 DDL 和数据事务，资源名包含实际数据库，进程退出后由服务器释放。</summary>
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    {
+        const string name = "SHA2(CONCAT(DATABASE(), ':', @torm_lock), 256)";
+        return SessionSplitTableWriteLock.AcquireAsync(ado, $"SELECT GET_LOCK({name}, @torm_timeout)", $"SELECT RELEASE_LOCK({name})",
+            [CreateParameter("@torm_lock", baseTableName.ToUpperInvariant()), CreateParameter("@torm_timeout", ado.ConnectionConfig.CommandTimeout == 0 ? 31536000 : ado.ConnectionConfig.CommandTimeout)],
+            [CreateParameter("@torm_lock", baseTableName.ToUpperInvariant())], static value => value != null && value != DBNull.Value && Convert.ToInt32(value) == 1,
+            DiscardSplitTableWriteSessionAsync, cancellationToken);
+    }
+
+    /// <summary>取得锁被取消或解锁失败时淘汰所属池，覆盖关闭连接时不重置会话的配置。</summary>
+    public async ValueTask DiscardSplitTableWriteSessionAsync(DbConnection connection)
+    {
+        MySqlConnection.ClearPool((MySqlConnection)connection);
+        await connection.CloseAsync().ConfigureAwait(false);
+    }
+
     /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)
     {

@@ -9,6 +9,12 @@ namespace TORM;
 /// </summary>
 public interface IOrmQueryable<T> : ISqlString where T : class
 {
+    /// <summary>异步解析真实物理分表后生成数据 SQL；不执行取数，不修改当前查询。</summary>
+    Task<(string Sql, Dictionary<string, object?> Parameters)> ToSqlAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>按物理表名倒序及表内完整主键升序读取下一页，不查询总数；需完整实体和非空主键，不与自定义排序、Distinct 或 Skip/Take 混用。</summary>
+    Task<CursorPage<T>> ToCursorPageAsync(int pageSize, string? cursor = null, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// 添加WHERE条件（原始SQL片段）
     /// </summary>

@@ -32,6 +32,9 @@ public interface ICodeFirst
     /// </summary>
     Task InitTableAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default);
 
+    /// <summary>自动写入只保证当前模型在物理表上已初始化；显式 InitTableAsync 始终执行完整结构检查。</summary>
+    Task EnsureTableAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// 判断表是否存在
     /// </summary>

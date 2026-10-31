@@ -9,6 +9,12 @@ namespace TORM;
 /// </summary>
 public sealed class MySqlSqlBuilder : SqlBuilderBase
 {
+    /// <summary>使用 MySQL 可空等值运算符，避免自定义条件键含空值时丢失匹配及普通索引能力。</summary>
+    public override string GetNullSafeEqualityExpression(string left, string right) => $"{left} <=> {right}";
+
+    /// <summary>MySQL 的空值可参与聚合，直接使用 NULL 避免把列定义类型误用为受限的 CAST 目标类型。</summary>
+    public override string GetEmptyColumnExpression(EntityColumnInfo column) => "NULL";
+
     /// <inheritdoc/>
     public override string LikeEscapeClause => " ESCAPE '\\\\'";
 

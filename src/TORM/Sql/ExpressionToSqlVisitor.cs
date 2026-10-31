@@ -15,6 +15,12 @@ internal sealed class ExpressionToSqlVisitor
     private readonly IDbProvider _dbProvider;
     private readonly List<(string Name, object? Value)> _parameters = [];
     private int _paramIndex;
+    /// <summary>只有必然成立的合取比较才可缩小分表目录，OR、NOT、条件和方法调用不推断范围。</summary>
+    private bool _collectSplitRange = true;
+    /// <summary>与 SQL 参数共用一次求值的时间下界，避免捕获变量再次读取造成漏表。</summary>
+    internal DateTime? SplitRangeStart { get; private set; }
+    /// <summary>保守包含上界所在桶，严格小于条件仍由数据库 WHERE 判断。</summary>
+    internal DateTime? SplitRangeEnd { get; private set; }
 
     public ExpressionToSqlVisitor(EntityInfo entityInfo, IDbProvider dbProvider)
     {
@@ -28,6 +34,8 @@ internal sealed class ExpressionToSqlVisitor
     public (string Sql, List<(string Name, object? Value)> Parameters) Resolve(LambdaExpression expression, ref int paramIndex)
     {
         _parameters.Clear();
+        SplitRangeStart = null;
+        SplitRangeEnd = null;
         _paramIndex = paramIndex;
         var sql = Visit(expression.Body);
 
@@ -37,8 +45,15 @@ internal sealed class ExpressionToSqlVisitor
 
     private string Visit(Expression node)
     {
-        return node switch
+        var previous = _collectSplitRange;
+        _collectSplitRange = previous && node is BinaryExpression range &&
+            (range.NodeType == ExpressionType.AndAlso || IsComparisonOperator(range.NodeType) &&
+                ((Nullable.GetUnderlyingType(range.Left.Type) ?? range.Left.Type) == typeof(DateTime) ||
+                 (Nullable.GetUnderlyingType(range.Right.Type) ?? range.Right.Type) == typeof(DateTime)));
+        try
         {
+            return node switch
+            {
             BinaryExpression binary => VisitBinary(binary),
             UnaryExpression { NodeType: ExpressionType.Not } unary => VisitNot(unary),
             UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary => Visit(unary.Operand),
@@ -48,7 +63,20 @@ internal sealed class ExpressionToSqlVisitor
             ConstantExpression constant => constant.Value is true ? "1=1" : "1=0",
             ConditionalExpression conditional => VisitConditional(conditional),
             _ => throw new NotSupportedException($"Unsupported expression type: {node.NodeType} ({node.GetType().Name})")
-        };
+            };
+        }
+        finally { _collectSplitRange = previous; }
+    }
+
+    /// <summary>仅采集原始分表时间列与已求值 DateTime 的直接比较，不解析 SQL 文本或再次执行表达式。</summary>
+    private void IncludeSplitRange(EntityColumnInfo column, object? value, string? operation)
+    {
+        if (!_collectSplitRange || column.PropertyName != _entityInfo.SplitColumn || value is not DateTime boundary)
+            return;
+        if (operation is ">" or ">=" or "=")
+            SplitRangeStart = !SplitRangeStart.HasValue || boundary > SplitRangeStart.Value ? boundary : SplitRangeStart;
+        if (operation is "<" or "<=" or "=")
+            SplitRangeEnd = !SplitRangeEnd.HasValue || boundary < SplitRangeEnd.Value ? boundary : SplitRangeEnd;
     }
 
     private string VisitMember(MemberExpression member)
@@ -215,6 +243,7 @@ internal sealed class ExpressionToSqlVisitor
                 var col = FindColumn(member);
                 var colSql = _dbProvider.QuoteName(col.ColumnName);
                 var value = Evaluate(node.Right);
+                IncludeSplitRange(col, value, sqlOp);
 
                 if (value == null)
                     return node.NodeType == ExpressionType.Equal ? $"{colSql} IS NULL" : $"{colSql} IS NOT NULL";
@@ -231,6 +260,7 @@ internal sealed class ExpressionToSqlVisitor
                 var col = FindColumn(member);
                 var colSql = _dbProvider.QuoteName(col.ColumnName);
                 var value = Evaluate(node.Left);
+                IncludeSplitRange(col, value, GetReversedSqlOperator(node.NodeType));
 
                 if (value == null)
                     return node.NodeType == ExpressionType.Equal ? $"{colSql} IS NULL" : $"{colSql} IS NOT NULL";
