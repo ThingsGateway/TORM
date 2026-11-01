@@ -57,7 +57,7 @@ public sealed class MySqlProvider : IDbProvider
     /// <summary>取得锁被取消或解锁失败时淘汰所属池，覆盖关闭连接时不重置会话的配置。</summary>
     public async ValueTask DiscardSplitTableWriteSessionAsync(DbConnection connection)
     {
-        MySqlConnection.ClearPool((MySqlConnection)connection);
+        await MySqlConnection.ClearPoolAsync((MySqlConnection)connection).ConfigureAwait(false);
         await connection.CloseAsync().ConfigureAwait(false);
     }
 

@@ -13,6 +13,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\\TORM\\TORM.csproj" />
 		<PackageReference Include="Apache.IoTDB" Version="2.0.11" />
+		<PackageReference Include="ApacheThrift" Version="0.25.0" />
 	</ItemGroup>
 
 </Project>

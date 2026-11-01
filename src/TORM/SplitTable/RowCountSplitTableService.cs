@@ -11,8 +11,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
     /// <summary>容量必须为正数，避免无法推进的写入循环。</summary>
     public RowCountSplitTableService(int maxRowCount)
     {
-        if (maxRowCount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxRowCount));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRowCount);
         _maxRowCount = maxRowCount;
     }
 
@@ -97,7 +96,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
         => SplitTableRuntime.Get(ado).RowCounts.GetOrAdd((baseTableName, _maxRowCount), static key => new RowCountTableState(key.Limit));
 
     /// <summary>优先回填失败预留留下的空位，没有空位时再推进编号。</summary>
-    private int GetAvailableIndex(RowCountTableState state)
+    private static int GetAvailableIndex(RowCountTableState state)
     {
         if (state.WritableIndexes.Count > 0)
             return state.WritableIndexes.Min;

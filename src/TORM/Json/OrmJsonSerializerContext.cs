@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 /// </summary>
 [JsonSerializable(typeof(DbColumnInfo[]))]
 [JsonSerializable(typeof(List<DbColumnInfo>))]
+[JsonSerializable(typeof(OrmCursorPosition))]
 public partial class OrmJsonSerializerContext : JsonSerializerContext
 {
 }

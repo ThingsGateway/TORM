@@ -41,7 +41,9 @@ internal sealed class SplitTableWriteCoordinator : IAsyncDisposable
             return existing;
         }
         var lease = await provider.AcquireSplitTableWriteLockAsync(ado, table, cancellationToken).ConfigureAwait(false);
+#pragma warning disable CA2000 // 丢失范围之前释放对象
         var scope = new SplitTableWriteCoordinator(lease, ado, key);
+#pragma warning restore CA2000 // 丢失范围之前释放对象
         if (ado.Transaction != null)
             scope.Enlist(ado);
         SplitTableRuntime.Get(ado).ResetRowCounts(table);

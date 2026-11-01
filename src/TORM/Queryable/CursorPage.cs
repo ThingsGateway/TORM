@@ -4,4 +4,4 @@ namespace TORM;
 public sealed record CursorPage<T>(IReadOnlyList<T> Records, string? NextCursor, bool HasMore);
 
 /// <summary>保存最后一行的物理表和完整主键，避免不同分表相同主键造成重复或漏读。</summary>
-internal sealed record OrmCursorPosition(string Table, string Signature, string[] Keys);
+public sealed record OrmCursorPosition(string Table, string Signature, string[] Keys);

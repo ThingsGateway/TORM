@@ -9,6 +9,8 @@ using System.Text.Json;
 
 using TouchSocket.Core;
 
+using TUtility.Json.Extension;
+
 namespace TORM;
 
 /// <summary>
@@ -1261,6 +1263,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
     /// <summary>以物理表及完整主键续读，仅多取一行判断是否存在下一页；并发写入下不隐含跨页快照。</summary>
+    /// <remarks>游标及主键统一使用 JSON 服务的类型元数据和转换规则。</remarks>
     public async Task<CursorPage<T>> ToCursorPageAsync(int pageSize, string? cursor = null, CancellationToken cancellationToken = default)
     {
         if (pageSize <= 0 || pageSize == int.MaxValue)
@@ -1272,7 +1275,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var signatureInput = _entityInfo.EntityType.FullName + "|" + _ado.ConnectionConfig.DatabaseType + "|" +
             _ado.ConnectionConfig.ConnectionString + "|" + GetTableName() + "|" + _splitTableContext.EnableCrossTable + "|" +
             _splitTableContext.StartTime?.Ticks + "|" + _splitTableContext.EndTime?.Ticks +
-            "|" + string.Join("&", _whereClauses) + "|" + JsonSerializer.Serialize(_whereParameters);
+            "|" + string.Join("&", _whereClauses) + "|" + _whereParameters.ToSystemTextJsonString(false);
         var signature = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signatureInput)));
         var position = DecodeCursor(cursor, signature);
         var tables = _splitTableContext.EnableCrossTable
@@ -1324,9 +1327,10 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         string? next = null;
         if (hasMore)
         {
-            var keys = _entityInfo.PrimaryKeys.Select(key => JsonSerializer.Serialize(
-                key.PropertyInfo.GetValueFast(rows[^1]), key.PropertyType)).ToArray();
-            next = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new OrmCursorPosition(lastTable!, signature, keys)));
+            var keys = _entityInfo.PrimaryKeys.Select(key =>
+                key.PropertyInfo.GetValueFast(rows[^1])?.ToSystemTextJsonString(false) ?? "null").ToArray();
+            using var json = new OrmCursorPosition(lastTable!, signature, keys).ToSystemTextJsonUtf8Bytes(false);
+            next = Convert.ToBase64String(json.Span);
         }
         return new CursorPage<T>(rows, next, hasMore);
     }
@@ -1340,7 +1344,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         {
             if (cursor.Length > 32768)
                 throw new FormatException();
-            var position = JsonSerializer.Deserialize<OrmCursorPosition>(Convert.FromBase64String(cursor));
+            ReadOnlySpan<byte> json = Convert.FromBase64String(cursor);
+            var position = json.FromSystemTextJsonString<OrmCursorPosition>();
             if (position == null || position.Signature != signature || string.IsNullOrWhiteSpace(position.Table) ||
                 position.Keys == null || position.Keys.Length != _entityInfo.PrimaryKeys.Count)
                 throw new FormatException();
@@ -1361,7 +1366,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         {
             var key = _entityInfo.PrimaryKeys[index];
             object? value;
-            try { value = JsonSerializer.Deserialize(position.Keys[index], key.PropertyType); }
+            try { value = position.Keys[index].FromSystemTextJsonString(key.PropertyType); }
             catch (JsonException error) { throw new ArgumentException("Invalid cursor key.", nameof(position), error); }
             if (value == null)
                 throw new ArgumentException("Cursor primary keys cannot be null.", nameof(position));
