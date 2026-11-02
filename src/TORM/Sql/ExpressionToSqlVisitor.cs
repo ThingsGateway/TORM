@@ -54,15 +54,15 @@ internal sealed class ExpressionToSqlVisitor
         {
             return node switch
             {
-            BinaryExpression binary => VisitBinary(binary),
-            UnaryExpression { NodeType: ExpressionType.Not } unary => VisitNot(unary),
-            UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary => Visit(unary.Operand),
-            UnaryExpression { NodeType: ExpressionType.Negate or ExpressionType.NegateChecked } unary => VisitArithmetic(unary),
-            MethodCallExpression method => VisitMethodCall(method),
-            MemberExpression member => VisitMember(member),
-            ConstantExpression constant => constant.Value is true ? "1=1" : "1=0",
-            ConditionalExpression conditional => VisitConditional(conditional),
-            _ => throw new NotSupportedException($"Unsupported expression type: {node.NodeType} ({node.GetType().Name})")
+                BinaryExpression binary => VisitBinary(binary),
+                UnaryExpression { NodeType: ExpressionType.Not } unary => VisitNot(unary),
+                UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary => Visit(unary.Operand),
+                UnaryExpression { NodeType: ExpressionType.Negate or ExpressionType.NegateChecked } unary => VisitArithmetic(unary),
+                MethodCallExpression method => VisitMethodCall(method),
+                MemberExpression member => VisitMember(member),
+                ConstantExpression constant => constant.Value is true ? "1=1" : "1=0",
+                ConditionalExpression conditional => VisitConditional(conditional),
+                _ => throw new NotSupportedException($"Unsupported expression type: {node.NodeType} ({node.GetType().Name})")
             };
         }
         finally { _collectSplitRange = previous; }

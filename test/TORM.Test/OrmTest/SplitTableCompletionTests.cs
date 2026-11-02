@@ -77,8 +77,8 @@ public sealed class SplitTableCompletionTests : OrmTestBase
     {
         using var db = CreateSqliteClient();
         await db.InsertableRange(from month in Enumerable.Range(1, 2)
-            from id in new byte[][] { [], [0], [1], [1, 0] }
-            select new SplitCursorBinaryRow { Id = id, Time = new DateTime(2024, month, 1) }).SplitTable().ExecuteAsync();
+                                 from id in new byte[][] { [], [0], [1], [1, 0] }
+                                 select new SplitCursorBinaryRow { Id = id, Time = new DateTime(2024, month, 1) }).SplitTable().ExecuteAsync();
         var query = db.Queryable<SplitCursorBinaryRow>().Split();
         string? cursor = null;
         var records = new List<SplitCursorBinaryRow>();
@@ -315,9 +315,10 @@ public sealed class SplitTableCompletionTests : OrmTestBase
     /// <summary>每页只取两条，让相同首键及跨表重复完整键都实际经过继续谓词。</summary>
     private static async Task VerifyCompositeCursorAsync(OrmClient db, string name)
     {
-        await db.InsertableRange(from month in Enumerable.Range(1, 2) from part in Enumerable.Range(1, 2)
-            from id in new[] { "a", "b", "c" }
-            select new SplitCursorCompositeRow { Part = part, Id = id, Time = new DateTime(2024, month, 1) })
+        await db.InsertableRange(from month in Enumerable.Range(1, 2)
+                                 from part in Enumerable.Range(1, 2)
+                                 from id in new[] { "a", "b", "c" }
+                                 select new SplitCursorCompositeRow { Part = part, Id = id, Time = new DateTime(2024, month, 1) })
             .As(name).SplitTable().ExecuteAsync();
         string? cursor = null;
         var records = new List<SplitCursorCompositeRow>();
@@ -378,7 +379,7 @@ public sealed class SplitTableCompletionTests : OrmTestBase
                 userCreated = true;
                 await admin.Ado.ExecuteNonQueryAsync($"GRANT CONTROL ON SCHEMA::[{schema}] TO [{login}]; GRANT CREATE TABLE TO [{login}]");
                 var options = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(admin.ConnectionConfig.ConnectionString)
-                    { UserID = login, Password = password, Pooling = false };
+                { UserID = login, Password = password, Pooling = false };
                 connection = options.ConnectionString;
             }
             scoped = new OrmClient(new ConnectionConfig { DatabaseType = type, ConnectionString = connection, CacheSplitTableCatalog = true });

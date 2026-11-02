@@ -1,5 +1,6 @@
-using Xunit;
 using System.Data.Common;
+
+using Xunit;
 
 namespace TGateway.Test.OrmTest;
 
@@ -112,7 +113,7 @@ public sealed class SplitTableProviderIntegrationTests : OrmTestBase
             {
                 await db.Ado.BeginTransactionAsync();
                 await Assert.ThrowsAsync<InvalidOperationException>(() => db.Insertable(new SplitOptimizationHybrid
-                    { Id = 5, Time = new DateTime(2024, 2, 5) }).As(name).SplitTable().ExecuteAsync());
+                { Id = 5, Time = new DateTime(2024, 2, 5) }).As(name).SplitTable().ExecuteAsync());
                 Assert.NotNull(db.Ado.Transaction);
                 await db.Ado.RollbackTransactionAsync();
             }

@@ -21,7 +21,9 @@ public sealed class SplitTableReviewTests : OrmTestBase
         {
             await db.InsertableRange(new[] { 10, 20, 30 }.Select(id => new SplitOptimizationMonth
             {
-                Id = id, Time = new DateTime(2024, 1, 1), Value = "cursor_" + id
+                Id = id,
+                Time = new DateTime(2024, 1, 1),
+                Value = "cursor_" + id
             })).As(name).SplitTable().ExecuteAsync();
             var query = db.Queryable<SplitOptimizationMonth>().As(name).Split()
                 .Where(db.DbProvider.QuoteName("Id") + " <= @torm_cursor_0", (parameterPrefix + "torm_cursor_0", 30));
@@ -52,8 +54,11 @@ public sealed class SplitTableReviewTests : OrmTestBase
         {
             await db.InsertableRange(new[] { 10, 20, 100 }.Select((series, index) => new TimeBucketSplitTestEntity
             {
-                Id = index + 1, SeriesId = series, SampleTime = origin.AddMilliseconds(100 * (index + 1)),
-                Value = series, State = true
+                Id = index + 1,
+                SeriesId = series,
+                SampleTime = origin.AddMilliseconds(100 * (index + 1)),
+                Value = series,
+                State = true
             })).As(name).SplitTable().ExecuteAsync();
             var rows = await db.Queryable<TimeBucketSplitTestEntity>().As(name).Split()
                 .Where(db.DbProvider.QuoteName("SeriesId") + " <= @torm_bucket_milliseconds_0",
@@ -262,7 +267,9 @@ public sealed class SplitTableReviewTests : OrmTestBase
         using var db = CreateSqliteClient();
         await db.InsertableRange(Enumerable.Range(1, 12).Select(month => new SplitOptimizationMonth
         {
-            Id = month, Time = new DateTime(2024, month, 1), Value = "month_" + month
+            Id = month,
+            Time = new DateTime(2024, month, 1),
+            Value = "month_" + month
         })).SplitTable().ExecuteAsync();
         var commands = new List<string>();
         db.Aop.OnLogExecuting = (sql, _) => commands.Add(sql);
@@ -282,7 +289,8 @@ public sealed class SplitTableReviewTests : OrmTestBase
         using var db = CreateSqliteClient();
         var rows = Enumerable.Range(1, count).Select(day => new SplitOptimizationDateKey
         {
-            Id = new DateTime(2024, 1, day), Value = day == 1 ? null : "existing"
+            Id = new DateTime(2024, 1, day),
+            Value = day == 1 ? null : "existing"
         }).ToArray();
         await db.InsertableRange(rows).SplitTable().ExecuteAsync();
         var separated = await db.Savable(rows).WhereColumns(row => row.Value).SplitTable().SplitAsync();
@@ -373,7 +381,9 @@ public sealed class SplitTableReviewTests : OrmTestBase
         db.RowCountSplitTableService = new CustomReservationSplitTableService(2);
         var rows = Enumerable.Range(1, 4).Select(id => new SplitOptimizationHybrid
         {
-            Id = id, Time = new DateTime(2024, id <= 2 ? 1 : 2, 1), Value = "initial"
+            Id = id,
+            Time = new DateTime(2024, id <= 2 ? 1 : 2, 1),
+            Value = "initial"
         }).ToArray();
         await db.InsertableRange(rows).SplitTable().ExecuteAsync();
         Assert.Equal(4, await db.Queryable<SplitOptimizationHybrid>().Split().CountAsync());

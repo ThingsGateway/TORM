@@ -72,17 +72,17 @@ public class AdoProvider : IAdo
         _asyncTransactionCompletions = null;
         var outcome = new TransactionOutcome(committed, outcomeKnown);
         if (callbacks != null)
-        foreach (var callback in callbacks)
-        {
-            try { callback(outcome); }
-            catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
-        }
+            foreach (var callback in callbacks)
+            {
+                try { callback(outcome); }
+                catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
+            }
         if (asyncCallbacks != null)
-        foreach (var callback in asyncCallbacks)
-        {
-            try { await callback(outcome).ConfigureAwait(false); }
-            catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
-        }
+            foreach (var callback in asyncCallbacks)
+            {
+                try { await callback(outcome).ConfigureAwait(false); }
+                catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
+            }
     }
 
     /// <inheritdoc/>
