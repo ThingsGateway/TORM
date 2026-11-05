@@ -24,12 +24,12 @@ for /f "delims=" %%i in ('dir /ad /b /s "%folder%" ^| findstr /V /I "\\.git\\ \\
 
     if /I "!dirname!"=="bin" (
         rd /s /q "%%i"
-        echo 删除了名称为"bin"的文件夹：%%i
+        echo Deleted folder named "bin": %%i
     )
 
     if /I "!dirname!"=="obj" (
         rd /s /q "%%i"
-        echo 删除了名称为"obj"的文件夹：%%i
+        echo Deleted folder named "obj": %%i
     )
 )
 
@@ -50,5 +50,5 @@ chcp 65001
 :end
 endlocal
 
-echo 删除完成！
+echo Deletion completed!
 

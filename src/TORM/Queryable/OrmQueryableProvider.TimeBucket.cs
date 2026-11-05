@@ -47,9 +47,9 @@ public partial class OrmQueryableProvider<T> where T : class
         ArgumentNullException.ThrowIfNull(stateSelector);
         ArgumentNullException.ThrowIfNull(query);
         if (query.BucketMilliseconds <= 0)
-            throw new ArgumentOutOfRangeException(nameof(query.BucketMilliseconds), "时间桶宽度必须大于零。");
+            throw new ArgumentOutOfRangeException(nameof(query.BucketMilliseconds), "Time bucket width must be positive.");
         if (query.Take <= 0)
-            throw new ArgumentOutOfRangeException(nameof(query.Take), "时间桶返回上限必须大于零。");
+            throw new ArgumentOutOfRangeException(nameof(query.Take), "Time bucket result limit must be positive.");
 
         var tables = await GetTimeBucketTableNamesAsync(cancellationToken).ConfigureAwait(false);
         if (tables.Count == 0)
@@ -107,11 +107,11 @@ public partial class OrmQueryableProvider<T> where T : class
     {
         var propertyNames = ExpressionHelper.ExtractPropertyNames(selector);
         if (propertyNames.Count != 1)
-            throw new NotSupportedException("时间桶查询的每个选择器必须只包含一个实体属性。");
+            throw new NotSupportedException("Each time bucket selector must contain exactly one entity property.");
         var propertyName = propertyNames.Single();
         return _entityInfo.ParameterColumnKeys.TryGetValue(propertyName, out var column)
             ? column
-            : throw new InvalidOperationException($"属性 {propertyName} 未映射到数据库列。");
+            : throw new InvalidOperationException($"Property {propertyName} is not mapped to a database column.");
     }
 
     /// <summary>
@@ -234,7 +234,7 @@ public partial class OrmQueryableProvider<T> where T : class
             OrmTimeBucketAggregation.Average => "AVG",
             OrmTimeBucketAggregation.Minimum => "MIN",
             OrmTimeBucketAggregation.Maximum => "MAX",
-            _ => throw new ArgumentOutOfRangeException(nameof(aggregation), aggregation, "不支持的时间桶聚合方式。")
+            _ => throw new ArgumentOutOfRangeException(nameof(aggregation), aggregation, "Unsupported time bucket aggregate.")
         };
         builder.Append(" SELECT ");
         builder.Append(TimeBucketIndexAlias);
