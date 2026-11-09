@@ -9,13 +9,15 @@
 		<SignAssembly>True</SignAssembly>
 		<AssemblyOriginatorKeyFile>..\..\TGateway.snk</AssemblyOriginatorKeyFile>
 		<DisablePerfAnalyzer>true</DisablePerfAnalyzer>
+		<!-- 使用 VSTest 运行测试，避免 .NET 10 将项目交给 MTP 调度。 -->
+		<IsTestingPlatformApplication>false</IsTestingPlatformApplication>
 		<!-- 默认仅运行本地测试；需要数据库环境时在 Visual Studio 选择 Test.runsettings。 -->
 		<RunSettingsFilePath>$(MSBuildProjectDirectory)\Local.runsettings</RunSettingsFilePath>
 		<NoWarn>$(NoWarn);xUnit1051;CS8602</NoWarn>
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="xunit" Version="2.9.3" />
+		<PackageReference Include="xunit.v3" Version="4.0.3" />
 		<PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
