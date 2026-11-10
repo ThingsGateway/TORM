@@ -65,6 +65,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     }
 
     /// <inheritdoc/>
+    /// <remarks>临时表通过 tempdb 中的对象标识判断是否存在，清理支持 SQL Server 2016 以前的版本。</remarks>
     public override async Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable)
@@ -121,7 +122,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             {
                 // 4. 删除临时表
 
-                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, CancellationToken.None).ConfigureAwait(false);
+                await _ado.ExecuteNonQueryAsync($"IF OBJECT_ID(@tempTableName, N'U') IS NOT NULL DROP TABLE [{tempTableName}]", [_ado.CreateParameter("@tempTableName", $"tempdb..[{tempTableName}]")], CancellationToken.None).ConfigureAwait(false);
 
 
             }
@@ -135,7 +136,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     }
 
     /// <inheritdoc/>
-    /// <remarks>临时表保留全部源列，MERGE 可直接同时读取插入列与仅更新列。</remarks>
+    /// <remarks>临时表保留全部源列，MERGE 可直接同时读取插入列与仅更新列；清理通过 tempdb 中的对象标识判断是否存在，支持 SQL Server 2016 以前的版本。</remarks>
     public override async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable)
@@ -185,7 +186,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             }
             finally
             {
-                await _ado.ExecuteNonQueryAsync($"DROP TABLE IF EXISTS [{tempTableName}]", null, CancellationToken.None).ConfigureAwait(false);
+                await _ado.ExecuteNonQueryAsync($"IF OBJECT_ID(@tempTableName, N'U') IS NOT NULL DROP TABLE [{tempTableName}]", [_ado.CreateParameter("@tempTableName", $"tempdb..[{tempTableName}]")], CancellationToken.None).ConfigureAwait(false);
 
             }
         }
