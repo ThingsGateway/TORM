@@ -9,16 +9,16 @@
 		<UseLocalTUtilityAnalyzer Condition="Exists('$(MSBuildThisFileDirectory)..\TUtility\analyzer\TUtility.Analyzer\TUtility.Analyzer.csproj')">true</UseLocalTUtilityAnalyzer>
 	</PropertyGroup>
 
-	<ItemGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND  '$(DisablePerfAnalyzer)' != 'true' AND '$(UseLocalTUtilityAnalyzer)' != 'true'" >
+	<ItemGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND  '$(DisablePerfAnalyzer)' != 'true' AND '$(UseLocalTUtilityAnalyzer)' != 'true'" >
 		<PackageReference Include="TUtility.Analyzer" Version="$(TUtilityAnalyzerVersion)" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
 	</ItemGroup>
 
-	<ItemGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND  '$(DisablePerfAnalyzer)' != 'true' AND '$(UseLocalTUtilityAnalyzer)' == 'true'" >
+	<ItemGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND  '$(DisablePerfAnalyzer)' != 'true' AND '$(UseLocalTUtilityAnalyzer)' == 'true'" >
 		<ProjectReference Include="$(MSBuildThisFileDirectory)..\TUtility\analyzer\TUtility.Analyzer\TUtility.Analyzer.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
 	</ItemGroup>
 
 	
-	<PropertyGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND '$(EnableAOT)' == 'true'">
+	<PropertyGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND '$(EnableAOT)' == 'true'">
 
 		<!--AOT 兼容性分析器-->
 		<IsAotCompatible>true</IsAotCompatible>

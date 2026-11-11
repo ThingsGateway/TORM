@@ -3,7 +3,7 @@
 	<Import Project="..\..\PackNuget.props" />
 
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;$(OtherTargetFrameworks);</TargetFrameworks>
+		<TargetFrameworks>$(OtherTargetFrameworks);</TargetFrameworks>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Version>$(TORMVersion)</Version>
 
@@ -25,7 +25,7 @@
 
 	<ItemGroup>
 		<!--在glibc较低的linux系统上可运行-->
-		<PackageReference Include="Microsoft.Data.Sqlite" Version="$(NET10Version)" />
+		<PackageReference Include="Microsoft.Data.Sqlite" Version="$(NET11Version)" />
 		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
 		<PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
 	</ItemGroup>

@@ -3,7 +3,7 @@
 	<Import Project="..\\..\\PackNuget.props" />
 
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;$(OtherTargetFrameworks);</TargetFrameworks>
+		<TargetFrameworks>$(OtherTargetFrameworks);</TargetFrameworks>
 		<Version>$(TORMVersion)</Version>
 		<PackageDescription>TORM Apache IoTDB Native API 双模型扩展。</PackageDescription>
 		<PackageTags>IoTDB;时序数据库;Native API;Tablet</PackageTags>

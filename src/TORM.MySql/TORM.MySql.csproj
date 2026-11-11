@@ -6,7 +6,7 @@
 	</ItemGroup>
 
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;$(OtherTargetFrameworks);</TargetFrameworks>
+		<TargetFrameworks>$(OtherTargetFrameworks);</TargetFrameworks>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Version>$(TORMVersion)</Version>
 
