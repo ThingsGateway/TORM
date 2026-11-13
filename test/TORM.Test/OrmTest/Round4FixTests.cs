@@ -2,6 +2,7 @@ using System.Collections;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 using Xunit;
 
@@ -430,9 +431,12 @@ public class Round4FixTests : OrmTestBase
         return Convert.ToInt32(result);
     }
 
-    private static string FindRepoRoot()
+    /// <summary>
+    /// 从测试源码定位仓库，使驱动源码约束支持独立的构建输出目录。
+    /// </summary>
+    private static string FindRepoRoot([CallerFilePath] string sourceFilePath = "")
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        var directory = new DirectoryInfo(Path.GetDirectoryName(sourceFilePath)!);
         while (directory != null)
         {
             if (File.Exists(Path.Combine(directory.FullName, "TORM.slnx")))

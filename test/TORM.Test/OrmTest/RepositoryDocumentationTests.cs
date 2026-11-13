@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 using Xunit;
@@ -162,11 +163,11 @@ public sealed class RepositoryDocumentationTests
     }
 
     /// <summary>
-    /// 从测试输出目录向上定位包含 TORM.slnx 的仓库根目录。
+    /// 从测试源码定位仓库，使源码检查不依赖测试产物的输出位置。
     /// </summary>
-    private static string FindRepositoryRoot()
+    private static string FindRepositoryRoot([CallerFilePath] string sourceFilePath = "")
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        var directory = new DirectoryInfo(Path.GetDirectoryName(sourceFilePath)!);
         while (directory != null)
         {
             if (File.Exists(Path.Combine(directory.FullName, "TORM.slnx"))) return directory.FullName;
