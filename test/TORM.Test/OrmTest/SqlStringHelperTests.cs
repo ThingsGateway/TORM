@@ -4,6 +4,58 @@ namespace TGateway.Test.OrmTest;
 
 public class SqlStringHelperTests
 {
+    /// <summary>ADO 参数数组无需转换字典，重复名称取最后值，并保留未匹配的完整参数名。</summary>
+    [Fact]
+    public void GetSqlString_ParameterArray_UsesLastValueAndExactNames()
+    {
+        System.Data.Common.DbParameter[] parameters =
+        [
+            new Microsoft.Data.Sqlite.SqliteParameter("@name", "previous"),
+            new Microsoft.Data.Sqlite.SqliteParameter("@name", "O'Brien"),
+            new Microsoft.Data.Sqlite.SqliteParameter("@id", 10),
+            new Microsoft.Data.Sqlite.SqliteParameter("@empty", DBNull.Value)
+        ];
+        var result = SqlStringHelper.GetSqlString("@", "VALUES (@name, @id, @id2, @empty)", parameters);
+        Assert.Equal("VALUES ('O''Brien', 10, @id2, null)", result);
+    }
+
+    /// <summary>未用于 SQL 的大参数不能触发字面值格式化及二进制十六进制字符串分配。</summary>
+    [Fact]
+    public void GetSqlString_UnusedLargeParameter_IsNotFormatted()
+    {
+        var parameters = new Dictionary<string, object?> { ["@id"] = 10, ["@unused"] = new byte[1024 * 1024] };
+        _ = SqlStringHelper.GetSqlString("@", "VALUES (@id)", parameters);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = SqlStringHelper.GetSqlString("@", "VALUES (@id)", parameters);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal("VALUES (10)", result);
+        Assert.InRange(allocated, 0, 16000);
+    }
+
+    /// <summary>同一流式参数的多次引用只枚举一次，大小写比较规则不能使日志中的参数值分叉。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetSqlString_RepeatedStreamingParameter_IsFormattedOnce(bool useArray)
+    {
+        var reads = 0;
+        var values = Enumerable.Range(0, 2).Select(_ => ++reads);
+        var sql = useArray ? "VALUES (@items, @separator, @items)" : "VALUES (@items, @separator, @ITEMS)";
+        var result = useArray
+            ? SqlStringHelper.GetSqlString("@", sql, new System.Data.Common.DbParameter[]
+            {
+                new Microsoft.Data.Sqlite.SqliteParameter("@items", values),
+                new Microsoft.Data.Sqlite.SqliteParameter("@separator", 9)
+            })
+            : SqlStringHelper.GetSqlString("@", sql, new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["@items"] = values,
+                ["@separator"] = 9
+            });
+        Assert.Equal("VALUES ((1, 2), 9, (1, 2))", result);
+        Assert.Equal(2, reads);
+    }
+
     #region GetSqlString Tests
 
     [Fact]
