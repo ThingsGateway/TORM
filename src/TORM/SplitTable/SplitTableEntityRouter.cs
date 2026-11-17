@@ -8,7 +8,7 @@ internal static class SplitTableEntityRouter
 {
     /// <summary>实体修改共用时间分组和真实目录，一次读取目录后在内存中筛选各时间桶。</summary>
     internal static async Task<Dictionary<string, List<T>>> RouteSplitAsync<T>(EntityInfo info, IDbProvider provider,
-        IAdo ado, IReadOnlyList<T> entities, string baseName, SplitTableContext context,
+        AdoProvider ado, IReadOnlyList<T> entities, string baseName, SplitTableContext context,
         ISplitTableService? timeService, IRowCountSplitTableService? rowService, CancellationToken cancellationToken,
         IReadOnlyList<EntityColumnInfo>? keyColumns = null, bool requireExistingKey = false) where T : class
     {
@@ -50,7 +50,7 @@ internal static class SplitTableEntityRouter
     public static async Task<Dictionary<string, List<T>>> RouteAsync<T>(
         EntityInfo entityInfo,
         IDbProvider dbProvider,
-        IAdo ado,
+        AdoProvider ado,
         IReadOnlyList<T> entities,
         IReadOnlyList<string> tableNames,
         CancellationToken cancellationToken,

@@ -26,8 +26,8 @@ public sealed class SqliteProvider : IDbProvider
     /// </summary>
     private static readonly ConcurrentDictionary<string, SqlitePoolUsage> PoolUsages = new(StringComparer.Ordinal);
 
-    private ISqlBuilder? _sqlBuilder;
-    private IDbBind? _dbBind;
+    private SqlBuilderBase? _sqlBuilder;
+    private DbBindBase? _dbBind;
 
     /// <summary>
     /// 串行化当前提供程序实例的连接池登记与释放，避免重复计数。
@@ -48,10 +48,10 @@ public sealed class SqliteProvider : IDbProvider
     public DatabaseType DatabaseType => DatabaseType.Sqlite;
 
     /// <inheritdoc/>
-    public ISqlBuilder SqlBuilder => _sqlBuilder ??= new SqliteSqlBuilder(this);
+    public SqlBuilderBase SqlBuilder => _sqlBuilder ??= new SqliteSqlBuilder(this);
 
     /// <inheritdoc/>
-    public IDbBind DbBind => _dbBind ??= new SqliteDbBind();
+    public DbBindBase DbBind => _dbBind ??= new SqliteDbBind();
 
     /// <inheritdoc/>
     public string ParameterPrefix => "@";
@@ -75,7 +75,7 @@ public sealed class SqliteProvider : IDbProvider
     public StringComparison SplitTableNameComparison => StringComparison.OrdinalIgnoreCase;
 
     /// <summary>文件句柄在异步事务完成时释放；具体文件身份由 SQLite 驱动解析。</summary>
-    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(AdoProvider ado, string baseTableName, CancellationToken cancellationToken)
         => SqliteSplitTableWriteLock.AcquireAsync(ado, baseTableName, cancellationToken);
 
     /// <summary>SQLite 标识符不区分大小写，同一物理表的不同写法必须竞争同一个文件锁。</summary>
@@ -106,7 +106,7 @@ public sealed class SqliteProvider : IDbProvider
     /// <remarks>
     /// 在客户端尚未首次打开连接时即登记池使用权，防止文件释放等待遗漏延迟打开的客户端。
     /// </remarks>
-    public IAdo CreateAdo(ConnectionConfig config)
+    public AdoProvider CreateAdo(ConnectionConfig config)
     {
         RegisterPoolUsage(SqliteDbMaintenance.CleanConnectionString(config.ConnectionString));
         return new AdoProvider(config, this);
@@ -141,38 +141,38 @@ public sealed class SqliteProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public IOrmQueryable<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new SqliteQueryableProvider<T>(ado, this);
 
     /// <inheritdoc/>
-    public IInsertable<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new SqliteInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public SavableProvider<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new SqliteSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new SqliteDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new SqliteUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDbMaintenance CreateDbMaintenance(IAdo ado)
+    public DbMaintenanceBase CreateDbMaintenance(AdoProvider ado)
         => new SqliteDbMaintenance(ado, this);
 
     /// <inheritdoc/>
-    public ICodeFirst CreateCodeFirst(IAdo ado, IDbMaintenance dbMaintenance)
+    public CodeFirstBase CreateCodeFirst(AdoProvider ado, DbMaintenanceBase dbMaintenance)
         => new SqliteCodeFirst(ado, this, dbMaintenance);
 
     /// <inheritdoc/>
     /// <remarks>
     /// 同连接串仍有其他客户端时只归还自身连接；最后一个客户端释放时清理共享池并释放数据库文件句柄。
     /// </remarks>
-    public void AdoClean(IAdo ado)
+    public void AdoClean(AdoProvider ado)
     {
         SqlitePoolUsage? usage;
         string? usageKey;
@@ -286,7 +286,7 @@ public sealed class SqliteProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public BulkCopyProvider<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new SqliteBulkCopyProvider<T>(ado, this);
 
     /// <summary>

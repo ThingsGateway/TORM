@@ -12,7 +12,7 @@ public class MySqlSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccesse
     /// <summary>
     /// 构造函数
     /// </summary>
-    public MySqlSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public MySqlSavableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)

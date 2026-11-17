@@ -3,7 +3,7 @@ using QuestDbDriver;
 namespace TORM.QuestDb;
 
 /// <summary>
-/// 直接使用 QuestDbClient 执行原生表维护，不实现 TORM ICodeFirst。
+/// 直接使用 QuestDbClient 执行原生表维护。
 /// </summary>
 public sealed class QuestDbTableClient
 {

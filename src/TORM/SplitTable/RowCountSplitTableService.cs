@@ -22,7 +22,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
     public bool UsesNumericTableSuffix => true;
 
     /// <summary>读取可写桶而不预留；实际批量写入使用一次性租约。</summary>
-    public async Task<string> GetTableNameAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
+    public async Task<string> GetTableNameAsync(string baseTableName, AdoProvider ado, CancellationToken cancellationToken = default)
     {
         var state = GetState(baseTableName, ado);
         await state.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -36,11 +36,11 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
     }
 
     /// <summary>只返回真实存在且严格符合前缀和桶编号规则的表，不为读取虚构空桶。</summary>
-    public Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, AdoProvider ado, CancellationToken cancellationToken = default)
         => SplitTableResolver.GetExistingRowTablesAsync(baseTableName, ado, cancellationToken);
 
     /// <summary>自定义逐块写入通知必须携带数据库归属，避免同名表污染其它数据库。</summary>
-    public void NotifyInserted(string tableName, int count, IAdo ado)
+    public void NotifyInserted(string tableName, int count, AdoProvider ado)
     {
         if (count == 0)
             return;
@@ -54,7 +54,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
 
     /// <summary>整批预留在同一逻辑表的同步区内完成，多个连接不会分别使用旧计数。</summary>
     public async Task<IReadOnlyList<IRowCountTableReservation>> ReserveTablesAsync(
-        string baseTableName, int requestedCount, IAdo ado, CancellationToken cancellationToken = default)
+        string baseTableName, int requestedCount, AdoProvider ado, CancellationToken cancellationToken = default)
     {
         if (requestedCount <= 0)
             return [];
@@ -92,7 +92,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
     }
 
     /// <summary>共享键包含物理逻辑前缀和容量，数据库及连接选项由协调域隔离。</summary>
-    private RowCountTableState GetState(string baseTableName, IAdo ado)
+    private RowCountTableState GetState(string baseTableName, AdoProvider ado)
         => SplitTableRuntime.Get(ado).RowCounts.GetOrAdd((baseTableName, _maxRowCount), static key => new RowCountTableState(key.Limit));
 
     /// <summary>优先回填失败预留留下的空位，没有空位时再推进编号。</summary>
@@ -104,7 +104,7 @@ public sealed class RowCountSplitTableService : IRowCountSplitTableService
     }
 
     /// <summary>只统计实际最新桶；数据库错误和取消不能被解释成空表。</summary>
-    private async Task InitializeAsync(RowCountTableState state, string baseTableName, IAdo ado, CancellationToken cancellationToken)
+    private async Task InitializeAsync(RowCountTableState state, string baseTableName, AdoProvider ado, CancellationToken cancellationToken)
     {
         if (state.Initialized)
             return;

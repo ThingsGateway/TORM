@@ -512,7 +512,7 @@ public sealed class QueryableContractIntegrationTests : OrmTestBase
     /// <summary>
     /// 构造统一的跨分表排序分页查询，供列表、集合和异步流对比。
     /// </summary>
-    private static IOrmQueryable<SplitLogEntity> BuildPagedSplitQuery(OrmClient db, DateTime start, DateTime end)
+    private static OrmQueryableProvider<SplitLogEntity> BuildPagedSplitQuery(OrmClient db, DateTime start, DateTime end)
     {
         return db.Queryable<SplitLogEntity>().Split(start, end).OrderBy(x => x.Id).OrderBy(x => x.CreateTime).Skip(2).Take(3);
     }

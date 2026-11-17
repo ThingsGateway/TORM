@@ -12,7 +12,7 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     /// <summary>
     /// 构造函数
     /// </summary>
-    public SqliteSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public SqliteSavableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)

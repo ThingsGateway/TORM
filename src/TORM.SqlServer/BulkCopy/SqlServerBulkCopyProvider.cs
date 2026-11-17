@@ -17,7 +17,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public SqlServerBulkCopyProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+    public SqlServerBulkCopyProvider(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 
     /// <inheritdoc/>
     public override async Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)

@@ -16,7 +16,7 @@ public class PostgreSqlSavableProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <summary>
     /// 构造函数
     /// </summary>
-    public PostgreSqlSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public PostgreSqlSavableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)

@@ -16,7 +16,7 @@ internal sealed class SqliteSplitTableWriteLock : IAsyncDisposable
     private SqliteSplitTableWriteLock(FileStream? stream) => _stream = stream;
 
     /// <summary>无事务时可取消等待；外部事务可能已持有数据库写锁，竞争文件锁时立即拒绝，避免反向等待。其它文件错误直接传播。</summary>
-    internal static async Task<IAsyncDisposable> AcquireAsync(IAdo ado, string table, CancellationToken cancellationToken)
+    internal static async Task<IAsyncDisposable> AcquireAsync(AdoProvider ado, string table, CancellationToken cancellationToken)
     {
         var connection = (SqliteConnection)await ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
         var path = connection.DataSource;

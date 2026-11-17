@@ -135,6 +135,34 @@ public class IsJsonTests : OrmTestBase
 
     #region IsJson Updatable
 
+    /// <summary>批量更新与捕获值 SET 均须把列身份传到最终 Npgsql 参数，空值也保留 jsonb 类型。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IsJson_PostgreSqlBatchUpdate_ShouldBindColumnTypes(bool setValues)
+    {
+        using var db = CreateNoConnectionStringClient(DatabaseType.PostgreSql);
+        var rows = new[]
+        {
+            new TestJsonEntity { Id = 1, Name = "first", Payload = new JsonPayload { Key = "k", Value = 1 }, Tags = [1] },
+            new TestJsonEntity { Id = 2, Name = "second", Payload = null, Tags = null }
+        };
+        var update = db.UpdatableRange(rows);
+        if (setValues)
+        {
+            var payload = rows[0].Payload;
+            update.SetColumns(row => new TestJsonEntity { Payload = payload });
+        }
+        var (sql, values) = update.ToSqlList().Single();
+        var (_, parameters) = update.ToSqlString(sql, values);
+        var jsonParameters = parameters.Where(parameter => parameter.ParameterName.Contains("Payload", StringComparison.Ordinal)
+            || parameter.ParameterName.Contains("Tags", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(setValues ? 2 : 4, jsonParameters.Length);
+        Assert.All(jsonParameters, parameter => Assert.Equal(NpgsqlDbType.Jsonb, Assert.IsType<NpgsqlParameter>(parameter).NpgsqlDbType));
+        var (_, freeParameters) = update.ToSqlString("SELECT @Payload", new Dictionary<string, object?> { ["@Payload"] = "text" });
+        Assert.NotEqual(NpgsqlDbType.Jsonb, Assert.IsType<NpgsqlParameter>(Assert.Single(freeParameters)).NpgsqlDbType);
+    }
+
     [Theory]
     [MemberData(nameof(AllDbTypes))]
     public void IsJson_Updatable_ToSqlString_SerializesJsonParams(DatabaseType dbType)

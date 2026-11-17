@@ -31,7 +31,7 @@ public sealed class SessionSplitTableWriteLock : IAsyncDisposable
     }
 
     /// <summary>服务器锁使用读已提交外部事务，避免已建立的旧快照在锁内仍读取过期容量。</summary>
-    public static async Task<IAsyncDisposable> AcquireAsync(IAdo ado, string acquireSql, string releaseSql,
+    public static async Task<IAsyncDisposable> AcquireAsync(AdoProvider ado, string acquireSql, string releaseSql,
         DbParameter[] parameters, DbParameter[] releaseParameters, Func<object?, bool> granted,
         Func<DbConnection, ValueTask> discardSession, CancellationToken cancellationToken)
     {

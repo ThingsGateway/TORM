@@ -12,12 +12,12 @@ namespace TORM;
 /// <summary>
 /// 删除操作实现
 /// </summary>
-public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IDeletable<T> where T : class
+public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : ISqlString where T : class
 {
     /// <summary>
     /// ADO接口
     /// </summary>
-    protected readonly IAdo _ado;
+    protected readonly AdoProvider _ado;
 
     /// <summary>
     /// 数据库提供程序
@@ -52,7 +52,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     /// <param name="ado">ADO接口</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public DeletableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null)
+    public DeletableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T>? entities = null)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -72,23 +72,25 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         return this;
     }
 
-    /// <inheritdoc/>
-    public IDeletable<T> As(string tableName)
+    /// <summary>覆盖删除操作的物理表名。</summary>
+    public DeletableProvider<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
-    /// <inheritdoc/>
-    public IDeletable<T> SplitTable()
+    /// <summary>根据实体的时间分表字段自动路由到实际物理表。</summary>
+    public DeletableProvider<T> SplitTable()
     {
         if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
             _splitTableContext = SplitTableContext.Enabled;
         return this;
     }
 
-    /// <inheritdoc/>
-    public IDeletable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
+    /// <summary>跨指定时间范围内的全部实际分表删除，支持条件删除。</summary>
+    /// <param name="startTime">可选的时间分表开始时间。</param>
+    /// <param name="endTime">可选的时间分表结束时间。</param>
+    public DeletableProvider<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
         if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
             _splitTableContext = SplitTableContext.CrossTable(startTime, endTime);
@@ -106,8 +108,8 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     protected EntityInfo GetEffectiveEntityInfo() => _tableNameOverride != null ? _entityInfo.WithTableName(_tableNameOverride) : _entityInfo;
 
 
-    /// <inheritdoc/>
-    public IDeletable<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters)
+    /// <summary>使用原始 SQL 片段和显式参数添加删除条件。</summary>
+    public DeletableProvider<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters)
     {
         if (_whereClause != null)
         {
@@ -126,8 +128,8 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         return this;
     }
     private int _whereIndex = 0;
-    /// <inheritdoc/>
-    public IDeletable<T> Where(Expression<Func<T, bool>> expression)
+    /// <summary>通过表达式添加删除条件。</summary>
+    public DeletableProvider<T> Where(Expression<Func<T, bool>> expression)
     {
         var visitor = new ExpressionToSqlVisitor(_entityInfo, _dbProvider);
         var (sql, parameters) = visitor.Resolve(expression, ref _whereIndex);
@@ -149,8 +151,8 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         return this;
     }
 
-    /// <inheritdoc/>
-    public IDeletable<T> In(params object[] primaryKeyValues)
+    /// <summary>根据主键值指定待删除记录。</summary>
+    public DeletableProvider<T> In(params object[] primaryKeyValues)
     {
         if (primaryKeyValues != null && primaryKeyValues.Length == 1 && primaryKeyValues[0] is IEnumerable enumerable and not string)
         {
@@ -175,7 +177,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
         UseParameterized = useParameterized;
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行删除，返回影响行数。</summary>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))

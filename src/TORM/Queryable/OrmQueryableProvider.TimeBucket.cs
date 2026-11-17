@@ -34,7 +34,14 @@ public partial class OrmQueryableProvider<T> where T : class
     /// </summary>
     private const string TimeBucketRowNumberAlias = "_torm_bucket_row_number";
 
-    /// <inheritdoc/>
+    /// <summary>在数据库侧按时间桶聚合数值和状态，保留当前表名、分表范围及筛选条件。</summary>
+    /// <typeparam name="TValue">数值列的 CLR 类型。</typeparam>
+    /// <param name="timeSelector">用于桶编号和桶内排序的时间列。</param>
+    /// <param name="valueSelector">聚合数值列。</param>
+    /// <param name="stateSelector">随时间桶聚合的布尔状态列。</param>
+    /// <param name="query">时间桶起点、宽度、聚合方式和返回上限。</param>
+    /// <param name="cancellationToken">数据库读取取消令牌。</param>
+    /// <returns>按桶编号升序排列的聚合结果。</returns>
     public async Task<List<OrmTimeBucketResult<TValue>>> ToTimeBucketListAsync<TValue>(
         Expression<Func<T, DateTime>> timeSelector,
         Expression<Func<T, TValue>> valueSelector,

@@ -4,9 +4,9 @@ namespace TORM;
 internal static class SplitTableWriteExecutor
 {
     /// <summary>先准备全部物理表再开启自有事务，避免 MySQL 建表隐式提交拆开整批数据写入。</summary>
-    internal static async Task<SplitTableWriteResult> ExecuteAsync<T>(EntityInfo info, IAdo ado,
+    internal static async Task<SplitTableWriteResult> ExecuteAsync<T>(EntityInfo info, AdoProvider ado,
         string baseName, IReadOnlyList<T> entities, ISplitTableService? timeService,
-        IRowCountSplitTableService? rowService, ICodeFirst? codeFirst,
+        IRowCountSplitTableService? rowService, CodeFirstBase? codeFirst,
         Func<IReadOnlyList<T>, string, CancellationToken, Task<SplitTableWriteResult>> execute,
         CancellationToken cancellationToken, Func<CancellationToken, Task<int>>? modifyExisting = null) where T : class
     {

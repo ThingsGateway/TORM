@@ -54,7 +54,6 @@ public sealed class RepositoryDocumentationTests
             "src/TORM/BulkCopy/BulkCopyProvider.cs",
             "src/TORM/CodeFirst/CodeFirstBase.cs",
             "src/TORM/DbMaintenance/DbMaintenanceBase.cs",
-            "src/TORM/DbMaintenance/IDbMaintenance.cs",
             "src/TORM/Deletable/DeletableProvider.cs",
             "src/TORM/Insertable/InsertColumnResolver.cs",
             "src/TORM/Insertable/InsertableProvider.cs",
@@ -63,7 +62,6 @@ public sealed class RepositoryDocumentationTests
             "src/TORM/Savable/SavableProvider.cs",
             "src/TORM/SplitTable/SplitTableEntityRouter.cs",
             "src/TORM/Sql/ExpressionToSqlVisitor.cs",
-            "src/TORM/Sql/ISqlBuilder.cs",
             "src/TORM/Sql/SqlBuilderBase.cs",
             "src/TORM/Updatable/UpdatableProvider.cs",
             "src/TORM.MySql/Ado/DbProvider/MySqlProvider.cs",
@@ -156,7 +154,7 @@ public sealed class RepositoryDocumentationTests
         Assert.All(gatewayIndependentSources, source =>
         {
             Assert.DoesNotContain("OrmClient", source, StringComparison.Ordinal);
-            Assert.DoesNotContain("IAdo", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("AdoProvider", source, StringComparison.Ordinal);
             Assert.DoesNotContain("DbDataReader", source, StringComparison.Ordinal);
             Assert.DoesNotContain("DbParameter", source, StringComparison.Ordinal);
         });

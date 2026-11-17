@@ -7,12 +7,12 @@ namespace TORM;
 /// <summary>
 /// 大数据批量操作基类，数据库特定实现需继承此类
 /// </summary>
-public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IBulkCopy<T> where T : class
+public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> where T : class
 {
     /// <summary>
     /// ADO操作对象
     /// </summary>
-    protected readonly IAdo _ado;
+    protected readonly AdoProvider _ado;
     /// <summary>
     /// 数据库提供程序
     /// </summary>
@@ -48,14 +48,14 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// <summary>
     /// CodeFirst服务
     /// </summary>
-    protected ICodeFirst? _codeFirst;
+    protected CodeFirstBase? _codeFirst;
 
     /// <summary>
     /// 构造函数
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    protected BulkCopyProvider(IAdo ado, IDbProvider dbProvider)
+    protected BulkCopyProvider(AdoProvider ado, IDbProvider dbProvider)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -73,7 +73,7 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     internal BulkCopyProvider<T> WithSplitTableServices(
         ISplitTableService? splitTableService,
         IRowCountSplitTableService? rowCountSplitTableService,
-        ICodeFirst? codeFirst)
+        CodeFirstBase? codeFirst)
     {
         _splitTableService = splitTableService;
         _rowCountSplitTableService = rowCountSplitTableService;
@@ -81,15 +81,15 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         return this;
     }
 
-    /// <inheritdoc/>
-    public IBulkCopy<T> As(string tableName)
+    /// <summary>指定批量操作的物理表名，用于分表场景。</summary>
+    public BulkCopyProvider<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
-    /// <inheritdoc/>
-    public IBulkCopy<T> SplitTable()
+    /// <summary>根据实体时间字段和配置的行数上限路由到实际分表，支持两种策略组合。</summary>
+    public BulkCopyProvider<T> SplitTable()
     {
         if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
             _splitTableContext = SplitTableContext.Enabled;
@@ -106,29 +106,29 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     protected EntityInfo GetEffectiveEntityInfo() => _tableNameOverride != null ? _entityInfo.WithTableName(_tableNameOverride) : _entityInfo;
 
-    /// <inheritdoc/>
-    public IBulkCopy<T> UpdateColumns(params string[] columns)
+    /// <summary>指定批量更新或合并的更新列，合并新增记录仍写入全部可插入列。</summary>
+    public BulkCopyProvider<T> UpdateColumns(params string[] columns)
     {
         _updateColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
-    /// <inheritdoc/>
-    public IBulkCopy<T> UpdateColumns(Expression<Func<T, object>> expression)
+    /// <summary>通过表达式指定更新列，批量合并新增记录仍写入全部可插入列。</summary>
+    public BulkCopyProvider<T> UpdateColumns(Expression<Func<T, object>> expression)
     {
         _updateColumnNames = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
-    /// <inheritdoc/>
-    public IBulkCopy<T> WhereColumns(params string[] columns)
+    /// <summary>指定判断记录是否存在的条件列，替代默认主键匹配。</summary>
+    public BulkCopyProvider<T> WhereColumns(params string[] columns)
     {
         _whereColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
-    /// <inheritdoc/>
-    public IBulkCopy<T> WhereColumns(Expression<Func<T, object>> expression)
+    /// <summary>通过表达式指定存在性条件列，替代默认主键匹配。</summary>
+    public BulkCopyProvider<T> WhereColumns(Expression<Func<T, object>> expression)
     {
         _whereColumnNames = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
@@ -247,13 +247,13 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// </summary>
     protected abstract BulkCopyProvider<T> CreateInstanceForTable(string tableName);
 
-    /// <inheritdoc/>
+    /// <summary>执行大数据批量插入，返回影响行数。</summary>
     public abstract Task<int> BulkInsertAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>执行大数据批量更新，返回影响行数。</summary>
     public abstract Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>执行大数据批量插入或更新，返回影响行数。</summary>
     /// <remarks>回退合并的存在性查询与批量写入共享同一个事务。</remarks>
     public virtual async Task<int> BulkMergeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
@@ -303,8 +303,8 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// 设置分页大小
     /// </summary>
     /// <param name="size">分页大小</param>
-    /// <returns>批量操作接口</returns>
-    public IBulkCopy<T> Page(int size)
+    /// <returns>保存分页配置的当前批量操作实例。</returns>
+    public BulkCopyProvider<T> Page(int size)
     {
         BatchSize = size;
         return this;

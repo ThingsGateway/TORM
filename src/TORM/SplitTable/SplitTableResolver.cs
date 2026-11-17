@@ -15,7 +15,7 @@ internal static class SplitTableResolver
         SplitTableContext splitTableContext,
         ISplitTableService? splitTableService,
         IRowCountSplitTableService? rowCountSplitTableService,
-        IAdo ado,
+        AdoProvider ado,
         CancellationToken cancellationToken,
         bool ascendingRowTables = false)
     {
@@ -65,7 +65,7 @@ internal static class SplitTableResolver
     private static async Task<IReadOnlyList<string>> GetRowCountTablesForReadAsync(
         string baseTableName,
         IRowCountSplitTableService rowCountSplitTableService,
-        IAdo ado,
+        AdoProvider ado,
         CancellationToken cancellationToken,
         bool ascendingRowTables)
     {
@@ -80,7 +80,7 @@ internal static class SplitTableResolver
     /// <summary>严格校验逻辑表前缀和数字后缀；候选已完整且有序时借用只读结果，不重复复制和排序目录。</summary>
     internal static async Task<IReadOnlyList<string>> GetExistingRowTablesAsync(
         string baseTableName,
-        IAdo ado,
+        AdoProvider ado,
         CancellationToken cancellationToken,
         bool ascending = false)
     {
@@ -129,7 +129,7 @@ internal static class SplitTableResolver
         ISplitTableService splitTableService,
         DateTime? startTime,
         DateTime endTime,
-        IAdo ado,
+        AdoProvider ado,
         CancellationToken cancellationToken,
         bool ascending)
     {
@@ -194,7 +194,7 @@ internal static class SplitTableResolver
     /// <summary>只查询物理目录；数据库错误和取消必须由调用方观察。</summary>
     private static async Task<IReadOnlyList<string>> GetExistingTablesByPatternAsync(
         string baseTableName,
-        IAdo ado,
+        AdoProvider ado,
         CancellationToken cancellationToken)
     {
         using var dbProvider = DbProviderFactory.Create(ado.ConnectionConfig.DatabaseType);
@@ -246,7 +246,7 @@ internal static class SplitTableResolver
         string baseTableName,
         SplitTableContext splitTableContext,
         ISplitTableService splitTableService,
-        IAdo ado,
+        AdoProvider ado,
         CancellationToken cancellationToken)
     {
         var endTime = splitTableContext.EndTime ?? DateTime.MaxValue;
@@ -271,7 +271,7 @@ internal static class SplitTableResolver
         string baseTableName,
         ISplitTableService splitTableService,
         DateTime endTime,
-        IAdo ado,
+        AdoProvider ado,
         CancellationToken cancellationToken)
     {
         var allTables = await GetExistingTablesByPatternAsync(baseTableName, ado, cancellationToken).ConfigureAwait(false);

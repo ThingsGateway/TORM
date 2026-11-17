@@ -12,7 +12,7 @@ public class SqlServerSavableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <summary>
     /// 构造函数
     /// </summary>
-    public SqlServerSavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public SqlServerSavableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)

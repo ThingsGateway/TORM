@@ -11,12 +11,12 @@ namespace TORM;
 /// <summary>
 /// 插入或更新操作实现，先查询数据库判断记录是否存在，再分别执行INSERT和UPDATE
 /// </summary>
-public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : ISavable<T> where T : class
+public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> where T : class
 {
     /// <summary>
     /// ADO操作对象
     /// </summary>
-    protected readonly IAdo _ado;
+    protected readonly AdoProvider _ado;
     /// <summary>
     /// 数据库提供程序
     /// </summary>
@@ -60,7 +60,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// <summary>新增记录消费相同数据库协调域的容量租约。</summary>
     private IRowCountSplitTableService? _rowCountSplitTableService;
     /// <summary>所有目标表先准备完毕，再开启自有数据事务。</summary>
-    private ICodeFirst? _codeFirst;
+    private CodeFirstBase? _codeFirst;
 
     /// <summary>
     /// DataExecutingEventArgs对象池
@@ -73,7 +73,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public SavableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities)
+    public SavableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -82,7 +82,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
     }
 
     /// <summary>由客户端注入实际数据库的分表策略，物理单表实例不再次路由。</summary>
-    internal SavableProvider<T> WithSplitTableServices(ISplitTableService? time, IRowCountSplitTableService? rows, ICodeFirst? codeFirst)
+    internal SavableProvider<T> WithSplitTableServices(ISplitTableService? time, IRowCountSplitTableService? rows, CodeFirstBase? codeFirst)
     {
         _splitTableService = time;
         _rowCountSplitTableService = rows;
@@ -90,8 +90,8 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         return this;
     }
 
-    /// <summary>只有显式分表保存才启用路由，缺失策略时提前拒绝。</summary>
-    public ISavable<T> SplitTable()
+    /// <summary>按时间及行数策略保存，先定位已有键，缺失输入使用插入容量租约；缺失策略时提前拒绝。</summary>
+    public SavableProvider<T> SplitTable()
     {
         if (_splitTableService == null && _rowCountSplitTableService == null)
             throw new InvalidOperationException("No split-table strategy is configured for this entity.");
@@ -99,69 +99,69 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> UpdateColumns(params string[] columns)
+    /// <summary>指定更新列。</summary>
+    public SavableProvider<T> UpdateColumns(params string[] columns)
     {
         _updateColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> UpdateColumns(Expression<Func<T, object>> expression)
+    /// <summary>通过表达式指定更新列。</summary>
+    public SavableProvider<T> UpdateColumns(Expression<Func<T, object>> expression)
     {
         _updateColumns = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> IgnoreColumns(params string[] columns)
+    /// <summary>指定忽略列。</summary>
+    public SavableProvider<T> IgnoreColumns(params string[] columns)
     {
         _ignoreColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> IgnoreColumns(Expression<Func<T, object>> expression)
+    /// <summary>通过表达式指定忽略列。</summary>
+    public SavableProvider<T> IgnoreColumns(Expression<Func<T, object>> expression)
     {
         _ignoreColumns = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> WhereColumns(params string[] columns)
+    /// <summary>指定存在性匹配列，替代默认主键匹配。</summary>
+    public SavableProvider<T> WhereColumns(params string[] columns)
     {
         _whereColumnNames = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
-    /// <inheritdoc/>
-    public ISavable<T> WhereColumns(HashSet<string> columns)
+    /// <summary>使用调用者提供的列集合判断记录是否存在，替代默认主键匹配。</summary>
+    public SavableProvider<T> WhereColumns(HashSet<string> columns)
     {
         _whereColumnNames = columns;
         return this;
     }
-    /// <inheritdoc/>
-    public ISavable<T> WhereColumns(Expression<Func<T, object>> expression)
+    /// <summary>通过表达式指定存在性匹配列，替代默认主键匹配。</summary>
+    public SavableProvider<T> WhereColumns(Expression<Func<T, object>> expression)
     {
         _whereColumnNames = ExpressionHelper.ExtractPropertyNames(expression);
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> As(string tableName)
+    /// <summary>覆盖当前操作的物理表名。</summary>
+    public SavableProvider<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> BatchSize(int batchSize)
+    /// <summary>设置批量保存的分批大小，非正值使用默认批次策略。</summary>
+    public SavableProvider<T> BatchSize(int batchSize)
     {
         _batchSize = batchSize > 0 ? batchSize : null;
         return this;
     }
 
-    /// <inheritdoc/>
-    public ISavable<T> UseLegacyMode()
+    /// <summary>强制使用先查询再分别插入或更新的模式，禁用原生 UPSERT。</summary>
+    public SavableProvider<T> UseLegacyMode()
     {
         _useLegacyMode = true;
         return this;
@@ -231,7 +231,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
             whereColumnNames.SetEquals(idx.Columns)) == true;
     }
 
-    /// <inheritdoc/>
+    /// <summary>查询数据库判断记录是否存在，将实体分为待插入和待更新两组。</summary>
     public virtual async Task<(List<T> ToInsert, List<T> ToUpdate)> SplitAsync(
     CancellationToken cancellationToken = default)
     {
@@ -266,7 +266,7 @@ public class SavableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemb
         return (toInsert, toUpdate);
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行插入或更新，返回影响行数。</summary>
     /// <remarks>回退模式会把存在性查询和后续写入放在同一个事务快照中；失败后仅回滚仍活动的自有事务，避免覆盖提交失败的原始异常。</remarks>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {

@@ -82,7 +82,7 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     int InitialSplitLookupTables => int.MaxValue;
 
     /// <summary>由实现库取得跨进程逻辑表写锁；锁必须覆盖结构准备、数据事务及外部事务完成。</summary>
-    Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(AdoProvider ado, string baseTableName, CancellationToken cancellationToken)
         => throw new NotSupportedException("This provider does not support coordinated split-table writes.");
 
     /// <summary>锁取得或事务结果未知时淘汰原会话；服务器实现必须防止物理会话携锁返回连接池。</summary>
@@ -153,12 +153,12 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// <summary>
     /// SQL构建器
     /// </summary>
-    ISqlBuilder SqlBuilder { get; }
+    SqlBuilderBase SqlBuilder { get; }
 
     /// <summary>
     /// 数据库类型绑定，负责CLR与数据库之间的类型转换
     /// </summary>
-    IDbBind DbBind { get; }
+    DbBindBase DbBind { get; }
 
     #endregion
 
@@ -167,14 +167,14 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// <summary>
     /// 创建ADO操作实例
     /// </summary>
-    IAdo CreateAdo(ConnectionConfig config) => new AdoProvider(config, this);
+    AdoProvider CreateAdo(ConnectionConfig config) => new AdoProvider(config, this);
 
     /// <summary>
     /// 可选清空池等资源，ADO实例在Dispose时会调用此方法，默认不做任何操作
     /// </summary>
     /// <param name="ado"></param>
     /// <returns></returns>
-    ValueTask AdoCleanAsync(IAdo ado)
+    ValueTask AdoCleanAsync(AdoProvider ado)
     {
         AdoClean(ado);
         return ValueTask.CompletedTask;
@@ -184,51 +184,51 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// </summary>
     /// <param name="ado"></param>
     /// <returns></returns>
-    void AdoClean(IAdo ado);
+    void AdoClean(AdoProvider ado);
     /// <summary>
     /// 创建CodeFirst实例，null表示不支持
     /// </summary>
-    ICodeFirst? CreateCodeFirst(IAdo ado, IDbMaintenance dbMaintenance) => null;
+    CodeFirstBase? CreateCodeFirst(AdoProvider ado, DbMaintenanceBase dbMaintenance) => null;
 
     /// <summary>
     /// 创建DbMaintenance实例，null表示不支持
     /// </summary>
-    IDbMaintenance? CreateDbMaintenance(IAdo ado) => null;
+    DbMaintenanceBase? CreateDbMaintenance(AdoProvider ado) => null;
 
     /// <summary>
-    /// 创建查询操作
+    /// 创建可接收分表配置的查询执行器，方言重写须保留相同初始化契约。
     /// </summary>
-    IOrmQueryable<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new OrmQueryableProvider<T>(ado, this);
 
     /// <summary>
-    /// 创建插入操作
+    /// 创建可接收分表和建表配置的插入执行器，物理表派生仍经此工厂。
     /// </summary>
-    IInsertable<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new InsertableProvider<T>(ado, this, entities);
 
     /// <summary>
-    /// 创建删除操作
+    /// 创建可接收分表配置的删除执行器，不接受静默跳过初始化的独立接口实现。
     /// </summary>
-    IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new DeletableProvider<T>(ado, this, entities);
 
     /// <summary>
-    /// 创建更新操作
+    /// 创建可接收分表配置的更新执行器，派生执行须保留方言参数绑定行为。
     /// </summary>
-    IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new UpdatableProvider<T>(ado, this, entities);
 
     /// <summary>
     /// 创建插入或更新操作
     /// </summary>
-    ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    SavableProvider<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new SavableProvider<T>(ado, this, entities);
 
     /// <summary>
     /// 创建大数据批量操作
     /// </summary>
-    IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class;
+    BulkCopyProvider<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class;
 
     #endregion
 }

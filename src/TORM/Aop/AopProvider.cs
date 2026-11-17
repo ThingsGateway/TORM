@@ -28,4 +28,7 @@ public sealed class AopProvider
     /// SQL执行异常时触发
     /// </summary>
     public Action<string, DbParameter[]?, Exception>? OnError { get; set; }
+
+    /// <summary>报告事务结束后的参与者清理失败，不改变已知数据库结果；报告器异常也会隔离。</summary>
+    public Action<TransactionCompletionFailure>? OnTransactionCompletionError { get; set; }
 }

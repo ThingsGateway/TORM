@@ -11,7 +11,7 @@ namespace TORM;
 /// <para>线程安全说明：此类持有单一 DbConnection，非线程安全。同一 OrmClient 实例不应在多线程中并发使用。</para>
 /// <para>多线程场景请使用 OrmClient.CopyNew() 为每个线程创建独立实例。</para>
 /// </summary>
-public class AdoProvider : IAdo
+public class AdoProvider : IAsyncDisposable, IDisposable
 {
     /// <summary>
     /// 数据库提供程序
@@ -36,16 +36,16 @@ public class AdoProvider : IAdo
         config.Aop ??= new AopProvider();
     }
 
-    /// <inheritdoc/>
+    /// <summary>当前连接配置的 AOP 拦截器。</summary>
     public AopProvider Aop => ConnectionConfig.Aop!;
 
-    /// <inheritdoc/>
+    /// <summary>所属客户端的连接配置。</summary>
     public ConnectionConfig ConnectionConfig { get; }
 
-    /// <inheritdoc/>
+    /// <summary>当前活动事务，没有事务时返回空值。</summary>
     public DbTransaction? Transaction => _transaction;
 
-    /// <summary>当前连接串行执行事务，状态确认必须归属现存事务，不能登记到下一次事务。</summary>
+    /// <summary>将状态确认登记到当前活动事务；提交或回滚失败时报告结果未知，登记不能跨到后续事务。</summary>
     public void EnlistTransactionCompletion(Action<TransactionOutcome> completion)
     {
         ArgumentNullException.ThrowIfNull(completion);
@@ -54,7 +54,7 @@ public class AdoProvider : IAdo
         (_transactionCompletions ??= new()).Add(completion);
     }
 
-    /// <summary>异步参与者属于当前活动事务，不能挂到后续事务或在后台脱离连接生命周期。</summary>
+    /// <summary>登记当前事务的异步收尾动作，事务完成及 DisposeAsync 等待其结束，参与者不脱离连接生命周期。</summary>
     public void EnlistTransactionCompletionAsync(Func<TransactionOutcome, ValueTask> completion)
     {
         ArgumentNullException.ThrowIfNull(completion);
@@ -75,20 +75,34 @@ public class AdoProvider : IAdo
             foreach (var callback in callbacks)
             {
                 try { callback(outcome); }
-                catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
+                catch (Exception exception) { ReportTransactionCompletionFailure(callback, outcome, false, exception); }
             }
         if (asyncCallbacks != null)
             foreach (var callback in asyncCallbacks)
             {
                 try { await callback(outcome).ConfigureAwait(false); }
-                catch (Exception exception) { System.Diagnostics.Debug.WriteLine(exception); }
+                catch (Exception exception) { ReportTransactionCompletionFailure(callback, outcome, true, exception); }
             }
     }
 
-    /// <inheritdoc/>
+    /// <summary>逐个报告失败且不保留历史列表，诊断回调异常不能阻断其余参与者退场。</summary>
+    private void ReportTransactionCompletionFailure(Delegate callback, TransactionOutcome outcome, bool isAsync, Exception exception)
+    {
+        var participant = $"{callback.Method.DeclaringType?.FullName}.{callback.Method.Name}";
+        var failure = new TransactionCompletionFailure(outcome, isAsync, participant, exception);
+        try
+        {
+            if (Aop.OnTransactionCompletionError is { } report) report(failure);
+            else System.Diagnostics.Trace.TraceError("Transaction completion cleanup failed. Committed={0}, OutcomeKnown={1}, IsAsync={2}, Participant={3}, Exception={4}",
+                outcome.Committed, outcome.OutcomeKnown, isAsync, participant, exception);
+        }
+        catch (Exception diagnosticException) { System.Diagnostics.Debug.WriteLine(diagnosticException); }
+    }
+
+    /// <summary>当前数据库连接，可能尚未打开。</summary>
     public DbConnection DbConnection { get; private set; }
 
-    /// <inheritdoc/>
+    /// <summary>创建或复用数据库连接，损坏连接先释放再重建。</summary>
     public virtual DbConnection CreateConnection()
     {
         if (DbConnection != null)
@@ -107,7 +121,7 @@ public class AdoProvider : IAdo
         return DbConnection;
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取已打开的数据库连接，连接损坏时重建并打开。</summary>
     public virtual async Task<DbConnection> GetOpenedConnectionAsync(CancellationToken cancellationToken = default)
     {
         var connection = CreateConnection();
@@ -135,7 +149,7 @@ public class AdoProvider : IAdo
         return connection;
     }
 
-    /// <inheritdoc/>
+    /// <summary>按指定隔离级别开始事务；未指定时使用数据库默认级别，不支持的级别直接报错。</summary>
     public virtual async Task BeginTransactionAsync(CancellationToken cancellationToken = default, IsolationLevel isolationLevel = IsolationLevel.Unspecified)
     {
         if (_transaction != null)
@@ -144,7 +158,7 @@ public class AdoProvider : IAdo
         _transaction = await connection.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
+    /// <summary>提交当前事务，等待状态确认和异步参与者完成。</summary>
     public virtual async Task CommitTransactionAsync(CancellationToken cancellationToken = default)
     {
         if (_transaction == null)
@@ -164,7 +178,7 @@ public class AdoProvider : IAdo
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>回滚当前事务，等待状态确认和异步参与者完成。</summary>
     public virtual async Task RollbackTransactionAsync(CancellationToken cancellationToken = default)
     {
         if (_transaction == null)
@@ -184,7 +198,7 @@ public class AdoProvider : IAdo
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行非查询 SQL，返回影响行数。</summary>
     public virtual async Task<int> ExecuteNonQueryAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
         SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
@@ -220,7 +234,7 @@ public class AdoProvider : IAdo
     /// <param name="parameters">参数数组</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>受影响的行数</returns>
-    public virtual async Task<int> ExecuteNonQueryAsync(DbCommand? command, DbParameter[]? parameters, CancellationToken cancellationToken = default)
+    public virtual async Task<int> ExecuteNonQueryAsync(DbCommand? command, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
         SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(command.CommandText, parameters));
@@ -243,7 +257,7 @@ public class AdoProvider : IAdo
             throw;
         }
     }
-    /// <inheritdoc/>
+    /// <summary>执行查询并返回读取器，调用者负责在读取完成后释放。</summary>
     public virtual async Task<DbDataReader> ExecuteReaderAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
         SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
@@ -275,7 +289,7 @@ public class AdoProvider : IAdo
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行查询并返回首行首列的标量值。</summary>
     public virtual async Task<object?> ExecuteScalarAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
         SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
@@ -305,7 +319,7 @@ public class AdoProvider : IAdo
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>通过所属数据库驱动创建参数。</summary>
     public virtual DbParameter CreateParameter(string parameterName, object parameterValue)
     {
         return DbProvider.CreateParameter(parameterName, parameterValue);
@@ -399,3 +413,8 @@ public class AdoProvider : IAdo
         }
     }
 }
+
+/// <summary>事务完成的可观察结果；结果未知时容量预留必须保守保留。</summary>
+/// <param name="Committed">是否已确认提交成功。</param>
+/// <param name="OutcomeKnown">是否确认数据库最终状态。</param>
+public readonly record struct TransactionOutcome(bool Committed, bool OutcomeKnown);

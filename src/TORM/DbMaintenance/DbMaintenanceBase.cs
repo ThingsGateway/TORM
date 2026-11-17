@@ -7,12 +7,12 @@ namespace TORM;
 /// <summary>
 /// 数据库维护基类
 /// </summary>
-public abstract class DbMaintenanceBase : IDbMaintenance
+public abstract class DbMaintenanceBase
 {
     /// <summary>
     /// ADO操作对象
     /// </summary>
-    protected IAdo Ado { get; }
+    protected AdoProvider Ado { get; }
     /// <summary>
     /// 数据库提供程序
     /// </summary>
@@ -23,28 +23,31 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    protected DbMaintenanceBase(IAdo ado, IDbProvider dbProvider)
+    protected DbMaintenanceBase(AdoProvider ado, IDbProvider dbProvider)
     {
         Ado = ado;
         DbProvider = dbProvider;
     }
 
-    /// <inheritdoc/>
+    /// <summary>创建数据库，数据库已存在时保留现有数据。</summary>
     public abstract Task CreateDatabaseAsync(CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>判断指定物理表是否存在。</summary>
     public abstract Task<bool> TableExistsAsync(string tableName, CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>获取当前数据库的全部表名。</summary>
     public abstract Task<List<string>> GetTableNamesAsync(CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>获取符合指定模式的表名。</summary>
+    /// <param name="pattern">支持 SQL LIKE 语法的表名匹配模式。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>匹配的物理表名列表。</returns>
     public abstract Task<List<string>> GetTableNamesByPatternAsync(string pattern, CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>获取指定表的列信息。</summary>
     public abstract Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>按列定义创建物理表，成功后撤销相关分表派生状态。</summary>
     public virtual async Task CreateTableAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken = default)
     {
         await CreateTableCoreAsync(tableName, columns, cancellationToken).ConfigureAwait(false);
@@ -54,7 +57,7 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     /// <summary>提供程序只执行建表，统一入口负责分表目录失效。</summary>
     protected abstract Task CreateTableCoreAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken);
 
-    /// <inheritdoc/>
+    /// <summary>向物理表添加列，成功后撤销该表的自动初始化状态。</summary>
     public virtual async Task AddColumnAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken = default)
     {
         await AddColumnCoreAsync(tableName, column, cancellationToken).ConfigureAwait(false);
@@ -64,7 +67,7 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     /// <summary>提供程序执行列变更，成功后统一撤销该表的自动初始化状态。</summary>
     protected abstract Task AddColumnCoreAsync(string tableName, DbColumnInfo column, CancellationToken cancellationToken);
 
-    /// <inheritdoc/>
+    /// <summary>删除指定物理表，成功后清理其目录和容量状态。</summary>
     public virtual async Task<bool> DropTableAsync(string tableName, CancellationToken cancellationToken = default)
     {
         var result = await DropTableCoreAsync(tableName, cancellationToken).ConfigureAwait(false);
@@ -76,20 +79,23 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     /// <summary>提供程序执行删除，统一入口同步清理目录和容量。</summary>
     protected abstract Task<bool> DropTableCoreAsync(string tableName, CancellationToken cancellationToken);
 
-    /// <inheritdoc/>
+    /// <summary>删除实体类型映射的物理表。</summary>
     public virtual Task<bool> DropTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(CancellationToken cancellationToken = default) where T : class
     {
         return DropTableAsync(typeof(T), cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>删除指定实体类型映射的物理表。</summary>
     public virtual Task<bool> DropTableAsync([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type entityType, CancellationToken cancellationToken = default)
     {
         var entityInfo = EntityInfo.GetEntityInfo(entityType);
         return DropTableAsync(entityInfo.TableName, cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>清空物理表数据，具体数据库的清空方式由方言实现。</summary>
+    /// <param name="tableName">物理表名。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功清空。</returns>
     public virtual async Task<bool> TruncateTableAsync(string tableName, CancellationToken cancellationToken = default)
     {
         var result = await TruncateTableCoreAsync(tableName, cancellationToken).ConfigureAwait(false);
@@ -110,7 +116,10 @@ public abstract class DbMaintenanceBase : IDbMaintenance
             Ado.EnlistTransactionCompletion(_ => runtime.InvalidateTable(tableName, resetCounts));
     }
 
-    /// <inheritdoc/>
+    /// <summary>清空实体表数据，允许覆盖默认表名。</summary>
+    /// <param name="asName">可选的物理表名。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功清空。</returns>
     public virtual Task<bool> TruncateTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string asName = default, CancellationToken cancellationToken = default) where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();
@@ -121,14 +130,25 @@ public abstract class DbMaintenanceBase : IDbMaintenance
         return TruncateTableAsync(entityInfo.TableName, cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>使用指定实体映射清空自定义物理表。</summary>
+    /// <param name="tableName">物理表名。</param>
+    /// <param name="entityType">实体类型。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功清空。</returns>
     public virtual Task<bool> TruncateTableAsync(string tableName, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type entityType, CancellationToken cancellationToken = default)
     {
         var entityInfo = EntityInfo.GetEntityInfo(entityType).WithTableName(tableName);
         return TruncateTableAsync(entityInfo.TableName, cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>清空实体在指定时间范围内的全部实际分表。</summary>
+    /// <typeparam name="T">分表实体类型。</typeparam>
+    /// <param name="startTime">开始时间，DateTime.MinValue 表示读取截至结束时间的全部历史表。</param>
+    /// <param name="endTime">结束时间。</param>
+    /// <param name="asName">自定义表名前缀。</param>
+    /// <param name="splitTableType">分表类型，空值使用实体配置。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>成功清空的分表数量。</returns>
     public virtual async Task<int> TruncateSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string asName, SplitTableType? splitTableType = null, CancellationToken cancellationToken = default) where T : class
     {
         var info = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
@@ -140,7 +160,7 @@ public abstract class DbMaintenanceBase : IDbMaintenance
         return count;
     }
 
-    /// <inheritdoc/>
+    /// <summary>删除实体在指定时间范围内的全部实际分表。</summary>
     public virtual async Task<int> DropSplitTablesAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(DateTime startTime, DateTime endTime, string asName, SplitTableType? splitTableType = null, CancellationToken cancellationToken = default) where T : class
     {
         var info = EntityInfo.GetEntityInfo<T>().WithTableName(asName);
@@ -164,7 +184,13 @@ public abstract class DbMaintenanceBase : IDbMaintenance
         return SplitTableResolver.GetSplitTableNamesAsync(info.TableName, SplitTableContext.CrossTable(startTime, endTime), enabledTime, rows, Ado, cancellationToken);
     }
 
-    /// <inheritdoc/>
+    /// <summary>创建索引，成功后撤销该表的自动初始化状态。</summary>
+    /// <param name="tableName">目标表名。</param>
+    /// <param name="indexName">索引名。</param>
+    /// <param name="columns">索引列。</param>
+    /// <param name="isUnique">是否为唯一索引。</param>
+    /// <param name="orderByTypes">与索引列逐项对应的排序方式。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
     public virtual async Task CreateIndexAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique = false, IReadOnlyList<OrderByType>? orderByTypes = null, CancellationToken cancellationToken = default)
     {
         await CreateIndexCoreAsync(tableName, indexName, columns, isUnique, orderByTypes, cancellationToken).ConfigureAwait(false);
@@ -174,10 +200,17 @@ public abstract class DbMaintenanceBase : IDbMaintenance
     /// <summary>索引 DDL 与目录状态的通知分离，所有提供程序使用同一失效边界。</summary>
     protected abstract Task CreateIndexCoreAsync(string tableName, string indexName, IReadOnlyList<string> columns, bool isUnique, IReadOnlyList<OrderByType>? orderByTypes, CancellationToken cancellationToken);
 
-    /// <inheritdoc/>
+    /// <summary>判断指定表的索引是否存在。</summary>
+    /// <param name="tableName">目标表名。</param>
+    /// <param name="indexName">索引名。</param>
+    /// <param name="schema">可选的数据库模式名。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
     public abstract Task<bool> IndexExistsAsync(string tableName, string indexName, string? schema = null, CancellationToken cancellationToken = default);
 
-    /// <inheritdoc/>
+    /// <summary>删除指定表的索引，供 CodeFirst 重建定义不一致的索引。</summary>
+    /// <param name="tableName">目标表名。</param>
+    /// <param name="indexName">索引名。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
     public virtual async Task<bool> DropIndexAsync(string tableName, string indexName, CancellationToken cancellationToken = default)
     {
         var result = await DropIndexCoreAsync(tableName, indexName, cancellationToken).ConfigureAwait(false);
@@ -192,6 +225,8 @@ public abstract class DbMaintenanceBase : IDbMaintenance
         throw new NotSupportedException($"Database maintenance does not support dropping index {indexName}.");
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取指定表的全部索引定义。</summary>
+    /// <param name="tableName">物理表名。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
     public abstract Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default);
 }

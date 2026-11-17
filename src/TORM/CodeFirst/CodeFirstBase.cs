@@ -5,12 +5,12 @@ namespace TORM;
 /// <summary>
 /// CodeFirst基类，从实体自动创建/更新数据库表结构
 /// </summary>
-public class CodeFirstBase : ICodeFirst
+public class CodeFirstBase
 {
     /// <summary>
     /// ADO操作对象
     /// </summary>
-    protected IAdo Ado { get; }
+    protected AdoProvider Ado { get; }
     /// <summary>
     /// 数据库提供程序
     /// </summary>
@@ -18,7 +18,7 @@ public class CodeFirstBase : ICodeFirst
     /// <summary>
     /// 数据库维护对象
     /// </summary>
-    protected IDbMaintenance DbMaintenance { get; }
+    protected DbMaintenanceBase DbMaintenance { get; }
 
     /// <summary>
     /// 自定义表名覆盖（用于分表场景）
@@ -36,35 +36,37 @@ public class CodeFirstBase : ICodeFirst
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="dbMaintenance">数据库维护对象</param>
-    protected CodeFirstBase(IAdo ado, IDbProvider dbProvider, IDbMaintenance dbMaintenance)
+    protected CodeFirstBase(AdoProvider ado, IDbProvider dbProvider, DbMaintenanceBase dbMaintenance)
     {
         Ado = ado;
         DbProvider = dbProvider;
         DbMaintenance = dbMaintenance;
     }
 
-    /// <inheritdoc/>
-    public virtual ICodeFirst As(string tableName)
+    /// <summary>指定自定义表名，用于分表或动态表名的结构维护。</summary>
+    /// <param name="tableName">自定义表名。</param>
+    /// <returns>保存表名覆盖的当前实例。</returns>
+    public virtual CodeFirstBase As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
-    /// <inheritdoc/>
+    /// <summary>初始化数据库，不存在时创建，并记录当前连接配置的准备结果。</summary>
     public virtual async Task InitDatabaseAsync(CancellationToken cancellationToken = default)
     {
         await DbMaintenance.CreateDatabaseAsync(cancellationToken).ConfigureAwait(false);
         _preparedConnectionString = Ado.ConnectionConfig.ConnectionString;
     }
 
-    /// <inheritdoc/>
+    /// <summary>按实体类型初始化表结构，不存在时创建，存在时检查列和索引。</summary>
     public virtual Task InitTableAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(CancellationToken cancellationToken = default) where T : class
     {
         return InitTableAsync(typeof(T), cancellationToken);
     }
 
     /// <summary>
-    /// 根据类型初始化表结构
+    /// 根据类型初始化表结构，不存在时创建，存在时检查列和索引
     /// </summary>
     /// <param name="type">实体类型</param>
     /// <param name="cancellationToken">取消令牌</param>
@@ -75,7 +77,7 @@ public class CodeFirstBase : ICodeFirst
         await InitTableAsync(tableName, entityInfo, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc/>
+    /// <summary>使用指定物理表名初始化实体结构，显式调用始终执行完整结构检查。</summary>
     public virtual async Task InitTableAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default)
     {
         SplitTableRuntime.Get(Ado).InvalidateTable(tableName, false);
@@ -84,7 +86,7 @@ public class CodeFirstBase : ICodeFirst
         await SynchronizeTableAsync(tableName, entityInfo, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>热写入不重复建库或读取列与索引；失败和事务回滚不会发布成功状态。</summary>
+    /// <summary>自动写入只保证当前模型在物理表上已初始化；热写入不重复建库或读取列与索引，失败和事务回滚不会发布成功状态。</summary>
     public virtual async Task EnsureTableAsync(string tableName, EntityInfo entityInfo, CancellationToken cancellationToken = default)
     {
         var runtime = SplitTableRuntime.Get(Ado);
@@ -194,7 +196,7 @@ public class CodeFirstBase : ICodeFirst
         return true;
     }
 
-    /// <inheritdoc/>
+    /// <summary>判断实体表是否存在，使用当前自定义表名覆盖。</summary>
     public virtual Task<bool> TableExistsAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(CancellationToken cancellationToken = default) where T : class
     {
         var entityInfo = EntityInfo.GetEntityInfo<T>();

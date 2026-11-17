@@ -17,17 +17,17 @@ public sealed class SqlServerProvider : IDbProvider
     /// <inheritdoc/>
     public string EscapedQuoteRight => _escapedRightQuote;
 
-    private ISqlBuilder? _sqlBuilder;
-    private IDbBind? _dbBind;
+    private SqlBuilderBase? _sqlBuilder;
+    private DbBindBase? _dbBind;
 
     /// <inheritdoc/>
     public DatabaseType DatabaseType => DatabaseType.SqlServer;
 
     /// <inheritdoc/>
-    public ISqlBuilder SqlBuilder => _sqlBuilder ??= new SqlServerSqlBuilder(this);
+    public SqlBuilderBase SqlBuilder => _sqlBuilder ??= new SqlServerSqlBuilder(this);
 
     /// <inheritdoc/>
-    public IDbBind DbBind => _dbBind ??= new SqlServerDbBind();
+    public DbBindBase DbBind => _dbBind ??= new SqlServerDbBind();
 
     /// <inheritdoc/>
     public string ParameterPrefix => "@";
@@ -48,7 +48,7 @@ public sealed class SqlServerProvider : IDbProvider
     public string GetSplitTableWriteLockKey(string baseTableName) => baseTableName.ToUpperInvariant();
 
     /// <summary>应用锁归当前数据库会话所有，名称按不区分大小写的逻辑身份归一并包含默认 schema。</summary>
-    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(AdoProvider ado, string baseTableName, CancellationToken cancellationToken)
     {
         var resource = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(baseTableName.ToUpperInvariant())));
         const string name = "DECLARE @torm_name nvarchar(255)=CONCAT('TORM:',SCHEMA_NAME(),':',@torm_lock); DECLARE @torm_result int; ";
@@ -92,37 +92,37 @@ public sealed class SqlServerProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public IOrmQueryable<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new SqlServerQueryableProvider<T>(ado, this);
 
     /// <inheritdoc/>
-    public IInsertable<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new SqlServerInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public SavableProvider<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new SqlServerSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new SqlServerDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new SqlServerUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDbMaintenance CreateDbMaintenance(IAdo ado)
+    public DbMaintenanceBase CreateDbMaintenance(AdoProvider ado)
         => new SqlServerDbMaintenance(ado, this);
 
     /// <inheritdoc/>
-    public ICodeFirst CreateCodeFirst(IAdo ado, IDbMaintenance dbMaintenance)
+    public CodeFirstBase CreateCodeFirst(AdoProvider ado, DbMaintenanceBase dbMaintenance)
         => new SqlServerCodeFirst(ado, this, dbMaintenance);
 
     /// <inheritdoc/>
-    public void AdoClean(IAdo ado) { }
+    public void AdoClean(AdoProvider ado) { }
     /// <inheritdoc/>
-    public IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public BulkCopyProvider<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new SqlServerBulkCopyProvider<T>(ado, this);
 
     /// <summary>

@@ -17,7 +17,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public MySqlBulkCopyProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+    public MySqlBulkCopyProvider(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 
     /// <inheritdoc/>
     /// <remarks>原生加载产生数据警告时按失败处理，自有事务保证部分成功行也能回滚。</remarks>

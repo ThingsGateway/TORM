@@ -7,6 +7,23 @@ namespace TORM;
 /// </summary>
 public sealed class MySqlDbBind : DbBindBase
 {
+    /// <summary>按默认 MySQL 转义规则识别字符串、井号与非嵌套块注释，减号注释须带空白边界。</summary>
+    public override int GetSqlLiteralOrCommentEnd(string sql, int index)
+    {
+        if (sql[index] is '\'' or '"') return SkipSqlQuotedText(sql, index, true);
+        if (sql[index] == '/' && index + 1 < sql.Length && sql[index + 1] == '*')
+            return SkipSqlBlockComment(sql, index, false);
+        if (sql[index] == '#')
+        {
+            var end = index + 1;
+            while (end < sql.Length && sql[end] is not ('\r' or '\n')) end++;
+            return end;
+        }
+        if (sql[index] == '-' && index + 2 < sql.Length && sql[index + 1] == '-' && !char.IsWhiteSpace(sql[index + 2]))
+            return index;
+        return base.GetSqlLiteralOrCommentEnd(sql, index);
+    }
+
     private static readonly HashSet<string> _supportedDbTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "VARCHAR", "CHAR", "TEXT", "TINYTEXT", "MEDIUMTEXT", "LONGTEXT",

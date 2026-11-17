@@ -16,12 +16,12 @@ namespace TORM;
 /// <summary>
 /// 查询操作实现
 /// </summary>
-public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IOrmQueryable<T> where T : class
+public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : ISqlString where T : class
 {
     /// <summary>
     /// ADO操作对象
     /// </summary>
-    protected readonly IAdo _ado;
+    protected readonly AdoProvider _ado;
     /// <summary>
     /// 数据库提供程序
     /// </summary>
@@ -56,7 +56,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public OrmQueryableProvider(IAdo ado, IDbProvider dbProvider)
+    public OrmQueryableProvider(AdoProvider ado, IDbProvider dbProvider)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -75,15 +75,17 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return this;
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> As(string tableName)
+    /// <summary>覆盖查询操作的物理表名。</summary>
+    public OrmQueryableProvider<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> Split(DateTime? startTime = null, DateTime? endTime = null)
+    /// <summary>查询指定时间范围内的全部实际分表，并按查询条件合并结果。</summary>
+    /// <param name="startTime">可选的时间分表开始时间。</param>
+    /// <param name="endTime">可选的时间分表结束时间。</param>
+    public OrmQueryableProvider<T> Split(DateTime? startTime = null, DateTime? endTime = null)
     {
         if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
         {
@@ -97,8 +99,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// </summary>
     protected EntityInfo GetEffectiveEntityInfo() => _tableNameOverride != null ? _entityInfo.WithTableName(_tableNameOverride) : _entityInfo;
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters)
+    /// <summary>使用原始 SQL 片段和显式参数添加查询条件。</summary>
+    public OrmQueryableProvider<T> Where(string whereClause, params (string ParameterName, object? ParameterValue)[] parameters)
     {
         _whereClauses.Add(whereClause);
         foreach (var item in parameters)
@@ -110,8 +112,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
     private int _whereIndex = 0;
-    /// <inheritdoc/>
-    public IOrmQueryable<T> Where(Expression<Func<T, bool>> expression)
+    /// <summary>通过表达式添加查询条件。</summary>
+    public OrmQueryableProvider<T> Where(Expression<Func<T, bool>> expression)
     {
         if (expression == null) return this;
         var visitor = new ExpressionToSqlVisitor(_entityInfo, _dbProvider);
@@ -130,7 +132,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <summary>
     /// 添加WHERE条件（Lambda表达式）
     /// </summary>
-    public IOrmQueryable<T> WhereIF(bool whereif, Expression<Func<T, bool>> expression)
+    public OrmQueryableProvider<T> WhereIF(bool whereif, Expression<Func<T, bool>> expression)
     {
         if (whereif)
         {
@@ -138,14 +140,14 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         }
         return this;
     }
-    /// <inheritdoc/>
-    public IOrmQueryable<T> OrderBy(string orderByClause)
+    /// <summary>按指定字段升序排列。</summary>
+    public OrmQueryableProvider<T> OrderBy(string orderByClause)
     {
         return OrderBy([$"{orderByClause} asc"]);
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> OrderBy(IEnumerable<string> sortFields)
+    /// <summary>添加多字段排序，每项格式为字段名及可选的 asc 或 desc。</summary>
+    public OrmQueryableProvider<T> OrderBy(IEnumerable<string> sortFields)
     {
 
         foreach (var field in sortFields)
@@ -177,8 +179,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return this;
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> OrderBy(Expression<Func<T, object>> expression)
+    /// <summary>按表达式指定的字段升序排列。</summary>
+    public OrmQueryableProvider<T> OrderBy(Expression<Func<T, object>> expression)
     {
         var columns = ExpressionHelper.ExtractPropertyNames(expression);
         foreach (var propName in columns)
@@ -191,14 +193,14 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return this;
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> OrderByDescending(string orderByClause)
+    /// <summary>按指定字段降序排列。</summary>
+    public OrmQueryableProvider<T> OrderByDescending(string orderByClause)
     {
         return OrderBy([$"{orderByClause} desc"]);
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> OrderByDescending(Expression<Func<T, object>> expression)
+    /// <summary>按表达式指定的字段降序排列。</summary>
+    public OrmQueryableProvider<T> OrderByDescending(Expression<Func<T, object>> expression)
     {
         var columns = ExpressionHelper.ExtractPropertyNames(expression);
         foreach (var propName in columns)
@@ -211,14 +213,14 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return this;
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> Select(params string[] columns)
+    /// <summary>指定当前实体查询的返回列。</summary>
+    public OrmQueryableProvider<T> Select(params string[] columns)
     {
         _selectColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
-    /// <inheritdoc/>
+    /// <summary>指定返回列，并将结果投影为目标类型。</summary>
     public IProjectedQueryable<TTarget> Select<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TTarget>(params string[] columns)
     {
         _selectColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
@@ -227,7 +229,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
 
-    /// <inheritdoc/>
+    /// <summary>通过表达式指定列映射，并将结果投影为目标类型。</summary>
     public IProjectedQueryable<TTarget> Select<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TTarget>(Expression<Func<T, TTarget>> expression)
     {
         _projectionMappings = ExpressionHelper.ExtractProjectionMappings(expression);
@@ -236,8 +238,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> Take(int count)
+    /// <summary>限制返回记录数，保留显式分页意图。</summary>
+    public OrmQueryableProvider<T> Take(int count)
     {
         if (count < 0)
             throw new ArgumentOutOfRangeException(nameof(count), count, "Take count cannot be negative.");
@@ -247,8 +249,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return this;
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> Skip(int count)
+    /// <summary>跳过指定记录数，保留显式分页意图。</summary>
+    public OrmQueryableProvider<T> Skip(int count)
     {
         if (count < 0)
             throw new ArgumentOutOfRangeException(nameof(count), count, "Skip count cannot be negative.");
@@ -509,7 +511,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
 
 
-    /// <inheritdoc/>
+    /// <summary>执行查询并返回实体列表。</summary>
     public virtual async Task<List<T>> ToListAsync(CancellationToken cancellationToken = default)
     {
         return await ToListAsync(null, cancellationToken).ConfigureAwait(false);
@@ -546,8 +548,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         if (tableNames.Count == 1)
         {
-            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-            CopyQueryState(queryable);
+            var queryable = CreateExecutionQuery(false);
             queryable._tableNameOverride = tableNames[0];
             return await queryable.ToListAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -555,6 +556,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return await ToListWithUnionAllAsync(tableNames, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>复制可继承的查询配置，分表路由由派生入口显式决定是否继承。</summary>
     private void CopyQueryState(OrmQueryableProvider<T> target)
     {
         target._whereClauses.AddRange(_whereClauses);
@@ -576,6 +578,21 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         target._explicitSkip = _explicitSkip;
         target._explicitTake = _explicitTake;
         target.UseParameterized = UseParameterized;
+    }
+
+    /// <summary>通过所属方言工厂创建本次执行状态，物理表派生关闭跨表分派以避免递归。</summary>
+    private OrmQueryableProvider<T> CreateExecutionQuery(bool includeSplitContext)
+    {
+        var target = _dbProvider.CreateQueryable<T>(_ado);
+        CopyQueryState(target);
+        target._tableNameOverride = _tableNameOverride;
+        if (includeSplitContext)
+        {
+            target._splitTableContext = _splitTableContext;
+            target._splitTableService = _splitTableService;
+            target._rowCountSplitTableService = _rowCountSplitTableService;
+        }
+        return target;
     }
 
     private async Task<List<T>> ToListWithUnionAllAsync(IReadOnlyList<string> tableNames, CancellationToken cancellationToken)
@@ -611,8 +628,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         if (counts == null && skip == 0 && take < int.MaxValue)
         {
             var rows = new List<T>();
-            var tableQuery = new OrmQueryableProvider<T>(_ado, _dbProvider);
-            CopyQueryState(tableQuery);
+            var tableQuery = CreateExecutionQuery(false);
             for (var index = 0; index < tableNames.Count && rows.Count < take; index++)
             {
                 tableQuery._tableNameOverride = tableNames[index];
@@ -639,8 +655,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         }
         if (selected.Count == 0)
             return [];
-        var query = new OrmQueryableProvider<T>(_ado, _dbProvider);
-        CopyQueryState(query);
+        var query = CreateExecutionQuery(false);
         query._skip = localSkip;
         var sql = query.BuildUnionAllSql(selected, out var parameters);
         var result = new List<T>();
@@ -729,8 +744,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <summary>先联合并应用显式分页、去重，再计算全局聚合，平均值由数据库按全部记录计算。</summary>
     private string BuildSplitAggregateSql(IReadOnlyList<string> tables, out Dictionary<string, object?> parameters)
     {
-        var source = new OrmQueryableProvider<T>(_ado, _dbProvider);
-        CopyQueryState(source);
+        var source = CreateExecutionQuery(false);
         source._aggregateFunction = null;
         source._projectionMappings = null;
         source._take = _explicitPaging ? _explicitTake : null;
@@ -995,35 +1009,26 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             tableCounts = await GetSplitTableCountsAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
         var total = tableCounts != null ? tableCounts.Sum() : await CountAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
 
-        var oldSkip = _skip;
-        var oldTake = _take;
-        try
+        var execution = CreateExecutionQuery(true);
+        execution._skip = (pageNumber - 1) * pageSize;
+        execution._take = pageSize;
+
+        var records = tableCounts != null
+            ? await execution.ToListWithPaginatedTablesAsync(splitTableNames!, cancellationToken, tableCounts).ConfigureAwait(false)
+            : await execution.ToListAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
+
+        var pages = (int)System.Math.Ceiling(total / (double)pageSize);
+
+        return new PagedList<T>
         {
-            _skip = (pageNumber - 1) * pageSize;
-            _take = pageSize;
-
-            var records = tableCounts != null
-                ? await ToListWithPaginatedTablesAsync(splitTableNames!, cancellationToken, tableCounts).ConfigureAwait(false)
-                : await ToListAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
-
-            var pages = (int)System.Math.Ceiling(total / (double)pageSize);
-
-            return new PagedList<T>
-            {
-                Current = pageNumber,
-                Records = records,
-                Size = pageSize,
-                Total = total,
-                Pages = pages,
-                HasPrevPages = pageNumber > 1,
-                HasNextPages = pageNumber * pageSize < total
-            };
-        }
-        finally
-        {
-            _skip = oldSkip;
-            _take = oldTake;
-        }
+            Current = pageNumber,
+            Records = records,
+            Size = pageSize,
+            Total = total,
+            Pages = pages,
+            HasPrevPages = pageNumber > 1,
+            HasNextPages = pageNumber * pageSize < total
+        };
     }
 
     /// <summary>实体物化中断时释放读取器，成功时把释放责任交给上层调用作用域。</summary>
@@ -1050,22 +1055,15 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             throw;
         }
     }
-    /// <inheritdoc/>
+    /// <summary>执行查询并返回第一条记录，未命中时返回默认值。</summary>
     public virtual async Task<T?> FirstAsync(CancellationToken cancellationToken = default)
     {
-        var oldTake = _take;
-        try
-        {
-            _take = 1;
-            return (await ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
-        }
-        finally
-        {
-            _take = oldTake;
-        }
+        var execution = CreateExecutionQuery(true);
+        execution._take = 1;
+        return (await execution.ToListAsync(cancellationToken).ConfigureAwait(false)).FirstOrDefault();
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行查询并返回符合条件的记录数量。</summary>
     public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
         return await CountAsync(null, cancellationToken).ConfigureAwait(false);
@@ -1099,8 +1097,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         if (tableNames.Count == 1)
         {
-            var queryable = new OrmQueryableProvider<T>(_ado, _dbProvider);
-            CopyQueryState(queryable);
+            var queryable = CreateExecutionQuery(false);
             queryable._tableNameOverride = tableNames[0];
             queryable.UseParameterized = UseParameterized;
             return await queryable.CountAsync(cancellationToken).ConfigureAwait(false);
@@ -1155,7 +1152,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行查询并判断是否存在符合条件的记录。</summary>
     public virtual async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableCrossTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -1169,34 +1166,46 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return result != null && result != DBNull.Value;
     }
 
-    /// <inheritdoc/>
+    /// <summary>查询指定列的最大值，空结果集返回空值。</summary>
+    /// <typeparam name="TColumn">聚合列的 CLR 类型。</typeparam>
+    /// <param name="columnSelector">聚合目标列。</param>
+    /// <param name="cancellationToken">数据库读取取消令牌。</param>
     public async Task<TColumn?> MaxAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
         Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
     {
-        Select(columnSelector).Max<TColumn>();
-        var (projectionSql, projectionParameters) = await BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
+        var execution = CreateExecutionQuery(true);
+        execution.Select(columnSelector).Max<TColumn>();
+        var (projectionSql, projectionParameters) = await execution.BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
         var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
         var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
     }
 
-    /// <inheritdoc/>
+    /// <summary>查询指定列的最小值，空结果集返回空值。</summary>
+    /// <typeparam name="TColumn">聚合列的 CLR 类型。</typeparam>
+    /// <param name="columnSelector">聚合目标列。</param>
+    /// <param name="cancellationToken">数据库读取取消令牌。</param>
     public async Task<TColumn?> MinAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
         Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
     {
-        Select(columnSelector).Min<TColumn>();
-        var (projectionSql, projectionParameters) = await BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
+        var execution = CreateExecutionQuery(true);
+        execution.Select(columnSelector).Min<TColumn>();
+        var (projectionSql, projectionParameters) = await execution.BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
         var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
         var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
     }
 
-    /// <inheritdoc/>
+    /// <summary>查询指定列的合计值，空结果集返回空值。</summary>
+    /// <typeparam name="TColumn">聚合列的 CLR 类型。</typeparam>
+    /// <param name="columnSelector">聚合目标列。</param>
+    /// <param name="cancellationToken">数据库读取取消令牌。</param>
     public async Task<TColumn?> SumAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TColumn>(
         Expression<Func<T, TColumn>> columnSelector, CancellationToken cancellationToken = default) where TColumn : struct
     {
-        Select(columnSelector).Sum<TColumn>();
-        var (projectionSql, projectionParameters) = await BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
+        var execution = CreateExecutionQuery(true);
+        execution.Select(columnSelector).Sum<TColumn>();
+        var (projectionSql, projectionParameters) = await execution.BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
         var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
         var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
@@ -1236,8 +1245,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return await _ado.ExecuteScalarAsync(command.Sql, command.Parameters, cancellationToken).ConfigureAwait(false) is not null and not DBNull;
     }
 
-    /// <inheritdoc/>
-    public IOrmQueryable<T> Distinct()
+    /// <summary>对查询结果去重。</summary>
+    public OrmQueryableProvider<T> Distinct()
     {
         _useDistinct = true;
         return this;
@@ -1255,7 +1264,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return BuildSelectSql();
     }
 
-    /// <summary>预览使用实体、投影和聚合的真实物理数据源；分页执行时可采用等价的计数定位优化。</summary>
+    /// <summary>异步解析真实物理分表后预览实体、投影和聚合 SQL，不执行取数或修改查询；分页执行可采用等价的计数定位优化。</summary>
     public Task<(string Sql, Dictionary<string, object?> Parameters)> ToSqlAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -1424,7 +1433,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行流式查询，按读取顺序逐行异步返回实体。</summary>
     public virtual async IAsyncEnumerable<T> ToAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         if (_take == 0)

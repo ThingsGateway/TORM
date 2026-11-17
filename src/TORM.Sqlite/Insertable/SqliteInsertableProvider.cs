@@ -16,7 +16,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public SqliteInsertableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
+    public SqliteInsertableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     /// <remarks>已知只有一行时使用 SQLite 单语句原子提交，避免参数构造期间持有写锁；批量和外部事务仍保持完整事务边界。</remarks>

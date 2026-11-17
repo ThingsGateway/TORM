@@ -13,14 +13,14 @@ internal sealed class CustomReservationSplitTableService(int limit) : IRowCountS
     public bool UsesNumericTableSuffix => _inner.UsesNumericTableSuffix;
     /// <summary>错误模式多预留一条，失败后所有真实额度仍应被回收。</summary>
     public Task<IReadOnlyList<IRowCountTableReservation>> ReserveTablesAsync(string baseTableName, int requestedCount,
-        IAdo ado, CancellationToken cancellationToken = default)
+        AdoProvider ado, CancellationToken cancellationToken = default)
         => _inner.ReserveTablesAsync(baseTableName, requestedCount + (InvalidAllocation ? 1 : 0), ado, cancellationToken);
     /// <summary>候选写入表复用真实计数。</summary>
-    public Task<string> GetTableNameAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
+    public Task<string> GetTableNameAsync(string baseTableName, AdoProvider ado, CancellationToken cancellationToken = default)
         => _inner.GetTableNameAsync(baseTableName, ado, cancellationToken);
     /// <summary>读取只返回真实存在的物理表。</summary>
-    public Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, AdoProvider ado, CancellationToken cancellationToken = default)
         => _inner.GetTableNamesAsync(baseTableName, ado, cancellationToken);
     /// <summary>显式通知继续携带数据库归属。</summary>
-    public void NotifyInserted(string tableName, int count, IAdo ado) => _inner.NotifyInserted(tableName, count, ado);
+    public void NotifyInserted(string tableName, int count, AdoProvider ado) => _inner.NotifyInserted(tableName, count, ado);
 }

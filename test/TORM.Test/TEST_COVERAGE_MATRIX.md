@@ -5,7 +5,7 @@
 | 变更范围 | 直接覆盖测试 |
 |---|---|
 | `IDbProvider`、MySQL/PostgreSQL/SQL Server 标识符长度 | `IdentifierPolicy_AllProviders_EnforcesCurrentContract` |
-| `ISqlBuilder.LikeEscapeClause`、MySQL LIKE 方言 | `QueryContract_AllProviders_ValidatesColumnsAndPaging`、`LikeContract_AllProviders_EscapesLiteralsAndMapsStringComparison` |
+| `SqlBuilderBase.LikeEscapeClause`、MySQL LIKE 方言 | `QueryContract_AllProviders_ValidatesColumnsAndPaging`、`LikeContract_AllProviders_EscapesLiteralsAndMapsStringComparison` |
 | `ExpressionToSqlVisitor` LIKE、转义和 `StringComparison` | `LikeContract_AllProviders_EscapesLiteralsAndMapsStringComparison` |
 | `InsertColumnResolver`、Insertable、Savable、四库 BulkCopy、identity、数据库默认值、JSON和时间列 | `InsertColumnPolicy_AllWriteEntrypoints_UseSameColumns`、`BulkCopy_BulkInsertAsync_InsertsEntities`、`BulkCopy_BulkInsert_WithJsonColumns`、`BulkInsertAsync_OnlyIgnoreInsertColumn_ShouldRemainNull` |
 | Savable fallback 事务 | `SavableFallback_AllProviders_QueriesAndWritesInsideTransaction` |
@@ -91,7 +91,7 @@
 ## 生产文件覆盖清单
 
 - `src/TORM/Ado/DbProvider/IDbProvider.cs`：标识符契约测试。
-- `src/TORM/Sql/ISqlBuilder.cs`、`src/TORM/Sql/SqlBuilderBase.cs`、`src/TORM.MySql/Sql/MySqlSqlBuilder.cs`：LIKE方言测试。
+- `src/TORM/Sql/SqlBuilderBase.cs`、`src/TORM.MySql/Sql/MySqlSqlBuilder.cs`：LIKE方言测试。
 - `src/TORM/Sql/ExpressionToSqlVisitor.cs`：LIKE和StringComparison测试。
 - `src/TORM/Insertable/InsertColumnResolver.cs`、`src/TORM/Insertable/InsertableProvider.cs`、`src/TORM/Savable/SavableProvider.cs`：统一插入列和事务测试。
 - `src/TORM/BulkCopy/BulkCopyProvider.cs`、`src/TORM.MySql/BulkCopy/MySqlBulkCopyProvider.cs`、`src/TORM.PostgreSql/BulkCopy/PostgreSqlBulkCopyProvider.cs`、`src/TORM.SqlServer/BulkCopy/SqlServerBulkCopyProvider.cs`：BulkInsert和BulkMerge测试。
@@ -99,7 +99,7 @@
 - `src/TORM/Updatable/UpdatableProvider.cs`、`src/TORM.Sqlite/Updatable/SqliteUpdatableProvider.cs`：批量表达式参数测试。
 - `src/TORM/Deletable/DeletableProvider.cs`、`src/TORM/SplitTable/SplitTableEntityRouter.cs`：时间、记录数和混合分表路由测试。
 - `src/TORM/Queryable/OrmQueryableProvider.cs`、`src/TORM/Queryable/OrmQueryableProvider.ProjectedQueryable.cs`：Distinct、Count、投影和全局分页测试。
-- `src/TORM/CodeFirst/CodeFirstBase.cs`、`src/TORM/DbMaintenance/IDbMaintenance.cs`、`src/TORM/DbMaintenance/DbMaintenanceBase.cs`：表名覆盖和索引契约测试。
+- `src/TORM/CodeFirst/CodeFirstBase.cs`、`src/TORM/DbMaintenance/DbMaintenanceBase.cs`：表名覆盖和索引契约测试。
 - `src/TORM.MySql/DbMaintenance/MySqlDbMaintenance.cs`、`src/TORM.PostgreSql/DbMaintenance/PostgreSqlDbMaintenance.cs`、`src/TORM.SqlServer/DbMaintenance/SqlServerDbMaintenance.cs`、`src/TORM.Sqlite/DbMaintenance/SqliteDbMaintenance.cs`：四库新增列、索引读取和重建测试。
 - `src/TORM.MySql/Ado/DbProvider/MySqlProvider.cs`、`src/TORM.PostgreSql/Ado/DbProvider/PostgreSqlProvider.cs`、`src/TORM.SqlServer/Ado/DbProvider/SqlServerProvider.cs`：数据库标识符长度测试。
 - `src/TORM/SplitTable/SplitTableRuntime.cs`、`RowCountTableState.cs`、`RowCountTableReservation.cs`、`SplitTableWriteExecutor.cs`、`SplitTableSqlBuilder.cs`：分表容量、事务、SQL预算、目录失效及大量表全局查询测试。

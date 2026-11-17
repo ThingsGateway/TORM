@@ -13,7 +13,7 @@ public sealed class MySqlCodeFirst : CodeFirstBase
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="dbMaintenance">数据库维护对象</param>
-    public MySqlCodeFirst(IAdo ado, IDbProvider dbProvider, IDbMaintenance dbMaintenance)
+    public MySqlCodeFirst(AdoProvider ado, IDbProvider dbProvider, DbMaintenanceBase dbMaintenance)
         : base(ado, dbProvider, dbMaintenance)
     {
     }

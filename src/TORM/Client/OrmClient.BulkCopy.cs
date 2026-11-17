@@ -10,14 +10,11 @@ public partial class OrmClient
     /// <summary>
     /// 大数据批量操作
     /// </summary>
-    public IBulkCopy<T> BulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
+    public BulkCopyProvider<T> BulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>() where T : class
     {
         var client = GetClientForEntity<T>();
         var bulkCopy = client.DbProvider.CreateBulkCopy<T>(client.Ado);
-        if (bulkCopy is BulkCopyProvider<T> provider)
-        {
-            provider.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>(), client.CodeFirst);
-        }
+        bulkCopy.WithSplitTableServices(client.GetSplitTableService<T>(), client.GetRowCountSplitTableService<T>(), client.CodeFirst);
         return bulkCopy;
     }
 }

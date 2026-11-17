@@ -7,6 +7,29 @@ namespace TORM;
 /// </summary>
 public sealed class PostgreSqlDbBind : DbBindBase
 {
+    /// <summary>识别美元引用及转义字符串，数组方括号仍按可执行表达式处理。</summary>
+    public override int GetSqlLiteralOrCommentEnd(string sql, int index)
+    {
+        if (sql[index] == '[') return index;
+        if (sql[index] == '\'' && index > 0 && (sql[index - 1] is 'e' or 'E') &&
+            (index == 1 || !(char.IsLetterOrDigit(sql[index - 2]) || sql[index - 2] == '_')))
+            return SkipSqlQuotedText(sql, index, true);
+        if (sql[index] == '$' && (index == 0 || !(char.IsLetterOrDigit(sql[index - 1]) || sql[index - 1] is '_' or '$')))
+        {
+            var end = index + 1;
+            if (end < sql.Length && sql[end] != '$' && !(char.IsLetter(sql[end]) || sql[end] == '_'))
+                return index;
+            while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] == '_')) end++;
+            if (end < sql.Length && sql[end] == '$')
+            {
+                var delimiter = sql.AsSpan(index, end - index + 1);
+                var closing = sql.AsSpan(end + 1).IndexOf(delimiter, StringComparison.Ordinal);
+                return closing < 0 ? sql.Length : end + 1 + closing + delimiter.Length;
+            }
+        }
+        return base.GetSqlLiteralOrCommentEnd(sql, index);
+    }
+
     private static readonly HashSet<string> _supportedDbTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "VARCHAR", "CHAR", "TEXT", "CHARACTER", "CHARACTER VARYING",

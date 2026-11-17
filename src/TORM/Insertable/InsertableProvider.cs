@@ -9,12 +9,12 @@ namespace TORM;
 /// <summary>
 /// 插入操作实现
 /// </summary>
-public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IInsertable<T> where T : class
+public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : IBatchSqlString where T : class
 {
     /// <summary>
-    /// ADO接口
+    /// ADO操作对象
     /// </summary>
-    protected readonly IAdo _ado;
+    protected readonly AdoProvider _ado;
 
     /// <summary>
     /// 数据库提供程序
@@ -49,7 +49,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <summary>
     /// CodeFirst服务
     /// </summary>
-    protected ICodeFirst? _codeFirst;
+    protected CodeFirstBase? _codeFirst;
 
     /// <summary>
     /// DataExecutingEventArgs对象池
@@ -59,10 +59,10 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <summary>
     /// 构造函数
     /// </summary>
-    /// <param name="ado">ADO接口</param>
+    /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public InsertableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T> entities)
+    public InsertableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities)
     {
         _ado = ado;
         _dbProvider = dbProvider;
@@ -76,7 +76,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     internal InsertableProvider<T> WithSplitTableServices(
         ISplitTableService? splitTableService,
         IRowCountSplitTableService? rowCountSplitTableService,
-        ICodeFirst? codeFirst)
+        CodeFirstBase? codeFirst)
     {
         _splitTableService = splitTableService;
         _rowCountSplitTableService = rowCountSplitTableService;
@@ -84,36 +84,36 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         return this;
     }
 
-    /// <inheritdoc/>
-    public IInsertable<T> InsertColumns(params string[] columns)
+    /// <summary>指定插入列。</summary>
+    public InsertableProvider<T> InsertColumns(params string[] columns)
     {
         _insertColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
-    /// <inheritdoc/>
-    public IInsertable<T> IgnoreColumns(params string[] columns)
+    /// <summary>指定插入时忽略的列。</summary>
+    public InsertableProvider<T> IgnoreColumns(params string[] columns)
     {
         _ignoreColumns = new HashSet<string>(columns, StringComparer.OrdinalIgnoreCase);
         return this;
     }
 
-    /// <inheritdoc/>
-    public IInsertable<T> As(string tableName)
+    /// <summary>覆盖插入操作的物理表名。</summary>
+    public InsertableProvider<T> As(string tableName)
     {
         _tableNameOverride = tableName;
         return this;
     }
 
-    /// <inheritdoc/>
-    public IInsertable<T> BatchSize(int batchSize)
+    /// <summary>设置批量插入生成 SQL 的分批大小。</summary>
+    public InsertableProvider<T> BatchSize(int batchSize)
     {
         _batchSize = batchSize > 0 ? batchSize : null;
         return this;
     }
 
-    /// <inheritdoc/>
-    public IInsertable<T> SplitTable()
+    /// <summary>按实体时间字段及配置的行数上限自动路由到实际分表，支持两种策略组合。</summary>
+    public InsertableProvider<T> SplitTable()
     {
         if (_splitTableService?.Enable == true || _rowCountSplitTableService?.MaxRowCount > 0)
             _splitTableContext = SplitTableContext.Enabled;
@@ -144,7 +144,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         return InsertColumnResolver.Resolve(_entityInfo, _ignoreColumns);
     }
 
-    /// <inheritdoc/>
+    /// <summary>执行插入，返回影响行数。</summary>
     public virtual async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -204,7 +204,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         return SplitTableWriteExecutor.ExecuteAsync(_entityInfo, _ado, GetTableName(), entities,
             _splitTableService, _rowCountSplitTableService, _codeFirst, async (chunk, table, token) =>
             {
-                var insertable = (InsertableProvider<T>)_dbProvider.CreateInsertable<T>(_ado, chunk);
+                var insertable = _dbProvider.CreateInsertable<T>(_ado, chunk);
                 insertable._insertColumns = _insertColumns;
                 insertable._ignoreColumns = _ignoreColumns;
                 insertable._batchSize = _batchSize;
@@ -268,7 +268,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     }
 
-    /// <inheritdoc/>
+    /// <summary>生成批量插入 SQL 列表及其参数，不执行数据库写入。</summary>
     public List<(string Sql, Dictionary<string, object?> Parameters)> ToSqlList()
     {
         var insertColumns = GetInsertColumns();
@@ -300,7 +300,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
    ? _dbProvider.SqlBuilder.BuildInsert(effectiveEntityInfo, insertColumns)
    : _dbProvider.SqlBuilder.BuildBulkInsert(effectiveEntityInfo, insertColumns, batchData.Length);
                 }
-                var parameters = new Dictionary<string, object?>(batchCount * insertColumns.Length);
+                var parameters = new SqlParameterValues(batchCount * insertColumns.Length);
                 SetParameters(insertColumns, batchData.Length, parameters, batchData);
                 result.Add((sql, parameters));
             }
@@ -308,13 +308,13 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
         }
         else
         {
-            var parameters = new Dictionary<string, object?>(batchCount * insertColumns.Length);
+            var parameters = new SqlParameterValues(batchCount * insertColumns.Length);
             SetParameters(insertColumns, batchCount, parameters, entityList!);
             return new() { (sql, parameters) };
         }
 
 
-        void SetParameters(EntityColumnInfo[] insertColumns, int batchCount, Dictionary<string, object?> parameters, ICollection<T> batchData)
+        void SetParameters(EntityColumnInfo[] insertColumns, int batchCount, SqlParameterValues parameters, ICollection<T> batchData)
         {
             int row = 0;
             foreach (var entity in batchData)
@@ -328,7 +328,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
                         : $"{_dbProvider.ParameterPrefix}{column.ColumnName}_{row}";
 
                     var value = GetConvertedValue(entity, column);
-                    parameters.Add(paramName, value);
+                    parameters.Add(paramName, value, column);
                 }
 
                 row++;
@@ -381,6 +381,9 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// 是否使用参数化查询
     /// </summary>
     public bool UseParameterized { get; set; } = true;
+
+    /// <summary>获取批量 SQL 列表中的首条语句和参数，不执行数据库写入。</summary>
+    public (string Sql, Dictionary<string, object?> Parameters) ToSql() => ToSqlList().FirstOrDefault();
     /// <summary>
     /// 设置是否使用参数化查询
     /// </summary>
@@ -404,7 +407,7 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
             var dbParameters = parameters.Select(p => CreateParameter(
                 p.Key,
                 p.Value ?? DBNull.Value,
-                ResolveParameterColumn(p.Key))).ToArray();
+                (parameters as SqlParameterValues)?.GetColumn(p.Key))).ToArray();
             return (sql, dbParameters);
         }
         else
@@ -413,29 +416,6 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
             var formattedSql = SqlStringHelper.GetSqlString(_dbProvider.ParameterPrefix, sql, parameters, _dbProvider.DbBind);
             return (formattedSql, Array.Empty<DbParameter>());
         }
-    }
-
-    /// <summary>
-    /// 根据参数名解析对应的实体列，供数据库 provider 设置列专用参数类型。
-    /// </summary>
-    /// <param name="parameterName">SQL 参数名。</param>
-    /// <returns>匹配的实体列；无法匹配时返回空值。</returns>
-    protected virtual EntityColumnInfo? ResolveParameterColumn(string parameterName)
-    {
-        var normalizedName = parameterName;
-        var parameterPrefix = _dbProvider.ParameterPrefix;
-        if (normalizedName.StartsWith(parameterPrefix, StringComparison.Ordinal))
-            normalizedName = normalizedName[parameterPrefix.Length..];
-
-        if (_entityInfo.ParameterColumnKeys.TryGetValue(normalizedName, out var column))
-            return column;
-
-        var separatorIndex = normalizedName.LastIndexOf('_');
-        if (separatorIndex <= 0 || !int.TryParse(normalizedName[(separatorIndex + 1)..], out _))
-            return null;
-
-        var baseName = normalizedName[..separatorIndex];
-        return _entityInfo.ParameterColumnKeys.TryGetValue(baseName, out column) ? column : null;
     }
 
     /// <summary>

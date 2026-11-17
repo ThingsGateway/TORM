@@ -16,7 +16,7 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public SqliteUpdatableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
+    public SqliteUpdatableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
     /// <remarks>表达式或自定义条件使用基类构建器；已知单行使用 SQLite 单语句原子提交，批量和调用者已有事务仍整体提交或回滚。</remarks>

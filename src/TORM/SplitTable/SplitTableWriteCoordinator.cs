@@ -7,20 +7,20 @@ namespace TORM;
 internal sealed class SplitTableWriteCoordinator : IAsyncDisposable
 {
     /// <summary>同一连接外部事务可重复写同一逻辑表；弱键不延长客户端生命周期。</summary>
-    private static readonly ConditionalWeakTable<IAdo, Dictionary<string, SplitTableWriteCoordinator>> Owners = new();
+    private static readonly ConditionalWeakTable<AdoProvider, Dictionary<string, SplitTableWriteCoordinator>> Owners = new();
     /// <summary>实现库发放的锁最多释放一次。</summary>
     private IAsyncDisposable? _lease;
     /// <summary>提交结果未知时关闭锁所属会话，防止尚未确定的数据与后续写入交错。</summary>
     private readonly DbConnection _connection;
     /// <summary>事务结束时移除所属连接的登记，不能误删后续事务的锁。</summary>
-    private readonly IAdo _owner;
+    private readonly AdoProvider _owner;
     /// <summary>重入键与实现库的锁身份一致。</summary>
     private readonly string _key;
     /// <summary>外部事务拥有锁后，方法退出不能代替事务结束。</summary>
     private bool _enlisted;
 
     /// <summary>保留真实会话及其锁，不拥有调用方客户端。</summary>
-    private SplitTableWriteCoordinator(IAsyncDisposable lease, IAdo owner, string key)
+    private SplitTableWriteCoordinator(IAsyncDisposable lease, AdoProvider owner, string key)
     {
         _lease = lease;
         _connection = owner.DbConnection;
@@ -29,7 +29,7 @@ internal sealed class SplitTableWriteCoordinator : IAsyncDisposable
     }
 
     /// <summary>实现库取得锁后使目录和当前逻辑表计数重新读取；默认快速模式不增加命令。</summary>
-    internal static async Task<SplitTableWriteCoordinator?> AcquireAsync(IAdo ado, string table, CancellationToken cancellationToken)
+    internal static async Task<SplitTableWriteCoordinator?> AcquireAsync(AdoProvider ado, string table, CancellationToken cancellationToken)
     {
         if (!ado.ConnectionConfig.CoordinateSplitTableWrites)
             return null;
@@ -51,7 +51,7 @@ internal sealed class SplitTableWriteCoordinator : IAsyncDisposable
     }
 
     /// <summary>容量同步回调先完成，异步回调再关闭未知会话或释放锁。</summary>
-    internal void Enlist(IAdo ado)
+    internal void Enlist(AdoProvider ado)
     {
         if (_enlisted)
             return;

@@ -20,7 +20,7 @@ public class PostgreSqlUpdatableProvider<[DynamicallyAccessedMembers(Dynamically
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
     /// <param name="entities">实体集合</param>
-    public PostgreSqlUpdatableProvider(IAdo ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
+    public PostgreSqlUpdatableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
 
     /// <summary>
     /// 为 JSON 列创建 PostgreSQL jsonb 参数，避免 JSON 文本按 text 类型发送。

@@ -7,6 +7,14 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteDbBind : DbBindBase
 {
+    /// <summary>SQLite 块注释不嵌套，内部再次出现起始符不能吞掉结束符之后的真实参数。</summary>
+    public override int GetSqlLiteralOrCommentEnd(string sql, int index)
+    {
+        if (sql[index] == '/' && index + 1 < sql.Length && sql[index + 1] == '*')
+            return SkipSqlBlockComment(sql, index, false);
+        return base.GetSqlLiteralOrCommentEnd(sql, index);
+    }
+
     private static readonly HashSet<string> _supportedDbTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "TEXT", "INTEGER", "REAL", "BLOB", "NUMERIC",

@@ -17,17 +17,17 @@ public sealed class MySqlProvider : IDbProvider
     /// <inheritdoc/>
     public string EscapedQuoteRight => _escapedRightQuote;
 
-    private ISqlBuilder? _sqlBuilder;
-    private IDbBind? _dbBind;
+    private SqlBuilderBase? _sqlBuilder;
+    private DbBindBase? _dbBind;
 
     /// <inheritdoc/>
     public DatabaseType DatabaseType => DatabaseType.MySql;
 
     /// <inheritdoc/>
-    public ISqlBuilder SqlBuilder => _sqlBuilder ??= new MySqlSqlBuilder(this);
+    public SqlBuilderBase SqlBuilder => _sqlBuilder ??= new MySqlSqlBuilder(this);
 
     /// <inheritdoc/>
-    public IDbBind DbBind => _dbBind ??= new MySqlDbBind();
+    public DbBindBase DbBind => _dbBind ??= new MySqlDbBind();
 
     /// <inheritdoc/>
     public string ParameterPrefix => "@";
@@ -45,7 +45,7 @@ public sealed class MySqlProvider : IDbProvider
     public string GetSplitTableWriteLockKey(string baseTableName) => baseTableName.ToUpperInvariant();
 
     /// <summary>MySQL 会话锁覆盖 DDL 和数据事务，资源名包含实际数据库，进程退出后由服务器释放。</summary>
-    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(AdoProvider ado, string baseTableName, CancellationToken cancellationToken)
     {
         const string name = "SHA2(CONCAT(DATABASE(), ':', @torm_lock), 256)";
         return SessionSplitTableWriteLock.AcquireAsync(ado, $"SELECT GET_LOCK({name}, @torm_timeout)", $"SELECT RELEASE_LOCK({name})",
@@ -74,38 +74,38 @@ public sealed class MySqlProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public IOrmQueryable<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new MySqlQueryableProvider<T>(ado, this);
 
     /// <inheritdoc/>
-    public IInsertable<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new MySqlInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public SavableProvider<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new MySqlSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new MySqlDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new MySqlUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDbMaintenance CreateDbMaintenance(IAdo ado)
+    public DbMaintenanceBase CreateDbMaintenance(AdoProvider ado)
         => new MySqlDbMaintenance(ado, this);
 
     /// <inheritdoc/>
-    public void AdoClean(IAdo ado) { }
+    public void AdoClean(AdoProvider ado) { }
 
     /// <inheritdoc/>
-    public ICodeFirst CreateCodeFirst(IAdo ado, IDbMaintenance dbMaintenance)
+    public CodeFirstBase CreateCodeFirst(AdoProvider ado, DbMaintenanceBase dbMaintenance)
         => new MySqlCodeFirst(ado, this, dbMaintenance);
 
     /// <inheritdoc/>
-    public IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public BulkCopyProvider<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new MySqlBulkCopyProvider<T>(ado, this);
 
     /// <summary>

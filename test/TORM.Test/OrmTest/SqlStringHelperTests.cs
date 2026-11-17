@@ -4,6 +4,29 @@ namespace TGateway.Test.OrmTest;
 
 public class SqlStringHelperTests
 {
+    /// <summary>最终展开仅处理可执行参数，保留引号、注释和相似标识符中的原文。</summary>
+    [Theory]
+    [InlineData("SELECT '@id', @id /* @id */", "SELECT '@id', 7 /* @id */")]
+    [InlineData("SELECT \"@id\", [@id], `@id`, @id -- @id\n", "SELECT \"@id\", [@id], `@id`, 7 -- @id\n")]
+    [InlineData("SELECT 'it''s @id', @id, @id2, name@id, @@id", "SELECT 'it''s @id', 7, @id2, name@id, @@id")]
+    [InlineData("SELECT @id /* outer /* @id */ @id */", "SELECT 7 /* outer /* @id */ @id */")]
+    public void GetSqlString_ShouldRespectSqlTextBoundaries(string sql, string expected)
+    {
+        var parameters = new Dictionary<string, object?> { ["@id"] = 7 };
+        Assert.Equal(expected, SqlStringHelper.GetSqlString("@", sql, parameters));
+    }
+
+    /// <summary>方言引用规则经实际绑定器接入，不能在美元引用或反斜杠转义文本内展开参数。</summary>
+    [Fact]
+    public void GetSqlString_ShouldUseDialectLiteralBoundaries()
+    {
+        var parameters = new Dictionary<string, object?> { ["@id"] = 7 };
+        Assert.Equal("SELECT $$@id$$, $tag$@id$tag$, E'it\\'s @id', 7",
+            SqlStringHelper.GetSqlString("@", "SELECT $$@id$$, $tag$@id$tag$, E'it\\'s @id', @id", parameters, new PostgreSqlDbBind()));
+        Assert.Equal("SELECT 'it\\'s @id', 7 # @id\n",
+            SqlStringHelper.GetSqlString("@", "SELECT 'it\\'s @id', @id # @id\n", parameters, new MySqlDbBind()));
+    }
+
     /// <summary>ADO 参数数组无需转换字典，重复名称取最后值，并保留未匹配的完整参数名。</summary>
     [Fact]
     public void GetSqlString_ParameterArray_UsesLastValueAndExactNames()

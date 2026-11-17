@@ -13,5 +13,5 @@ public class MySqlQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAcces
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public MySqlQueryableProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+    public MySqlQueryableProvider(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 }

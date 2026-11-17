@@ -29,7 +29,7 @@ internal sealed class RowCountTableReservation : IRowCountTableReservation
     }
 
     /// <summary>先登记再执行数据命令，覆盖部分执行后抛错但外部事务未回滚的情况。</summary>
-    public void Enlist(IAdo ado)
+    public void Enlist(AdoProvider ado)
     {
         if (_enlisted)
             return;
@@ -44,7 +44,7 @@ internal sealed class RowCountTableReservation : IRowCountTableReservation
     }
 
     /// <summary>按真实影响行数回收剩余配额，重复完成不会再次修改额度。</summary>
-    public void Complete(int affected, IAdo ado)
+    public void Complete(int affected, AdoProvider ado)
     {
         if (_completed)
             return;

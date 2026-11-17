@@ -18,7 +18,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public SqliteDbMaintenance(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider)
+    public SqliteDbMaintenance(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
         var options = NormalizeConnectionString(ado.ConnectionConfig.ConnectionString);
         _journalMode = options.JournalMode;

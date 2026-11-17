@@ -462,7 +462,7 @@ public class Round4FixTests : OrmTestBase
         public string? Name { get; set; }
     }
 
-    private sealed class TestableSqlServerBulkCopyProvider<T>(IAdo ado, IDbProvider dbProvider) : SqlServerBulkCopyProvider<T>(ado, dbProvider) where T : class
+    private sealed class TestableSqlServerBulkCopyProvider<T>(AdoProvider ado, IDbProvider dbProvider) : SqlServerBulkCopyProvider<T>(ado, dbProvider) where T : class
     {
         public IEnumerable<T[]> GetChunks(IEnumerable<T> entities) => ChunkEntities(entities);
     }
@@ -474,12 +474,12 @@ public class Round4FixTests : OrmTestBase
         public string ParameterPrefix => "@";
         public string QuoteLeft => "\"";
         public string QuoteRight => "\"";
-        public ISqlBuilder SqlBuilder => throw new NotSupportedException();
-        public IDbBind DbBind => throw new NotSupportedException();
+        public SqlBuilderBase SqlBuilder => throw new NotSupportedException();
+        public DbBindBase DbBind => throw new NotSupportedException();
         public DbConnection CreateConnection(string connectionString) => new FakeDbConnection(this);
         public DbParameter CreateParameter(string parameterName, object parameterValue) => throw new NotSupportedException();
-        public IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class => throw new NotSupportedException();
-        public void AdoClean(IAdo ado) { }
+        public BulkCopyProvider<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class => throw new NotSupportedException();
+        public void AdoClean(AdoProvider ado) { }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         public void Dispose() { }
         public void SetLastCommand(FakeDbCommand command) => LastCommand = command;

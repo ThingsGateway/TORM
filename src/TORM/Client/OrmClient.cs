@@ -7,8 +7,8 @@ namespace TORM;
 /// </summary>
 public partial class OrmClient : IAsyncDisposable, IDisposable
 {
-    private readonly Lazy<ICodeFirst?> _codeFirstLazy;
-    private readonly Lazy<IDbMaintenance?> _dbMaintenanceLazy;
+    private readonly Lazy<CodeFirstBase?> _codeFirstLazy;
+    private readonly Lazy<DbMaintenanceBase?> _dbMaintenanceLazy;
 
     /// <summary>
     /// 所有连接配置（多库场景）
@@ -40,7 +40,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// ADO操作
     /// </summary>
-    public virtual IAdo Ado { get; }
+    public virtual AdoProvider Ado { get; }
 
     /// <summary>
     /// AOP拦截器
@@ -50,17 +50,17 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
     /// <summary>
     /// CodeFirst，null表示当前数据库不支持
     /// </summary>
-    public ICodeFirst? CodeFirst => _codeFirstLazy.Value;
+    public CodeFirstBase? CodeFirst => _codeFirstLazy.Value;
 
     /// <summary>
     /// 数据库维护，null表示当前数据库不支持
     /// </summary>
-    public IDbMaintenance? DbMaintenance => _dbMaintenanceLazy.Value;
+    public DbMaintenanceBase? DbMaintenance => _dbMaintenanceLazy.Value;
 
     /// <summary>
     /// 数据库类型绑定，null表示当前数据库未实现
     /// </summary>
-    public IDbBind? DbBind => DbProvider.DbBind;
+    public DbBindBase? DbBind => DbProvider.DbBind;
 
     /// <summary>
     /// 分表服务，null表示不启用分表
@@ -96,8 +96,8 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         if (config.ConfigId == null)
             config.ConfigId = "default";
 
-        _codeFirstLazy = new Lazy<ICodeFirst?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
-        _dbMaintenanceLazy = new Lazy<IDbMaintenance?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
+        _codeFirstLazy = new Lazy<CodeFirstBase?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
+        _dbMaintenanceLazy = new Lazy<DbMaintenanceBase?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
 
         action?.Invoke(this, config);
     }
@@ -123,8 +123,8 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         if (primaryConfig.ConfigId == null)
             primaryConfig.ConfigId = "default";
 
-        _codeFirstLazy = new Lazy<ICodeFirst?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
-        _dbMaintenanceLazy = new Lazy<IDbMaintenance?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
+        _codeFirstLazy = new Lazy<CodeFirstBase?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
+        _dbMaintenanceLazy = new Lazy<DbMaintenanceBase?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
 
         action?.Invoke(this, primaryConfig);
         if (configs.Count > 1)
@@ -162,8 +162,8 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         if (config.ConfigId == null)
             config.ConfigId = "default";
 
-        _codeFirstLazy = new Lazy<ICodeFirst?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
-        _dbMaintenanceLazy = new Lazy<IDbMaintenance?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
+        _codeFirstLazy = new Lazy<CodeFirstBase?>(() => DbProvider.CreateCodeFirst(Ado, DbMaintenance!), LazyThreadSafetyMode.ExecutionAndPublication);
+        _dbMaintenanceLazy = new Lazy<DbMaintenanceBase?>(() => DbProvider.CreateDbMaintenance(Ado), LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>

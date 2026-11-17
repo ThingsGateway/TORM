@@ -13,5 +13,5 @@ public class SqlServerQueryableProvider<[DynamicallyAccessedMembers(DynamicallyA
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public SqlServerQueryableProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+    public SqlServerQueryableProvider(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 }

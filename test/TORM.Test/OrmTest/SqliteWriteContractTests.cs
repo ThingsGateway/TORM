@@ -138,7 +138,7 @@ public sealed class SqliteWriteContractTests
     }
 
     /// <summary>固定两条写入并限制通用提供程序批次大小，使取消发生在首条成功之后。</summary>
-    private static Task<int> ExecuteWrite(IAdo ado, IDbProvider provider, int operation, bool useBaseProvider, CancellationToken cancellationToken = default)
+    private static Task<int> ExecuteWrite(AdoProvider ado, IDbProvider provider, int operation, bool useBaseProvider, CancellationToken cancellationToken = default)
     {
         WriteRow[] rows = operation switch
         {
@@ -164,7 +164,7 @@ public sealed class SqliteWriteContractTests
         new(new ConnectionConfig { DatabaseType = DatabaseType.Sqlite, ConnectionString = "Data Source=:memory:" }, provider);
 
     /// <summary>真实主键约束用于触发失败并检查事务回滚。</summary>
-    private static Task<int> CreateTable(IAdo ado) =>
+    private static Task<int> CreateTable(AdoProvider ado) =>
         ado.ExecuteNonQueryAsync("CREATE TABLE write_contract_rows (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, Score INTEGER NOT NULL)");
 
     /// <summary>通过现有虚方法记录执行入口和回滚令牌，实际 SQL 仍由标准驱动执行。</summary>

@@ -12,7 +12,7 @@ public interface IRowCountSplitTableService
 
     /// <summary>一次预留整个输入批次；失败时由实现释放全部已发放额度，不得返回部分分配结果。</summary>
     Task<IReadOnlyList<IRowCountTableReservation>> ReserveTablesAsync(
-        string baseTableName, int requestedCount, IAdo ado, CancellationToken cancellationToken = default);
+        string baseTableName, int requestedCount, AdoProvider ado, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 每个分表的最大记录数
@@ -26,7 +26,7 @@ public interface IRowCountSplitTableService
     /// <param name="ado">数据库访问对象</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>完整的分表名</returns>
-    Task<string> GetTableNameAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default);
+    Task<string> GetTableNameAsync(string baseTableName, AdoProvider ado, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 获取所有分表名
@@ -35,7 +35,7 @@ public interface IRowCountSplitTableService
     /// <param name="ado">数据库访问对象</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>所有分表名列表</returns>
-    Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, IAdo ado, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> GetTableNamesAsync(string baseTableName, AdoProvider ado, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 通知指定数据库中表的行数变化，正数表示插入，负数表示事务回滚归还。
@@ -43,5 +43,5 @@ public interface IRowCountSplitTableService
     /// <param name="tableName">表名</param>
     /// <param name="count">插入为正数，回滚归还为负数。</param>
     /// <param name="ado">行数变化所归属的数据库连接。</param>
-    void NotifyInserted(string tableName, int count, IAdo ado);
+    void NotifyInserted(string tableName, int count, AdoProvider ado);
 }

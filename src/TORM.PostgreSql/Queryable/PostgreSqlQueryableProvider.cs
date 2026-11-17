@@ -13,5 +13,5 @@ public class PostgreSqlQueryableProvider<[DynamicallyAccessedMembers(Dynamically
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public PostgreSqlQueryableProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+    public PostgreSqlQueryableProvider(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 }

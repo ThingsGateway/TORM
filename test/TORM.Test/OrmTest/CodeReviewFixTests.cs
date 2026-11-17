@@ -788,7 +788,7 @@ public class CodeReviewFixTests : OrmTestBase
             ConnectionString = "Data Source=:memory:"
         });
 
-        var results = new System.Collections.Concurrent.ConcurrentQueue<ICodeFirst?>();
+        var results = new System.Collections.Concurrent.ConcurrentQueue<CodeFirstBase?>();
 
         Parallel.For(0, 10, _ =>
         {

@@ -13,5 +13,5 @@ public class SqliteQueryableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
     /// </summary>
     /// <param name="ado">ADO操作对象</param>
     /// <param name="dbProvider">数据库提供程序</param>
-    public SqliteQueryableProvider(IAdo ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
+    public SqliteQueryableProvider(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider) { }
 }

@@ -14,7 +14,7 @@ namespace TORM;
 public sealed class PostgreSqlProvider : IDbProvider
 {
     /// <summary>PostgreSQL 会话建议锁按数据库、当前 schema 及逻辑表隔离，事务提交前持续持有。</summary>
-    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(IAdo ado, string baseTableName, CancellationToken cancellationToken)
+    public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(AdoProvider ado, string baseTableName, CancellationToken cancellationToken)
     {
         const string key = "hashtextextended(current_database() || ':' || current_schema() || ':' || @torm_lock, 0)";
         return SessionSplitTableWriteLock.AcquireAsync(ado, $"SELECT pg_advisory_lock({key})", $"SELECT pg_advisory_unlock({key})",
@@ -35,17 +35,17 @@ public sealed class PostgreSqlProvider : IDbProvider
     /// <inheritdoc/>
     public string EscapedQuoteRight => _escapedRightQuote;
 
-    private ISqlBuilder? _sqlBuilder;
-    private IDbBind? _dbBind;
+    private SqlBuilderBase? _sqlBuilder;
+    private DbBindBase? _dbBind;
 
     /// <inheritdoc/>
     public DatabaseType DatabaseType => DatabaseType.PostgreSql;
 
     /// <inheritdoc/>
-    public ISqlBuilder SqlBuilder => _sqlBuilder ??= new PostgreSqlSqlBuilder(this);
+    public SqlBuilderBase SqlBuilder => _sqlBuilder ??= new PostgreSqlSqlBuilder(this);
 
     /// <inheritdoc/>
-    public IDbBind DbBind => _dbBind ??= new PostgreSqlDbBind();
+    public DbBindBase DbBind => _dbBind ??= new PostgreSqlDbBind();
 
     /// <inheritdoc/>
     public string ParameterPrefix => "@";
@@ -101,37 +101,37 @@ public sealed class PostgreSqlProvider : IDbProvider
     }
 
     /// <inheritdoc/>
-    public IOrmQueryable<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new PostgreSqlQueryableProvider<T>(ado, this);
 
     /// <inheritdoc/>
-    public IInsertable<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new PostgreSqlInsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public ISavable<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T> entities) where T : class
+    public SavableProvider<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
         => new PostgreSqlSavableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDeletable<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new PostgreSqlDeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IUpdatable<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado, IEnumerable<T>? entities = null) where T : class
+    public UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
         => new PostgreSqlUpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
-    public IDbMaintenance CreateDbMaintenance(IAdo ado)
+    public DbMaintenanceBase CreateDbMaintenance(AdoProvider ado)
         => new PostgreSqlDbMaintenance(ado, this);
 
     /// <inheritdoc/>
-    public ICodeFirst CreateCodeFirst(IAdo ado, IDbMaintenance dbMaintenance)
+    public CodeFirstBase CreateCodeFirst(AdoProvider ado, DbMaintenanceBase dbMaintenance)
         => new PostgreSqlCodeFirst(ado, this, dbMaintenance);
 
     /// <inheritdoc/>
-    public void AdoClean(IAdo ado) { }
+    public void AdoClean(AdoProvider ado) { }
     /// <inheritdoc/>
-    public IBulkCopy<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(IAdo ado) where T : class
+    public BulkCopyProvider<T> CreateBulkCopy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
         => new PostgreSqlBulkCopyProvider<T>(ado, this);
 
     /// <summary>

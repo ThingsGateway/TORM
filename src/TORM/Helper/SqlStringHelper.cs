@@ -12,13 +12,13 @@ namespace TORM
     public static class SqlStringHelper
     {
         /// <summary>
-        /// 将带参数的 SQL 与参数集合渲染为最终可在日志中展示的 SQL 字符串
+        /// 展开可执行位置的参数；诊断和关闭参数化的执行入口共用方言字面值编码。
         /// </summary>
         public static string GetSqlString(
             string parameterPrefix,
             string sql,
             Dictionary<string, object?> parameters,
-            IDbBind? dbBind = null)
+            DbBindBase? dbBind = null)
             => RenderSql(parameterPrefix, sql, parameters, null, dbBind);
 
         /// <summary>直接读取 ADO 参数数组，重复参数名采用最后一个值，不构造中间字典。</summary>
@@ -26,11 +26,11 @@ namespace TORM
             string parameterPrefix,
             string sql,
             DbParameter[]? parameters,
-            IDbBind? dbBind = null)
+            DbBindBase? dbBind = null)
             => RenderSql(parameterPrefix, sql, null, parameters, dbBind);
 
-        /// <summary>按实际引用延迟格式化并复用同名结果，流式参数在一次渲染内只消费一次。</summary>
-        private static string RenderSql(string parameterPrefix, string sql, Dictionary<string, object?>? values, DbParameter[]? parameters, IDbBind? dbBind)
+        /// <summary>普通字符先排除前缀首字符；实际引用延迟格式化并复用，流式参数在一次渲染内只消费一次。</summary>
+        private static string RenderSql(string parameterPrefix, string sql, Dictionary<string, object?>? values, DbParameter[]? parameters, DbBindBase? dbBind)
         {
             var count = values?.Count ?? parameters?.Length ?? 0;
             if (count == 0 || string.IsNullOrEmpty(parameterPrefix))
@@ -41,13 +41,21 @@ namespace TORM
 
             for (int i = 0; i < sql.Length;)
             {
-                if (sql[i] == parameterPrefix[0])
+                var skipped = dbBind?.GetSqlLiteralOrCommentEnd(sql, i) ?? SqlTextScanner.SkipLiteralOrComment(sql, i);
+                if (skipped > i)
+                {
+                    sb.Append(sql.AsSpan(i, skipped - i));
+                    i = skipped;
+                    continue;
+                }
+                if (sql[i] == parameterPrefix[0] && sql.AsSpan(i).StartsWith(parameterPrefix, StringComparison.Ordinal) &&
+                    (i == 0 || (!SqlTextScanner.IsIdentifierCharacter(sql[i - 1]) && sql[i - 1] != parameterPrefix[0])))
                 {
                     int start = i;
-                    i++;
+                    i += parameterPrefix.Length;
 
                     while (i < sql.Length &&
-                           (char.IsLetterOrDigit(sql[i]) || sql[i] == '_'))
+                           SqlTextScanner.IsIdentifierCharacter(sql[i]))
                     {
                         i++;
                     }
@@ -85,7 +93,7 @@ namespace TORM
         private static bool TryGetValue(ReadOnlySpan<char> name, Dictionary<string, object?>? values, DbParameter[]? parameters, out object? value)
         {
             if (values != null)
-                return TryGetDictionaryValue(name, values, out value);
+                return TryGetDictionaryValue<object?>(name, values, out value);
             for (var index = parameters!.Length - 1; index >= 0; index--)
             {
                 if (!name.SequenceEqual(parameters[index].ParameterName)) continue;

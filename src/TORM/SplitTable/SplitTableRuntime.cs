@@ -9,7 +9,7 @@ namespace TORM;
 internal sealed class SplitTableRuntime
 {
     /// <summary>连接持有协调域，内存数据库按连接独立隔离。</summary>
-    private static readonly ConditionalWeakTable<IAdo, RuntimeHolder> Owners = new();
+    private static readonly ConditionalWeakTable<AdoProvider, RuntimeHolder> Owners = new();
     /// <summary>相同数据库配置的活动客户端共享容量状态，失去所有连接后允许回收。</summary>
     private static readonly ConcurrentDictionary<string, WeakReference<SplitTableRuntime>> Domains = new();
     /// <summary>只保护协调域登记，不阻塞数据库查询和写入。</summary>
@@ -37,7 +37,7 @@ internal sealed class SplitTableRuntime
     }
 
     /// <summary>获取当前连接所拥有的协调域，配置切换后不复用旧数据库状态。</summary>
-    internal static SplitTableRuntime Get(IAdo ado)
+    internal static SplitTableRuntime Get(AdoProvider ado)
     {
         var holder = Owners.GetValue(ado, static _ => new RuntimeHolder());
         var config = ado.ConnectionConfig;
@@ -76,7 +76,7 @@ internal sealed class SplitTableRuntime
     }
 
     /// <summary>释放连接的协调域所有权，空闲弱引用可在下一次登记时回收。</summary>
-    internal static void Release(IAdo ado) => Owners.Remove(ado);
+    internal static void Release(AdoProvider ado) => Owners.Remove(ado);
 
     /// <summary>外部 DDL、维护或结构同步后显式刷新；不通过过期时间隐藏外部新表。</summary>
     internal void Invalidate()
@@ -120,7 +120,7 @@ internal sealed class SplitTableRuntime
     }
 
     /// <summary>实时读取下推候选名称条件；托管缓存读取完整目录，事务内不发布未提交表。</summary>
-    internal async Task<IReadOnlyList<string>> GetTablesAsync(IAdo ado, IDbMaintenance maintenance, string pattern, CancellationToken cancellationToken)
+    internal async Task<IReadOnlyList<string>> GetTablesAsync(AdoProvider ado, DbMaintenanceBase maintenance, string pattern, CancellationToken cancellationToken)
     {
         if (!ado.ConnectionConfig.CacheSplitTableCatalog || ado.ConnectionConfig.CoordinateSplitTableWrites || ado.Transaction != null)
             return await maintenance.GetTableNamesByPatternAsync(pattern, cancellationToken).ConfigureAwait(false);

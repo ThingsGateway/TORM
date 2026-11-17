@@ -7,9 +7,9 @@ namespace TORM;
 /// <summary>
 /// SQL构建器基类，提供通用SQL构建逻辑
 /// </summary>
-public abstract class SqlBuilderBase : ISqlBuilder
+public abstract class SqlBuilderBase
 {
-    /// <inheritdoc/>
+    /// <summary>获取 LIKE 模式使用的转义子句，由数据库方言覆盖。</summary>
     public virtual string LikeEscapeClause => " ESCAPE '\\'";
 
     /// <summary>
@@ -26,7 +26,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
         DbProvider = dbProvider;
     }
 
-    /// <inheritdoc/>
+    /// <summary>构建 INSERT 语句。</summary>
     public virtual string BuildInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, bool? isInline = null)
     {
         var useInline = isInline ?? IsInsertReturnIdInline;
@@ -58,7 +58,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
         return builder.ToString();
     }
 
-    /// <inheritdoc/>
+    /// <summary>构建 DELETE 语句。</summary>
     public virtual string BuildDelete(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
         var builder = new StringBuilder(1024);
@@ -125,7 +125,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
     }
 
 
-    /// <inheritdoc/>
+    /// <summary>构建包含更新列和条件列的 UPDATE 语句。</summary>
     public virtual string BuildUpdate(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
         var builder = new StringBuilder(updateColumns.Count * Math.Max(whereColumns.Count, 1) * 64);
@@ -139,7 +139,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
     }
 
 
-    /// <inheritdoc/>
+    /// <summary>构建不含 WHERE 的 UPDATE SET 子句，用于自定义筛选条件。</summary>
     public virtual string BuildUpdateSet(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, string? paramPrefix)
     {
         using var builder = new ValueStringBuilder();
@@ -173,7 +173,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
         DbProvider.AppendQuotedName(builder, entityInfo.TableName);
     }
 
-    /// <inheritdoc/>
+    /// <summary>向 SELECT 主体缓冲追加排序及分页 SQL。</summary>
     public virtual void AppendPageSql(StringBuilder builder, int? take, int? skip, string? orderByClause)
     {
         if (!string.IsNullOrEmpty(orderByClause))
@@ -195,13 +195,13 @@ public abstract class SqlBuilderBase : ISqlBuilder
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取插入后返回自增标识的 SQL 片段，不支持时返回空值。</summary>
     public abstract string? GetInsertReturnIdSql(string tableName, string idColumnName);
 
-    /// <inheritdoc/>
+    /// <summary>返回自增标识的 SQL 是否内联到 INSERT，例如 PostgreSQL 的 RETURNING。</summary>
     public virtual bool IsInsertReturnIdInline { get; set; }
 
-    /// <inheritdoc/>
+    /// <summary>构建多行 VALUES 的批量 INSERT，按行号生成参数前缀。</summary>
     public virtual string BuildBulkInsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, int batchCount, bool? isInline = null)
     {
         var useInline = isInline ?? IsInsertReturnIdInline;
@@ -242,7 +242,7 @@ public abstract class SqlBuilderBase : ISqlBuilder
     }
 
 
-    /// <inheritdoc/>
+    /// <summary>向已有 SQL 缓冲追加条件键比较，可空列使用方言定义的空值等价判断。</summary>
     protected void AppendWhereClause(StringBuilder builder, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
         for (int i = 0; i < whereColumns.Count; i++)
@@ -276,16 +276,25 @@ public abstract class SqlBuilderBase : ISqlBuilder
         return $"CAST(NULL AS {type})";
     }
 
-    /// <inheritdoc/>
+    /// <summary>是否支持数据库原生 UPSERT 语法。</summary>
     public virtual bool SupportsUpsert => false;
 
-    /// <inheritdoc/>
+    /// <summary>构建插入或更新 SQL，具体数据库负责冲突匹配和批量语法。</summary>
+    /// <param name="entityInfo">实体信息。</param>
+    /// <param name="insertColumns">插入列。</param>
+    /// <param name="updateColumns">冲突时更新的列，空值表示所有非主键列。</param>
+    /// <param name="conflictColumns">冲突检测列，空值表示主键。</param>
+    /// <param name="batchCount">批量数量。</param>
+    /// <returns>数据库方言对应的 UPSERT 语句。</returns>
     public virtual string BuildUpsert(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> insertColumns, IReadOnlyList<EntityColumnInfo>? updateColumns, IReadOnlyList<EntityColumnInfo>? conflictColumns, int batchCount)
     {
         throw new NotSupportedException($"Database {DbProvider.DatabaseType} does not support native UPSERT syntax");
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取日期部分提取表达式。</summary>
+    /// <param name="quotedColumnSql">已引用的列名 SQL。</param>
+    /// <param name="datePart">日期部分：Date、Year、Month、Day、Hour、Minute 或 Second。</param>
+    /// <returns>数据库方言对应的日期提取表达式。</returns>
     public virtual string GetDateExtractExpression(string quotedColumnSql, string datePart)
     {
         return datePart switch
@@ -301,32 +310,47 @@ public abstract class SqlBuilderBase : ISqlBuilder
         };
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取字符串长度表达式。</summary>
+    /// <param name="quotedColumnSql">已引用的列名 SQL。</param>
+    /// <returns>数据库方言对应的字符串长度表达式。</returns>
     public virtual string GetStringLengthExpression(string quotedColumnSql)
     {
         return $"LENGTH({quotedColumnSql})";
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取子字符串截取表达式。</summary>
+    /// <param name="quotedColumnSql">已引用的列名 SQL。</param>
+    /// <param name="startIndex">从 C# 零基转换后的 SQL 一基起点。</param>
+    /// <param name="length">截取长度，负一表示不指定。</param>
+    /// <returns>数据库方言对应的截取表达式。</returns>
     public virtual string GetSubstringExpression(string quotedColumnSql, int startIndex, int length)
     {
         var lengthPart = length >= 0 ? $", {length}" : "";
         return $"SUBSTR({quotedColumnSql}, {startIndex}{lengthPart})";
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取整数除法表达式。</summary>
+    /// <param name="leftSql">左侧 SQL 表达式。</param>
+    /// <param name="rightSql">右侧 SQL 表达式。</param>
+    /// <returns>数据库方言对应的整数除法表达式。</returns>
     public virtual string GetIntegerDivideExpression(string leftSql, string rightSql)
     {
         return $"{leftSql} / {rightSql}";
     }
 
-    /// <inheritdoc/>
+    /// <summary>按指定起点和毫秒宽度计算零基时间桶编号。</summary>
+    /// <param name="quotedColumnSql">已引用的时间列。</param>
+    /// <param name="originParameterSql">查询起点参数。</param>
+    /// <param name="bucketMillisecondsParameterSql">桶宽毫秒参数。</param>
+    /// <returns>数据库方言对应的整数桶编号表达式。</returns>
     public virtual string GetTimeBucketIndexExpression(string quotedColumnSql, string originParameterSql, string bucketMillisecondsParameterSql)
     {
         throw new NotSupportedException($"Database {DbProvider.DatabaseType} does not support time bucket queries");
     }
 
-    /// <inheritdoc/>
+    /// <summary>获取把布尔列转换为零或一的表达式。</summary>
+    /// <param name="quotedColumnSql">已引用的布尔列。</param>
+    /// <returns>数据库方言对应的整数状态表达式。</returns>
     public virtual string GetBooleanToIntegerExpression(string quotedColumnSql)
     {
         return $"CASE WHEN {quotedColumnSql} = 1 THEN 1 ELSE 0 END";
