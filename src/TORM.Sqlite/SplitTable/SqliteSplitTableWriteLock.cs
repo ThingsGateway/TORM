@@ -24,7 +24,7 @@ internal sealed class SqliteSplitTableWriteLock : IAsyncDisposable
             return new SqliteSplitTableWriteLock(null);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(table.ToUpperInvariant())));
         var lockPath = Path.GetFullPath(path) + "." + digest[..16] + ".torm-lock";
-        var timer = Stopwatch.StartNew();
+        var timer = TUtility.ValueStopwatch.StartNew();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -33,7 +33,7 @@ internal sealed class SqliteSplitTableWriteLock : IAsyncDisposable
             {
                 if (ado.Transaction != null)
                     throw new InvalidOperationException("A coordinated SQLite external transaction cannot wait for another writer. Roll back and retry the whole transaction.", error);
-                if (ado.ConnectionConfig.CommandTimeout > 0 && timer.Elapsed.TotalSeconds >= ado.ConnectionConfig.CommandTimeout)
+                if (ado.ConnectionConfig.CommandTimeout > 0 && timer.GetElapsedTime().TotalSeconds >= ado.ConnectionConfig.CommandTimeout)
                     throw new TimeoutException("The SQLite split-table write lock could not be acquired.", error);
                 await Task.Delay(20, cancellationToken).ConfigureAwait(false);
             }
