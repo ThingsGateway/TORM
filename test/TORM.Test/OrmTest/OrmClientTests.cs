@@ -230,6 +230,53 @@ public class OrmClientTests : OrmTestBase
         }
     }
 
+    /// <summary>捕获的退出任务覆盖未打开的借用客户端；同连接串新建连接池不能延长已经完成的旧任务。</summary>
+    [Fact]
+    public async Task SqliteProvider_WaitForPoolRelease_TracksLazyPeersAndPoolGeneration()
+    {
+        var filePath = Path.Combine(Path.GetTempPath(), $"torm_sqlite_generation_{Guid.NewGuid():N}.db");
+        var connectionString = $"Data Source={filePath};journal mode=WAL";
+        var config = new ConnectionConfig { DatabaseType = DatabaseType.Sqlite, ConnectionString = connectionString };
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        OrmClient? owner = null;
+        OrmClient? borrower = null;
+        OrmClient? replacement = null;
+        try
+        {
+            owner = new OrmClient(config);
+            await owner.CodeFirst!.InitDatabaseAsync(budget.Token);
+            borrower = owner.CopyCurrentConnection();
+            var released = SqliteProvider.WaitForPoolReleaseAsync(connectionString);
+            Assert.False(released.IsCompleted);
+
+            await owner.DisposeAsync();
+            owner = null;
+            Assert.False(released.IsCompleted);
+            Assert.Equal(1L, await borrower.Ado.ExecuteScalarAsync("SELECT 1;", cancellationToken: budget.Token));
+            await borrower.DisposeAsync();
+            borrower = null;
+            await released.WaitAsync(budget.Token);
+
+            replacement = new OrmClient(config);
+            var replacementReleased = SqliteProvider.WaitForPoolReleaseAsync(connectionString);
+            Assert.False(replacementReleased.IsCompleted);
+            Assert.True(released.IsCompletedSuccessfully);
+            Assert.Equal(1L, await replacement.Ado.ExecuteScalarAsync("SELECT 1;", cancellationToken: budget.Token));
+            await replacement.DisposeAsync();
+            replacement = null;
+            await replacementReleased.WaitAsync(budget.Token);
+            File.Delete(filePath);
+            Assert.False(File.Exists(filePath));
+        }
+        finally
+        {
+            replacement?.Dispose();
+            borrower?.Dispose();
+            owner?.Dispose();
+            CleanupDbFile(connectionString);
+        }
+    }
+
     /// <summary>
     /// SQLite 文件生命周期等待必须持续到同连接串的最后一个客户端完成连接池清理。
     /// </summary>

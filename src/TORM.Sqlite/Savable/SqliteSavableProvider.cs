@@ -15,6 +15,7 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     public SqliteSavableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
+    /// <remarks>达到原生批次门槛的集合复用原生语句，其余使用驱动命令，所有写入仍遵守既有的 UPSERT 事务边界。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableEnabled)
@@ -36,13 +37,16 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
 
         var paramNames = PreBuildParamNames(insertColumns, "_0");
 
+        var useNative = entityList.TryGetNonEnumeratedCount(out var count) && count >= SqliteNativeBatchCommand.MinimumBatchSize;
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
-            using var command = connection.CreateCommand();
+            using System.Data.Common.DbCommand command = useNative
+                ? new SqliteNativeBatchCommand(connection)
+                : new SqliteCommand(null, (SqliteConnection)connection);
             command.CommandText = sql;
             command.Transaction = _ado.Transaction;
 
@@ -51,7 +55,7 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             {
                 var col = insertColumns[i];
                 var sqliteType = Enum.Parse<SqliteType>(_dbProvider.DbBind.GetDbTypeName(col.PropertyType), true);
-                dbParameters[i] = (SqliteParameter)_dbProvider.CreateParameter(paramNames[i], sqliteType);
+                dbParameters[i] = SqliteNativeBatchCommand.CreateBatchParameter(command, _dbProvider, paramNames[i], sqliteType);
             }
             command.Parameters.Clear();
             command.Parameters.AddRange(dbParameters);
@@ -73,7 +77,7 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         catch
         {
             if (ownTransaction && _ado.Transaction != null)
-                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+                await SqliteWriteTransaction.RollbackAfterFailureAsync(_ado).ConfigureAwait(false);
             throw;
         }
     }

@@ -122,7 +122,7 @@ public class AdoProvider : IAsyncDisposable, IDisposable
     }
 
     /// <summary>获取已打开的数据库连接，连接损坏时重建并打开。</summary>
-    public virtual async Task<DbConnection> GetOpenedConnectionAsync(CancellationToken cancellationToken = default)
+    public virtual async ValueTask<DbConnection> GetOpenedConnectionAsync(CancellationToken cancellationToken = default)
     {
         var connection = CreateConnection();
         if (connection.State == ConnectionState.Closed)
@@ -201,7 +201,7 @@ public class AdoProvider : IAsyncDisposable, IDisposable
     /// <summary>执行非查询 SQL，返回影响行数。</summary>
     public virtual async Task<int> ExecuteNonQueryAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
-        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
+        SafeInvokeAop(Aop.OnLogExecuting, sql, parameters);
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
@@ -218,12 +218,13 @@ public class AdoProvider : IAsyncDisposable, IDisposable
             }
             var result = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime()));
+            if (Aop.OnLogExecuted is { } onExecuted)
+                SafeInvokeAop(onExecuted, sql, parameters, sw.GetElapsedTime());
             return result;
         }
         catch (Exception ex)
         {
-            SafeInvokeAop(() => Aop.OnError?.Invoke(sql, parameters, ex));
+            SafeInvokeAop(Aop.OnError, sql, parameters, ex);
             throw;
         }
     }
@@ -237,7 +238,7 @@ public class AdoProvider : IAsyncDisposable, IDisposable
     public virtual async Task<int> ExecuteNonQueryAsync(DbCommand? command, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
-        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(command.CommandText, parameters));
+        SafeInvokeAop(Aop.OnLogExecuting, command.CommandText, parameters);
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
@@ -248,19 +249,20 @@ public class AdoProvider : IAsyncDisposable, IDisposable
             command.Transaction = _transaction;
             command.CommandTimeout = ConnectionConfig.CommandTimeout;
             var result = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(command.CommandText, parameters, sw.GetElapsedTime()));
+            if (Aop.OnLogExecuted is { } onExecuted)
+                SafeInvokeAop(onExecuted, command.CommandText, parameters, sw.GetElapsedTime());
             return result;
         }
         catch (Exception ex)
         {
-            SafeInvokeAop(() => Aop.OnError?.Invoke(command.CommandText, parameters, ex));
+            SafeInvokeAop(Aop.OnError, command.CommandText, parameters, ex);
             throw;
         }
     }
     /// <summary>执行查询并返回读取器，调用者负责在读取完成后释放。</summary>
     public virtual async Task<DbDataReader> ExecuteReaderAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
-        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
+        SafeInvokeAop(Aop.OnLogExecuting, sql, parameters);
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
@@ -278,13 +280,14 @@ public class AdoProvider : IAsyncDisposable, IDisposable
 
             var result = await command.ExecuteReaderAsync(CommandBehavior.Default, cancellationToken).ConfigureAwait(false);
 
-            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime()));
+            if (Aop.OnLogExecuted is { } onExecuted)
+                SafeInvokeAop(onExecuted, sql, parameters, sw.GetElapsedTime());
             return new CommandBoundDbDataReader(result, command);
         }
         catch (Exception ex)
         {
             command.Dispose();
-            SafeInvokeAop(() => Aop.OnError?.Invoke(sql, parameters, ex));
+            SafeInvokeAop(Aop.OnError, sql, parameters, ex);
             throw;
         }
     }
@@ -292,7 +295,7 @@ public class AdoProvider : IAsyncDisposable, IDisposable
     /// <summary>执行查询并返回首行首列的标量值。</summary>
     public virtual async Task<object?> ExecuteScalarAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {
-        SafeInvokeAop(() => Aop.OnLogExecuting?.Invoke(sql, parameters));
+        SafeInvokeAop(Aop.OnLogExecuting, sql, parameters);
         ValueStopwatch sw = default;
         if (Aop.OnLogExecuted != null)
             sw = ValueStopwatch.StartNew();
@@ -309,12 +312,13 @@ public class AdoProvider : IAsyncDisposable, IDisposable
             }
             var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
 
-            SafeInvokeAop(() => Aop.OnLogExecuted?.Invoke(sql, parameters, sw.GetElapsedTime()));
+            if (Aop.OnLogExecuted is { } onExecuted)
+                SafeInvokeAop(onExecuted, sql, parameters, sw.GetElapsedTime());
             return result;
         }
         catch (Exception ex)
         {
-            SafeInvokeAop(() => Aop.OnError?.Invoke(sql, parameters, ex));
+            SafeInvokeAop(Aop.OnError, sql, parameters, ex);
             throw;
         }
     }
@@ -325,9 +329,22 @@ public class AdoProvider : IAsyncDisposable, IDisposable
         return DbProvider.CreateParameter(parameterName, parameterValue);
     }
 
-    private static void SafeInvokeAop(Action action)
+    /// <summary>直接传递执行参数并隔离回调异常，未订阅时不创建捕获闭包。</summary>
+    private static void SafeInvokeAop<T1, T2>(Action<T1, T2>? action, T1 arg1, T2 arg2)
     {
-        try { action(); }
+        if (action == null) return;
+        try { action(arg1, arg2); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[TORM] AOP callback exception: {ex}");
+        }
+    }
+
+    /// <summary>完成和错误回调直接消费本行参数，不在逐行执行路径分配包装委托。</summary>
+    private static void SafeInvokeAop<T1, T2, T3>(Action<T1, T2, T3>? action, T1 arg1, T2 arg2, T3 arg3)
+    {
+        if (action == null) return;
+        try { action(arg1, arg2, arg3); }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[TORM] AOP callback exception: {ex}");

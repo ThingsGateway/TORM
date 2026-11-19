@@ -19,7 +19,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     public SqliteInsertableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
-    /// <remarks>已知只有一行时使用 SQLite 单语句原子提交，避免参数构造期间持有写锁；批量和外部事务仍保持完整事务边界。</remarks>
+    /// <remarks>已知单行沿用单语句原子提交；达到原生批次门槛的集合复用原生语句，其余使用驱动命令，外部事务保持完整边界。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -38,14 +38,17 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
 
         var paramNames = PreBuildParamNames(insertColumns, null);
 
-        bool ownTransaction = _ado.Transaction == null
-            && (!entityList.TryGetNonEnumeratedCount(out var count) || count != 1);
+        var hasKnownCount = entityList.TryGetNonEnumeratedCount(out var count);
+        var isSingleRow = hasKnownCount && count == 1;
+        bool ownTransaction = _ado.Transaction == null && !isSingleRow;
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
-            using var command = connection.CreateCommand();
+            using System.Data.Common.DbCommand command = hasKnownCount && count >= SqliteNativeBatchCommand.MinimumBatchSize
+                ? new SqliteNativeBatchCommand(connection)
+                : new SqliteCommand(null, (SqliteConnection)connection);
             command.CommandText = sql;
             command.Transaction = _ado.Transaction;
 
@@ -54,7 +57,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
             {
                 var col = insertColumns[i];
                 var sqliteType = Enum.Parse<SqliteType>(_dbProvider.DbBind.GetDbTypeName(col.PropertyType), true);
-                dbParameters[i] = (SqliteParameter)_dbProvider.CreateParameter(paramNames[i], sqliteType);
+                dbParameters[i] = SqliteNativeBatchCommand.CreateBatchParameter(command, _dbProvider, paramNames[i], sqliteType);
             }
             command.Parameters.Clear();
             command.Parameters.AddRange(dbParameters);
@@ -76,7 +79,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
         catch
         {
             if (ownTransaction && _ado.Transaction != null)
-                await _ado.RollbackTransactionAsync(CancellationToken.None).ConfigureAwait(false);
+                await SqliteWriteTransaction.RollbackAfterFailureAsync(_ado).ConfigureAwait(false);
             throw;
         }
     }
