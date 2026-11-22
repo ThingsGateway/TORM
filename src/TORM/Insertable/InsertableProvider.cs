@@ -404,10 +404,8 @@ public class InsertableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
         if (UseParameterized)
         {
-            var dbParameters = parameters.Select(p => CreateParameter(
-                p.Key,
-                p.Value ?? DBNull.Value,
-                (parameters as SqlParameterValues)?.GetColumn(p.Key))).ToArray();
+            var dbParameters = SqlParameterValues.CreateParameters(parameters, this,
+                static (provider, name, value, column) => provider.CreateParameter(name, value, column));
             return (sql, dbParameters);
         }
         else

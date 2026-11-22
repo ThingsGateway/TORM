@@ -9,6 +9,9 @@ internal sealed class CommandBoundDbDataReader : DbDataReader
     private readonly DbCommand _command;
     private int _disposed;
 
+    /// <summary>内部物化直接使用实际读取器，命令与读取器的释放仍由当前包装器统一负责。</summary>
+    internal DbDataReader ValueReader => _reader;
+
     public CommandBoundDbDataReader(DbDataReader reader, DbCommand command)
     {
         _reader = reader;

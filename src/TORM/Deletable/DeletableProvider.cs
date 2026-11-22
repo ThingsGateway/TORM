@@ -266,7 +266,8 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         if (UseParameterized)
         {
-            var dbParameters = parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
+            var dbParameters = SqlParameterValues.CreateParameters(parameters, _dbProvider,
+                static (provider, name, value, _) => provider.CreateParameter(name, value));
             return (sql, dbParameters);
         }
         else
@@ -299,13 +300,6 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             if (primaryKeys.Count != 1)
                 throw new InvalidOperationException("In only supports single primary key");
             var pk = primaryKeys[0];
-            object[] convertedValues = new object[_inPrimaryKeyValues.Length];
-            for (int i = 0; i < _inPrimaryKeyValues.Length; i++)
-            {
-                var convertedValue = GetConvertedValue(_inPrimaryKeyValues[i], pk.PropertyType);
-                convertedValues[i] = convertedValue;
-            }
-
             sb.Append("DELETE FROM ");
             sb.Append(tableName);
             sb.Append(" WHERE ");
@@ -316,7 +310,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 var name = $"{_dbProvider.ParameterPrefix}pk_0";
                 sb.Append(" = ");
                 sb.Append(name);
-                parameters.Add(name, convertedValues[0]);
+                parameters.Add(name, GetConvertedValue(_inPrimaryKeyValues[0], pk.PropertyType));
             }
             else
             {
@@ -329,7 +323,7 @@ public class DeletableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                     var name = $"{_dbProvider.ParameterPrefix}pk_{i}";
                     sb.Append(name);
 
-                    parameters.Add(name, convertedValues[i]);
+                    parameters.Add(name, GetConvertedValue(_inPrimaryKeyValues[i], pk.PropertyType));
                 }
 
                 sb.Append(')');

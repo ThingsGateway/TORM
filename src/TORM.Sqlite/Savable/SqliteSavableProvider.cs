@@ -15,14 +15,11 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     public SqliteSavableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
-    /// <remarks>达到原生批次门槛的集合复用原生语句，其余使用驱动命令，所有写入仍遵守既有的 UPSERT 事务边界。</remarks>
+    /// <remarks>输入只消费一次；达到原生批次门槛的集合复用原生语句，其余使用驱动命令，所有写入仍遵守既有的 UPSERT 事务边界。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableEnabled)
             return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
-        if (!_entities.Any())
-            return 0;
-
         if (!CanUseNativeUpsert())
             return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
 
@@ -31,13 +28,16 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         var conflictColumns = GetWhereColumns();
         var effectiveEntityInfo = GetEffectiveEntityInfo();
         var entityList = _entities;
+        var useNative = entityList.TryGetNonEnumeratedCount(out var count) && count >= SqliteNativeBatchCommand.MinimumBatchSize;
+        using var entities = entityList.GetEnumerator();
+        if (!entities.MoveNext())
+            return 0;
 
         int totalAffected = 0;
         var sql = _dbProvider.SqlBuilder.BuildUpsert(effectiveEntityInfo, insertColumns, updateColumns, conflictColumns, 1);
 
         var paramNames = PreBuildParamNames(insertColumns, "_0");
 
-        var useNative = entityList.TryGetNonEnumeratedCount(out var count) && count >= SqliteNativeBatchCommand.MinimumBatchSize;
         bool ownTransaction = _ado.Transaction == null;
         if (ownTransaction)
             await _ado.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -60,8 +60,9 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
             command.Parameters.Clear();
             command.Parameters.AddRange(dbParameters);
 
-            foreach (var entity in entityList)
+            do
             {
+                var entity = entities.Current;
                 for (int i = 0; i < insertColumns.Length; i++)
                 {
                     var col = insertColumns[i];
@@ -69,6 +70,7 @@ public class SqliteSavableProvider<[DynamicallyAccessedMembers(DynamicallyAccess
                 }
                 totalAffected += await _ado.ExecuteNonQueryAsync(command, dbParameters, cancellationToken).ConfigureAwait(false);
             }
+            while (entities.MoveNext());
 
             if (ownTransaction)
                 await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);

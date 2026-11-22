@@ -2,6 +2,11 @@
 using TUtility.Json.Extension;
 using TUtility.StringExtension;
 
+using System.Collections.Concurrent;
+using System.Data.Common;
+using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
+
 namespace TORM;
 
 /// <summary>
@@ -9,6 +14,85 @@ namespace TORM;
 /// </summary>
 public abstract class DbBindBase
 {
+    /// <summary>无客户端状态的赋值计划按列元数据共享；弱键允许失效的实体元数据释放，不持有读取器或行值。</summary>
+    private static readonly ConditionalWeakTable<EntityColumnInfo, ConcurrentDictionary<Type, Action<DbDataReader, object, int>>> TypedColumnReaders = new();
+
+    /// <summary>提供程序明确保证结果列的 CLR 类型不会跨行变化时，才能依据结果集元数据选择读取方法。</summary>
+    protected virtual bool HasFixedFieldTypes => false;
+
+    /// <summary>声明类型与驱动类型一致的标量直接读取并赋值；其它类型继续由当前绑定器转换。</summary>
+    public virtual Action<DbDataReader, object, int>? CreateColumnReader(EntityColumnInfo column, DbDataReader reader, int ordinal)
+    {
+        if (!HasFixedFieldTypes || !RuntimeFeature.IsDynamicCodeSupported || column.IsJson)
+            return null;
+
+        var type = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
+        var fieldType = reader.GetFieldType(ordinal);
+        if (type != fieldType && !(type.IsEnum && (fieldType == typeof(int) || fieldType == typeof(long) || fieldType == typeof(short) || fieldType == typeof(byte))))
+            return null;
+        var method = fieldType == typeof(int) ? nameof(DbDataReader.GetInt32)
+            : fieldType == typeof(long) ? nameof(DbDataReader.GetInt64)
+            : fieldType == typeof(short) ? nameof(DbDataReader.GetInt16)
+            : fieldType == typeof(byte) ? nameof(DbDataReader.GetByte)
+            : fieldType == typeof(bool) ? nameof(DbDataReader.GetBoolean)
+            : fieldType == typeof(float) ? nameof(DbDataReader.GetFloat)
+            : fieldType == typeof(double) ? nameof(DbDataReader.GetDouble)
+            : fieldType == typeof(decimal) ? nameof(DbDataReader.GetDecimal)
+            : fieldType == typeof(DateTime) ? nameof(DbDataReader.GetDateTime)
+            : fieldType == typeof(Guid) ? nameof(DbDataReader.GetGuid)
+            : fieldType == typeof(string) ? nameof(DbDataReader.GetString)
+            : null;
+        if (method == null)
+            return null;
+
+        var readers = TypedColumnReaders.GetValue(column, static _ => new());
+        if (readers.TryGetValue(fieldType, out var existing))
+            return existing;
+        lock (readers)
+        {
+            if (readers.TryGetValue(fieldType, out existing))
+                return existing;
+            var read = CompileColumnReader(column, method, type);
+            readers[fieldType] = read;
+            return read;
+        }
+    }
+
+    /// <summary>生成读取、空值分支及属性赋值；数值和枚举不会经过 object 中转。</summary>
+    [RequiresDynamicCode("类型化物化计划仅在支持动态代码的运行时编译。")]
+    private static Action<DbDataReader, object, int> CompileColumnReader(EntityColumnInfo column, string method, Type valueType)
+    {
+        var reader = Expression.Parameter(typeof(DbDataReader), "reader");
+        var entity = Expression.Parameter(typeof(object), "entity");
+        var ordinal = Expression.Parameter(typeof(int), "ordinal");
+        Expression<Func<DbDataReader, int, object>> getValue = method switch
+        {
+            nameof(DbDataReader.GetInt32) => (source, index) => source.GetInt32(index),
+            nameof(DbDataReader.GetInt64) => (source, index) => source.GetInt64(index),
+            nameof(DbDataReader.GetInt16) => (source, index) => source.GetInt16(index),
+            nameof(DbDataReader.GetByte) => (source, index) => source.GetByte(index),
+            nameof(DbDataReader.GetBoolean) => (source, index) => source.GetBoolean(index),
+            nameof(DbDataReader.GetFloat) => (source, index) => source.GetFloat(index),
+            nameof(DbDataReader.GetDouble) => (source, index) => source.GetDouble(index),
+            nameof(DbDataReader.GetDecimal) => (source, index) => source.GetDecimal(index),
+            nameof(DbDataReader.GetDateTime) => (source, index) => source.GetDateTime(index),
+            nameof(DbDataReader.GetGuid) => (source, index) => source.GetGuid(index),
+            _ => (source, index) => source.GetString(index)
+        };
+        var call = getValue.Body is UnaryExpression conversion ? (MethodCallExpression)conversion.Operand : (MethodCallExpression)getValue.Body;
+        Expression value = Expression.Call(reader, call.Method, ordinal);
+        if (value.Type != valueType) value = Expression.Convert(value, valueType);
+        if (value.Type != column.PropertyType) value = Expression.Convert(value, column.PropertyType);
+        Expression<Func<DbDataReader, int, bool>> isDbNull = (source, index) => source.IsDBNull(index);
+        value = Expression.Condition(Expression.Call(reader, ((MethodCallExpression)isDbNull.Body).Method, ordinal), Expression.Default(column.PropertyType), value);
+        var instance = column.PropertyInfo.SetMethod!.IsStatic ? null : Expression.Convert(entity, column.PropertyInfo.DeclaringType!);
+        var assign = Expression.Assign(Expression.Property(instance, column.PropertyInfo), value);
+        return Expression.Lambda<Action<DbDataReader, object, int>>(assign, reader, entity, ordinal).Compile();
+    }
+
+    /// <summary>将标量转换为原生批量驱动的输入值，提供程序可保持其日期和传输格式约定。</summary>
+    public virtual object ConvertBulkCopyValue(object? value, Type propertyType) => ConvertParameterValue(value, propertyType);
+
     /// <summary>返回引用或注释的结束偏移，可执行字符返回原偏移；默认支持嵌套注释，方言可覆盖。</summary>
     public virtual int GetSqlLiteralOrCommentEnd(string sql, int index) => SqlTextScanner.SkipLiteralOrComment(sql, index);
 
@@ -92,7 +176,9 @@ public abstract class DbBindBase
         if (value == null || value == DBNull.Value)
             return DBNull.Value;
 
-        var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+        var type = propertyType;
+        if (type.IsGenericType)
+            type = type.IsInstanceOfType(value) ? value.GetType() : Nullable.GetUnderlyingType(type) ?? type;
 
         if (type.IsEnum)
             return EnumAsString ? value.ToString()! : Convert.ToInt32(value);
@@ -100,11 +186,14 @@ public abstract class DbBindBase
         return value;
     }
 
-    /// <summary>将数据库读取的值转换为指定的 CLR 类型。</summary>
+    /// <summary>将数据库读取的值转换为指定的 CLR 类型，完全同型的值直接复用驱动结果。</summary>
     public virtual object? ConvertToClrValue(object? value, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type targetType)
     {
         if (value == null || value == DBNull.Value)
             return null;
+
+        if (value.GetType() == targetType)
+            return value;
 
         var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
 

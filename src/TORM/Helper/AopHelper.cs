@@ -19,10 +19,13 @@ internal static class AopHelper
     /// <param name="pool">DataExecutingEventArgs对象池</param>
     /// <param name="writeBackToEntity">是否将AOP回调后的值写回实体对象，默认为true</param>
     /// <returns>AOP处理后的值</returns>
+    /// <remarks>未订阅回调且未提供覆盖值时只读取属性，避免无效的 setter 副作用；显式覆盖值和回调结果仍按类型写回。</remarks>
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
     internal static object? GetAopValue(object entity, EntityColumnInfo column, string tableName, DataExecutingType dataExecutingType, object? currentValue, AopProvider aop, ObjectPool<DataExecutingEventArgs> pool, bool writeBackToEntity = true)
     {
         var value = currentValue ?? column.PropertyInfo.GetValueFast(entity);
+        if (aop.OnDataExecuting == null && currentValue == null)
+            return value;
         if (aop.OnDataExecuting != null)
         {
             var eventArgs = pool.TryGet() ?? new DataExecutingEventArgs();
@@ -64,7 +67,6 @@ internal static class AopHelper
         if (value == null)
             return !targetType.IsValueType || Nullable.GetUnderlyingType(targetType) != null;
 
-        var actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
-        return actualType.IsInstanceOfType(value);
+        return targetType.IsInstanceOfType(value);
     }
 }

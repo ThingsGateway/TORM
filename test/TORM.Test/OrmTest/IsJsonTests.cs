@@ -319,11 +319,12 @@ public class IsJsonTests : OrmTestBase
         Assert.Equal("jsonb", db.DbProvider.DbBind.GetJsonDbTypeName());
     }
 
+    /// <summary>SQL Server 使用 Unicode 大文本保存 JSON，覆盖中文和代理项的存储要求。</summary>
     [Fact]
-    public void IsJson_DbBind_GetJsonDbTypeName_SqlServer_ReturnsText()
+    public void IsJson_DbBind_GetJsonDbTypeName_SqlServer_ReturnsUnicodeText()
     {
         using var db = CreateNoConnectionStringClient(DatabaseType.SqlServer);
-        Assert.Equal("TEXT", db.DbProvider.DbBind.GetJsonDbTypeName());
+        Assert.Equal("nvarchar(max)", db.DbProvider.DbBind.GetJsonDbTypeName());
     }
 
     [Theory]

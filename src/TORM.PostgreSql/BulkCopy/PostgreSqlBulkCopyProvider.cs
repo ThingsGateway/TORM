@@ -90,7 +90,7 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
         // PostgreSQL: 创建临时表 → COPY → UPDATE FROM
-        var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var allColumns = GetUpdateSourceColumns(keyColumns, updateColumns);
         var tempTableName = $"tmp_{GetTableName()}_{Guid.NewGuid():N}";
 
         bool ownTransaction = _ado.Transaction == null;
@@ -204,10 +204,12 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
         }
     }
 
+    /// <summary>按固定列序号写入 COPY；逐行处理时不通过接口创建列枚举器。</summary>
     private async Task WriteEntityColumnsAsync(NpgsqlBinaryImporter writer, T entity, IReadOnlyList<EntityColumnInfo> columns, CancellationToken cancellationToken)
     {
-        foreach (var col in columns)
+        for (var index = 0; index < columns.Count; index++)
         {
+            var col = columns[index];
             var value = col.PropertyInfo.GetValueFast(entity);
             if (col.IsJson)
             {
@@ -244,10 +246,7 @@ public class PostgreSqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyA
         {
             if (i > 0) sb.Append(", ");
             sb.Append($"\"{columns[i].ColumnName}\" ");
-            if (columns[i].IsJson)
-                sb.Append("jsonb");
-            else
-                sb.Append(_dbProvider.DbBind.GetDbTypeName(columns[i].PropertyType));
+            sb.Append(GetTemporaryColumnDbType(columns[i]));
         }
         sb.Append(')');
         return sb.ToString();

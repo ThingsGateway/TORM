@@ -8,7 +8,7 @@ using System.Text;
 namespace TORM;
 
 /// <summary>
-/// MySQL 大数据批量操作，使用原生MySqlBulkLoader（LOAD DATA LOCAL INFILE）
+/// MySQL 大数据批量操作，通过原生MySqlBulkCopy直接传输实体流。
 /// </summary>
 public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T> : BulkCopyProvider<T> where T : class
 {
@@ -69,7 +69,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         if (updateColumns.Length == 0)
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
-        var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var allColumns = GetUpdateSourceColumns(keyColumns, updateColumns);
         var tempTableName = CreateTemporaryTableName();
 
         bool ownTransaction = _ado.Transaction == null;
@@ -163,155 +163,33 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
     }
 
     /// <summary>
-    /// 使用MySqlBulkLoader加载数据到指定表，流式写入临时文件以降低内存占用
+    /// 通过驱动的行读取器直接传输数据，避免中间 TSV 文件；数据警告仍按失败交给事务处理。
     /// </summary>
     private async Task<int> BulkLoadAsync(MySqlConnection connection, string tableName, IEnumerable<T> entities, IReadOnlyList<EntityColumnInfo> columns, CancellationToken cancellationToken)
     {
-        var tempFilePath = Path.Combine(Path.GetTempPath(), $"bulkload_{Guid.NewGuid():N}.tsv");
-        try
+        var bulkCopy = new MySqlBulkCopy(connection, _ado.Transaction as MySqlTransaction)
         {
-            WriteCsvToFile(tempFilePath, entities, columns);
-            var loader = CreateBulkLoader(connection, tableName, tempFilePath, columns);
-
-            var result = await LoadCheckedAsync(connection, loader, cancellationToken).ConfigureAwait(false);
-            return result;
-        }
-        catch (MySqlException ex)
-        {
-            if (ex.Message.Contains("Loading local data is disabled"))
-            {
-                await this._ado.ExecuteNonQueryAsync("SET GLOBAL local_infile=1", null, cancellationToken).ConfigureAwait(false);
-                var loader = CreateBulkLoader(connection, tableName, tempFilePath, columns);
-
-                return await LoadCheckedAsync(connection, loader, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                throw;
-            }
-        }
-        finally
-        {
-            try
-            {
-                File.Delete(tempFilePath);
-            }
-            catch
-            {
-            }
-        }
-    }
-
-    /// <summary>仅在服务端返回警告时由驱动读取详情；暂时订阅并最终解除，避免重复键或截断被当成成功。</summary>
-    private static async Task<int> LoadCheckedAsync(MySqlConnection connection, MySqlBulkLoader loader, CancellationToken cancellationToken)
-    {
-        var warnings = new List<MySqlError>();
-        MySqlInfoMessageEventHandler capture = (_, args) => warnings.AddRange(args.Errors.Where(error => error.Level != "Note"));
-        connection.InfoMessage += capture;
-        try
-        {
-            var affected = await loader.LoadAsync(cancellationToken).ConfigureAwait(false);
-            if (warnings.Count > 0)
-                throw new MySqlBulkLoadException(warnings);
-            return affected;
-        }
-        finally { connection.InfoMessage -= capture; }
-    }
-
-    /// <summary>普通列直接载入，二进制列由用户变量接收 Base64 并在服务端还原，确保重试和临时表使用相同映射。</summary>
-    private static MySqlBulkLoader CreateBulkLoader(MySqlConnection connection, string tableName, string filePath, IReadOnlyList<EntityColumnInfo> columns)
-    {
-        var loader = new MySqlBulkLoader(connection)
-        {
-            CharacterSet = "utf8mb4",
-            FileName = filePath,
-            TableName = $"`{tableName.Replace("`", "``")}`",
-            Local = true,
-            FieldTerminator = "\t",
-            LineTerminator = Environment.NewLine,
-            NumberOfLinesToSkip = 0,
+            DestinationTableName = $"`{tableName.Replace("`", "``")}`",
         };
         for (var index = 0; index < columns.Count; index++)
         {
             var column = columns[index];
-            var quotedName = $"`{column.ColumnName.Replace("`", "``")}`";
             if (!column.IsJson && column.PropertyType == typeof(byte[]))
             {
                 var variable = "@torm_binary_" + index.ToString(CultureInfo.InvariantCulture);
-                loader.Columns.Add(variable);
-                loader.Expressions.Add($"{quotedName}=FROM_BASE64({variable})");
+                var quotedName = $"`{column.ColumnName.Replace("`", "``")}`";
+                bulkCopy.ColumnMappings.Add(new MySqlBulkCopyColumnMapping(index, variable, $"{quotedName}=UNHEX({variable})"));
             }
             else
             {
-                loader.Columns.Add(quotedName);
+                bulkCopy.ColumnMappings.Add(new MySqlBulkCopyColumnMapping(index, column.ColumnName));
             }
         }
-        return loader;
-    }
-
-
-    /// <summary>
-    /// 将实体列表流式写入 TSV 格式的临时文件
-    /// </summary>
-    private void WriteCsvToFile(string filePath, IEnumerable<T> entities, IReadOnlyList<EntityColumnInfo> columns)
-    {
-        using var writer = new StreamWriter(filePath, false, new UTF8Encoding(false));
-        foreach (var entity in entities)
-        {
-            for (int i = 0; i < columns.Count; i++)
-            {
-                if (i > 0) writer.Write('\t');
-                var col = columns[i];
-                var value = col.PropertyInfo.GetValueFast(entity);
-
-                if (col.IsJson)
-                {
-                    var jsonVal = _dbProvider.DbBind.SerializeJsonValue(value);
-                    if (jsonVal is null or DBNull)
-                        writer.Write("\\N");
-                    else
-                        writer.Write(EscapeTsvValue(jsonVal.ToString()!));
-                }
-                else
-                {
-                    var converted = _dbProvider.DbBind.ConvertParameterValue(value, col.PropertyType);
-                    if (converted is null or DBNull)
-                    {
-                        writer.Write("\\N");
-                    }
-                    else if (converted is DateTime dateTimeValue)
-                    {
-                        writer.Write(dateTimeValue.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture));
-                    }
-                    else if (converted is DateTimeOffset dateTimeOffsetValue)
-                    {
-                        writer.Write(dateTimeOffsetValue.DateTime.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture));
-                    }
-                    else if (converted is byte[] bytes)
-                    {
-                        writer.Write(Convert.ToBase64String(bytes));
-                    }
-                    else if (converted is bool boolValue)
-                    {
-                        writer.Write(boolValue ? '1' : '0');
-                    }
-                    else
-                    {
-                        writer.Write(EscapeTsvValue(Convert.ToString(converted, CultureInfo.InvariantCulture)!));
-                    }
-                }
-            }
-            writer.Write(Environment.NewLine);
-        }
-    }
-
-    private static string EscapeTsvValue(string value)
-    {
-        return value
-            .Replace("\\", "\\\\")
-            .Replace("\t", "\\t")
-            .Replace("\n", "\\n")
-            .Replace("\r", "\\r");
+        using var reader = CreateDataReader(entities, columns, cancellationToken);
+        var result = await bulkCopy.WriteToServerAsync(reader, cancellationToken).ConfigureAwait(false);
+        if (result.Warnings.Any(warning => warning.Level != "Note"))
+            throw new MySqlBulkLoadException(result.Warnings.Where(warning => warning.Level != "Note").ToArray());
+        return result.RowsInserted;
     }
 
     private string BuildCreateTempTableSql(string tempTableName, IReadOnlyList<EntityColumnInfo> columns)
@@ -321,9 +199,7 @@ public class MySqlBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAccess
         for (int i = 0; i < columns.Count; i++)
         {
             if (i > 0) sb.Append(", ");
-            var colDbType = columns[i].IsJson
-                ? _dbProvider.DbBind.GetJsonDbTypeName()
-                : _dbProvider.DbBind.GetDbTypeName(columns[i].PropertyType);
+            var colDbType = GetTemporaryColumnDbType(columns[i]);
             sb.Append($"`{columns[i].ColumnName}` {colDbType}");
         }
         sb.Append(')');

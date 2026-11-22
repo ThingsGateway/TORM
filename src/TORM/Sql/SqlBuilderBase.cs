@@ -61,15 +61,22 @@ public abstract class SqlBuilderBase
     /// <summary>构建 DELETE 语句。</summary>
     public virtual string BuildDelete(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
-        var builder = new StringBuilder(1024);
-        builder.Append("DELETE FROM ");
-        builder.Append(DbProvider.QuoteName(entityInfo.TableName));
-        if (whereColumns.Count > 0)
+        var builder = new ValueStringBuilder(stackalloc char[256]);
+        try
         {
-            builder.Append(" WHERE ");
-            AppendWhereClause(builder, whereColumns, paramPrefix);
+            builder.Append("DELETE FROM ");
+            builder.Append(DbProvider.QuoteName(entityInfo.TableName));
+            if (whereColumns.Count > 0)
+            {
+                builder.Append(" WHERE ");
+                AppendWhereClause(ref builder, whereColumns, paramPrefix);
+            }
+            return builder.ToString();
         }
-        return builder.ToString();
+        finally
+        {
+            builder.Dispose();
+        }
     }
     /// <summary>
     /// 构建批量删除 SQL(IN/AND)
@@ -128,14 +135,21 @@ public abstract class SqlBuilderBase
     /// <summary>构建包含更新列和条件列的 UPDATE 语句。</summary>
     public virtual string BuildUpdate(EntityInfo entityInfo, IReadOnlyList<EntityColumnInfo> updateColumns, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
-        var builder = new StringBuilder(updateColumns.Count * Math.Max(whereColumns.Count, 1) * 64);
-        builder.Append(BuildUpdateSet(entityInfo, updateColumns, paramPrefix));
-        if (whereColumns.Count > 0)
+        var builder = new ValueStringBuilder(stackalloc char[256]);
+        try
         {
-            builder.Append(" WHERE ");
-            AppendWhereClause(builder, whereColumns, paramPrefix);
+            builder.Append(BuildUpdateSet(entityInfo, updateColumns, paramPrefix));
+            if (whereColumns.Count > 0)
+            {
+                builder.Append(" WHERE ");
+                AppendWhereClause(ref builder, whereColumns, paramPrefix);
+            }
+            return builder.ToString();
         }
-        return builder.ToString();
+        finally
+        {
+            builder.Dispose();
+        }
     }
 
 
@@ -243,7 +257,7 @@ public abstract class SqlBuilderBase
 
 
     /// <summary>向已有 SQL 缓冲追加条件键比较，可空列使用方言定义的空值等价判断。</summary>
-    protected void AppendWhereClause(StringBuilder builder, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
+    protected void AppendWhereClause(ref ValueStringBuilder builder, IReadOnlyList<EntityColumnInfo> whereColumns, string? paramPrefix)
     {
         for (int i = 0; i < whereColumns.Count; i++)
         {

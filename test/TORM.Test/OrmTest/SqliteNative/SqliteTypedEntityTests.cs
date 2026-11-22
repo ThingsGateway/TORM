@@ -1,5 +1,8 @@
 using Microsoft.Data.Sqlite;
 
+using System.Data;
+using System.Globalization;
+
 using TORM;
 
 using TUtility;
@@ -12,6 +15,147 @@ namespace TGateway.Test.OrmTest.SqliteNative;
 /// <summary>强类型实体必须经过真实列元数据和 ORM 转换，与驱动对照后再通过实体查询读回。</summary>
 public sealed class SqliteTypedEntityTests
 {
+    /// <summary>同一列计划先接收通用读取器，再接收真实 SQLite 当前行时，不能缓存错误的存储类型或原生句柄。</summary>
+    [Fact]
+    public async Task CachedColumnPlansSupportGenericAndNativeReaders()
+    {
+        var provider = new SqliteProvider();
+        using var table = new DataTable();
+        table.Columns.Add("Id", typeof(int));
+        table.Columns.Add("Int64", typeof(long));
+        table.Columns.Add("Double", typeof(double));
+        table.Columns.Add("Boolean", typeof(long));
+        table.Columns.Add("Text", typeof(string));
+        table.Columns.Add("OptionalInteger", typeof(long));
+        table.Columns.Add("Timestamp", typeof(string));
+        table.Columns.Add("State", typeof(long));
+        table.Columns.Add("OptionalState", typeof(long));
+        table.Rows.Add(1, -13L, 2.25, -1L, "中文", 42L, "2026-11-22 12:34:56.1234567", 1L, 2L);
+        table.Rows.Add(2, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+        var expected = new List<SqliteTypedProbeRow>();
+        var columns = table.Columns.Cast<DataColumn>().Select(column => column.ColumnName).ToArray();
+        using (var reader = table.CreateDataReader())
+        {
+            var metadata = EntityInfo.GetEntityInfo<SqliteTypedProbeRow>().ColumnNameKeys;
+            var plans = columns.Select((name, ordinal) => provider.DbBind.CreateColumnReader(metadata[name], reader, ordinal)!).ToArray();
+            while (reader.Read())
+            {
+                var row = new SqliteTypedProbeRow();
+                for (var ordinal = 0; ordinal < plans.Length; ordinal++) plans[ordinal](reader, row, ordinal);
+                expected.Add(row);
+            }
+        }
+        Assert.Equal(-13L, expected[0].Int64);
+        Assert.Equal(2.25, expected[0].Double);
+        Assert.True(expected[0].Boolean);
+        Assert.Equal(42, expected[0].OptionalInteger);
+        Assert.Equal((SqliteTypedProbeState)2, expected[0].OptionalState);
+        Assert.Null(expected[1].OptionalInteger);
+        Assert.Equal(default, expected[1].Timestamp);
+        await using var ado = new SqliteComparisonAdo(provider, false);
+        await ado.ExecuteNonQueryAsync("CREATE TABLE mixed_reader_plans (Id, Int64, Double, Boolean, Text, OptionalInteger, Timestamp, State, OptionalState)");
+        await ado.ExecuteNonQueryAsync("""
+            INSERT INTO mixed_reader_plans VALUES
+            (1, -13, 2.25, -1, '中文', 42, '2026-11-22 12:34:56.1234567', 1, 2),
+            (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)
+            """);
+        var query = provider.CreateQueryable<SqliteTypedProbeRow>(ado).As("mixed_reader_plans").Select(columns).OrderBy(row => row.Id);
+        Assert.Equal(expected.ToSystemTextJsonString(), (await query.ToListAsync()).ToSystemTextJsonString());
+        var streamed = new List<SqliteTypedProbeRow>();
+        await foreach (var row in query.ToAsyncEnumerable()) streamed.Add(row);
+        Assert.Equal(expected.ToSystemTextJsonString(), streamed.ToSystemTextJsonString());
+    }
+
+    /// <summary>日期栈缓冲与通用转换在不同文化、UTC 后缀、长文本及内嵌空字符下保持相同的值和 Kind。</summary>
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("zh-CN")]
+    [InlineData("ar-SA")]
+    public async Task DateTextsPreserveCulturePrecisionAndFallbacks(string culture)
+    {
+        var previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+            var provider = new SqliteProvider();
+            await using var ado = new SqliteComparisonAdo(provider, false);
+            await ado.ExecuteNonQueryAsync("CREATE TABLE date_reader_values (Id INTEGER PRIMARY KEY, Timestamp)");
+            var values = new string?[]
+            {
+                "2026-11-22 12:34:56.1234567", "2026-11-22T12:34:56Z", "2026-11-22 12:34:56 utc",
+                "2026-11-22T12:34:56+05:30", " 2026-11-22 12:34:56 ", "20261122123456", "20261122",
+                "2026-1-2", "2026/1/2", "invalid UTC", "Z", "", null,
+                "2026-11-22\0invalid", new string(' ', 140) + "2026-11-22 12:34:56Z", "中文"
+            };
+            for (var index = 0; index < values.Length; index++)
+                await ado.ExecuteNonQueryAsync("INSERT INTO date_reader_values VALUES (@id,@value)",
+                    [new SqliteParameter("@id", index + 1), new SqliteParameter("@value", (object?)values[index] ?? DBNull.Value)]);
+            var query = provider.CreateQueryable<SqliteTypedProbeRow>(ado).As("date_reader_values").Select("Id", "Timestamp").OrderBy(row => row.Id);
+            var lists = new List<List<SqliteTypedProbeRow>> { await query.ToListAsync(), new() };
+            await foreach (var row in query.ToAsyncEnumerable()) lists[1].Add(row);
+            foreach (var rows in lists)
+            {
+                Assert.Equal(values.Length, rows.Count);
+                for (var index = 0; index < values.Length; index++)
+                {
+                    var expected = values[index].ToDateTime();
+                    Assert.Equal(expected.Ticks, rows[index].Timestamp.Ticks);
+                    Assert.Equal(expected.Kind, rows[index].Timestamp.Kind);
+                }
+            }
+        }
+        finally { CultureInfo.CurrentCulture = previousCulture; }
+    }
+
+    /// <summary>同一列跨行采用 INTEGER、REAL、TEXT 和 NULL 时，列表与流式物化保持当前转换、溢出和空值规则。</summary>
+    [Fact]
+    public async Task MixedStorageClassesPreserveCurrentConversions()
+    {
+        var provider = new SqliteProvider();
+        await using var ado = new SqliteComparisonAdo(provider, false);
+        await ado.ExecuteNonQueryAsync("CREATE TABLE mixed_reader_values (Id INTEGER PRIMARY KEY, Int32, Int64, Double, Single, Boolean, Text, OptionalInteger, Timestamp, State, OptionalState)");
+        await ado.ExecuteNonQueryAsync("""
+            INSERT INTO mixed_reader_values VALUES
+            (1, 12, 13, 14, 15, -1, '中文', 16, '2026-11-21 12:34:56.1234567', 1, 2),
+            (2, 2.5, 3.5, 2.25, 3.25, 0.6, 42, 2.5, '2026-11-21T12:34:56Z', 'Alarm', 'Ready'),
+            (3, '123', '456', '1.25', '2.5', '1', 2.5, '7', 'invalid', 'unknown', NULL),
+            (4, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+            (5, 2147483648, 9223372036854775807, 9223372036854775807, 9223372036854775807, 0, '', -2147483649, 1700000000, 4294967297, 4294967298),
+            (6, 1e100, 1e100, 1e100, 1e100, 1e100, X'6162', 1e100, '2026-11-21 12:34:56 UTC', 2, 1)
+            """);
+        var columns = new[] { "Id", "Int32", "Int64", "Double", "Single", "Boolean", "Text", "OptionalInteger", "Timestamp", "State", "OptionalState" };
+        var query = provider.CreateQueryable<SqliteTypedProbeRow>(ado).As("mixed_reader_values").Select(columns).OrderBy(row => row.Id);
+        var lists = new List<List<SqliteTypedProbeRow>> { await query.ToListAsync(), new() };
+        await foreach (var row in query.ToAsyncEnumerable()) lists[1].Add(row);
+        var bind = provider.DbBind;
+        await using var reader = await ado.ExecuteReaderAsync("SELECT Int32,Int64,Double,Single,Boolean,Text,OptionalInteger,Timestamp,State,OptionalState FROM mixed_reader_values ORDER BY Id");
+        var index = 0;
+        while (await reader.ReadAsync())
+        {
+            foreach (var rows in lists)
+            {
+                var row = rows[index];
+                Assert.Equal((int)(bind.ConvertToClrValue(reader.GetValue(0), typeof(int)) ?? 0), row.Int32);
+                Assert.Equal((long)(bind.ConvertToClrValue(reader.GetValue(1), typeof(long)) ?? 0L), row.Int64);
+                Assert.Equal((double)(bind.ConvertToClrValue(reader.GetValue(2), typeof(double)) ?? 0d), row.Double);
+                Assert.Equal((float)(bind.ConvertToClrValue(reader.GetValue(3), typeof(float)) ?? 0f), row.Single);
+                Assert.Equal((bool)(bind.ConvertToClrValue(reader.GetValue(4), typeof(bool)) ?? false), row.Boolean);
+                Assert.Equal((string?)bind.ConvertToClrValue(reader.GetValue(5), typeof(string)), row.Text);
+                Assert.Equal((int?)bind.ConvertToClrValue(reader.GetValue(6), typeof(int?)), row.OptionalInteger);
+                var timestamp = (DateTime)(bind.ConvertToClrValue(reader.GetValue(7), typeof(DateTime)) ?? default(DateTime));
+                Assert.Equal(timestamp, row.Timestamp);
+                Assert.Equal(timestamp.Kind, row.Timestamp.Kind);
+                Assert.Equal((SqliteTypedProbeState)(bind.ConvertToClrValue(reader.GetValue(8), typeof(SqliteTypedProbeState)) ?? default(SqliteTypedProbeState)), row.State);
+                Assert.Equal((SqliteTypedProbeState?)bind.ConvertToClrValue(reader.GetValue(9), typeof(SqliteTypedProbeState?)), row.OptionalState);
+            }
+            index++;
+        }
+        Assert.All(lists, rows => Assert.Equal(index, rows.Count));
+        Assert.Equal(0, lists[0][4].Int32);
+        Assert.Equal(0, lists[0][5].Int64);
+        Assert.Null(lists[0][3].OptionalInteger);
+    }
+
     /// <summary>六种写入入口均覆盖两个枚举配置、嵌套 JSON 与空值互换，以及日期和二进制列。</summary>
     [Theory]
     [InlineData(0, false)]

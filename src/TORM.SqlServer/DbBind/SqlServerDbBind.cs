@@ -7,6 +7,9 @@ namespace TORM;
 /// </summary>
 public sealed class SqlServerDbBind : DbBindBase
 {
+    /// <summary>SqlClient 的结果列类型由结果集元数据固定，可安全选择同型标量的直接读取。</summary>
+    protected override bool HasFixedFieldTypes => true;
+
     private static readonly HashSet<string> _supportedDbTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "NVARCHAR", "VARCHAR", "NCHAR", "CHAR", "TEXT", "NTEXT",
@@ -22,6 +25,9 @@ public sealed class SqlServerDbBind : DbBindBase
 
     /// <inheritdoc/>
     protected override HashSet<string> SupportedDbTypes => _supportedDbTypes;
+
+    /// <summary>JSON 文本使用 Unicode 大文本列，避免中文及代理项在非 Unicode TEXT 中丢失。</summary>
+    public override string GetJsonDbTypeName() => "nvarchar(max)";
 
     /// <inheritdoc/>
     public override string GetDbTypeName(Type clrType)
@@ -97,7 +103,9 @@ public sealed class SqlServerDbBind : DbBindBase
         if (value == null || value == DBNull.Value)
             return DBNull.Value;
 
-        var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+        var type = propertyType;
+        if (type.IsGenericType)
+            type = type.IsInstanceOfType(value) ? value.GetType() : Nullable.GetUnderlyingType(type) ?? type;
 
         if (type.IsEnum)
             return EnumAsString ? value.ToString()! : Convert.ToInt32(value);
@@ -117,7 +125,13 @@ public sealed class SqlServerDbBind : DbBindBase
         if (value == null || value == DBNull.Value)
             return null;
 
+        if (value.GetType() == targetType)
+            return value;
+
         var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+        if (value.GetType() == type)
+            return value;
 
         if (type.IsEnum)
         {

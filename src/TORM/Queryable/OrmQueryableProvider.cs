@@ -265,9 +265,10 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// </summary>
     /// <param name="countOnly">是否仅构建COUNT查询</param>
     /// <returns>SQL语句和参数字典</returns>
+    /// <remarks>为常见短查询预留缓冲，复杂查询按实际长度扩展，避免每次固定分配一千个字符。</remarks>
     protected virtual (string Sql, Dictionary<string, object?> Parameters) BuildSelectSql(bool countOnly = false)
     {
-        var sb = new StringBuilder(1024);
+        var sb = new StringBuilder(256);
         var effectiveEntityInfo = GetEffectiveEntityInfo();
 
         if (countOnly)
@@ -512,9 +513,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
 
     /// <summary>执行查询并返回实体列表。</summary>
-    public virtual async Task<List<T>> ToListAsync(CancellationToken cancellationToken = default)
+    public virtual Task<List<T>> ToListAsync(CancellationToken cancellationToken = default)
     {
-        return await ToListAsync(null, cancellationToken).ConfigureAwait(false);
+        return ToListAsync(null, cancellationToken);
     }
 
     /// <summary>
@@ -870,11 +871,12 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         try
         {
-            var columnMap = _entityInfo.ColumnNameKeys;
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            var valueReader = GetValueReader(reader);
+            var columnMap = BuildReaderColumnMap(valueReader, _entityInfo.ColumnNameKeys);
+            while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var entity = Activator.CreateInstance<T>();
-                ReadEntity(reader, entity, columnMap);
+                ReadEntity(valueReader, entity, columnMap);
                 result.Add(entity);
             }
         }
@@ -1040,11 +1042,12 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var reader = await _ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
         try
         {
-            var columnMap = _entityInfo.ColumnNameKeys;
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            var valueReader = GetValueReader(reader);
+            var columnMap = BuildReaderColumnMap(valueReader, _entityInfo.ColumnNameKeys);
+            while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var entity = Activator.CreateInstance<T>();
-                ReadEntity(reader, entity, columnMap);
+                ReadEntity(valueReader, entity, columnMap);
                 result.Add(entity);
             }
             return reader;
@@ -1321,7 +1324,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         string? lastTable = null;
         var hasMore = false;
         using var reader = await _ado.ExecuteReaderAsync(command.Sql, [.. command.Parameters, .. extraParameters], cancellationToken).ConfigureAwait(false);
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        var valueReader = GetValueReader(reader);
+        var columnMap = BuildReaderColumnMap(valueReader, _entityInfo.ColumnNameKeys);
+        while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             if (rows.Count == pageSize)
             {
@@ -1329,7 +1334,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
                 break;
             }
             var entity = Activator.CreateInstance<T>();
-            ReadEntity(reader, entity, _entityInfo.ColumnNameKeys);
+            ReadEntity(valueReader, entity, columnMap);
             rows.Add(entity);
             lastTable = candidates[Convert.ToInt32(reader[hidden])];
         }
@@ -1411,21 +1416,46 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
     /// <summary>
-    /// 从DbDataReader读取实体数据
+    /// 为当前结果集一次性解析列序号，映射仅在读取器作用域内使用，保留重复列及未映射列的处理顺序。
+    /// </summary>
+    protected (EntityColumnInfo? Column, Action<DbDataReader, object, int>? Read)[] BuildReaderColumnMap(DbDataReader reader, Dictionary<string, EntityColumnInfo> columnMap)
+    {
+        var columns = new (EntityColumnInfo? Column, Action<DbDataReader, object, int>? Read)[reader.FieldCount];
+        for (var i = 0; i < columns.Length; i++)
+        {
+            if (columnMap.TryGetValue(reader.GetName(i), out var column))
+                columns[i] = (column, _dbProvider.DbBind.CreateColumnReader(column, reader, i));
+        }
+        return columns;
+    }
+
+    /// <summary>在读取循环外取得实际驱动读取器，减少逐行转发；命令和读取器仍由原包装器统一释放。</summary>
+    private static DbDataReader GetValueReader(DbDataReader reader) => reader is CommandBoundDbDataReader commandReader ? commandReader.ValueReader : reader;
+
+    /// <summary>
+    /// 根据当前结果集的固定列序号读取实体，所有值仍经过提供程序转换。
     /// </summary>
     /// <typeparam name="T1">实体类型</typeparam>
     /// <param name="reader">数据读取器</param>
     /// <param name="entity">实体对象</param>
-    /// <param name="columnMap">列名到实体列信息的映射</param>
-    protected void ReadEntity<T1>(DbDataReader reader, T1 entity, Dictionary<string, EntityColumnInfo> columnMap)
+    /// <param name="columnMap">列序号到实体列信息的映射</param>
+    protected void ReadEntity<T1>(DbDataReader reader, T1 entity, (EntityColumnInfo? Column, Action<DbDataReader, object, int>? Read)[] columnMap)
     {
+        reader = GetValueReader(reader);
         var dbBind = _dbProvider.DbBind;
-        for (int i = 0; i < reader.FieldCount; i++)
+        for (int i = 0; i < columnMap.Length; i++)
         {
-            var columnName = reader.GetName(i);
-            if (!columnMap.TryGetValue(columnName, out var col)) continue;
+            var col = columnMap[i].Column;
+            if (col == null) continue;
 
-            var rawValue = reader.IsDBNull(i) ? null : reader.GetValue(i);
+            if (columnMap[i].Read is { } read)
+            {
+                read(reader, entity!, i);
+                continue;
+            }
+
+            var rawValue = reader.GetValue(i);
+            if (rawValue is DBNull) rawValue = null;
             var value = col.IsJson
                 ? dbBind.DeserializeJsonValue(rawValue, col.PropertyType)
                 : dbBind.ConvertToClrValue(rawValue, col.PropertyType);
@@ -1452,12 +1482,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var (sql1, parameters1) = ToSqlString(sql, parameters);
 
         using var reader = await _ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-        var columnMap = _entityInfo.ColumnNameKeys;
+        var valueReader = GetValueReader(reader);
+        var columnMap = BuildReaderColumnMap(valueReader, _entityInfo.ColumnNameKeys);
 
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             var entity = Activator.CreateInstance<T>();
-            ReadEntity(reader, entity, columnMap);
+            ReadEntity(valueReader, entity, columnMap);
             yield return entity;
         }
     }
@@ -1489,12 +1520,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     {
         var (sql1, parameters1) = ToSqlString(sql, parameters);
         using var reader = await _ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
-        var columnMap = _entityInfo.ColumnNameKeys;
+        var valueReader = GetValueReader(reader);
+        var columnMap = BuildReaderColumnMap(valueReader, _entityInfo.ColumnNameKeys);
 
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             var entity = Activator.CreateInstance<T>();
-            ReadEntity(reader, entity, columnMap);
+            ReadEntity(valueReader, entity, columnMap);
             yield return entity;
         }
     }
@@ -1523,7 +1555,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
 
         if (UseParameterized)
         {
-            var dbParameters = parameters.Select(p => _dbProvider.CreateParameter(p.Key, p.Value ?? DBNull.Value)).ToArray();
+            var dbParameters = SqlParameterValues.CreateParameters(parameters, _dbProvider,
+                static (provider, name, value, _) => provider.CreateParameter(name, value));
             return (sql, dbParameters);
         }
         else

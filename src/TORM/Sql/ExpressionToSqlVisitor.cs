@@ -79,6 +79,7 @@ internal sealed class ExpressionToSqlVisitor
             SplitRangeEnd = !SplitRangeEnd.HasValue || boundary < SplitRangeEnd.Value ? boundary : SplitRangeEnd;
     }
 
+    /// <summary>按成员语义生成 SQL；布尔谓词使用方言固定字面值，捕获值继续参数化。</summary>
     private string VisitMember(MemberExpression member)
     {
         if (IsNullableHasValue(member))
@@ -111,7 +112,7 @@ internal sealed class ExpressionToSqlVisitor
         {
             if (member.Type == typeof(bool))
             {
-                return $"{GetColumnQuotedName(member)} = {AddParameter(true, member.Type)}";
+                return $"{GetColumnQuotedName(member)} = {_dbProvider.DbBind.FormatSqlValue(true)}";
             }
         }
 
@@ -195,6 +196,7 @@ internal sealed class ExpressionToSqlVisitor
         return Visit(node.IfFalse);
     }
 
+    /// <summary>否定方法及空值条件；布尔成员的固定假值交给方言格式化，避免无意义的参数绑定。</summary>
     private string VisitNot(UnaryExpression node)
     {
         if (node.Operand is MethodCallExpression methodCall && TryVisitMethodCall(methodCall, negated: true, out var negatedSql))
@@ -208,10 +210,9 @@ internal sealed class ExpressionToSqlVisitor
             return $"{GetColumnQuotedName(nullableMember)} IS NULL";
         }
 
-        // NOT(bool成员) => col = @false
         if (node.Operand is MemberExpression member && IsParameterMember(member) && member.Type == typeof(bool))
         {
-            return $"{GetColumnQuotedName(member)} = {AddParameter(false, member.Type)}";
+            return $"{GetColumnQuotedName(member)} = {_dbProvider.DbBind.FormatSqlValue(false)}";
         }
         return $"NOT ({Visit(node.Operand)})";
     }

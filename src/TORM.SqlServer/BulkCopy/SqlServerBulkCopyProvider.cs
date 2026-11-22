@@ -36,18 +36,19 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             : new SqlBulkCopy(sqlConnection);
         bulkCopy.DestinationTableName = GetTableName();
         bulkCopy.BatchSize = BatchSize;
+        bulkCopy.EnableStreaming = true;
 
-        foreach (var column in insertColumns)
+        for (var index = 0; index < insertColumns.Length; index++)
         {
-            bulkCopy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
+            bulkCopy.ColumnMappings.Add(index, insertColumns[index].ColumnName);
         }
 
         var totalRows = 0;
         foreach (var batch in ChunkEntities(entities))
         {
-            using var dataTable = BuildDataTable(batch, insertColumns);
-            await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
-            totalRows += dataTable.Rows.Count;
+            using var reader = CreateDataReader(batch, insertColumns, cancellationToken);
+            await bulkCopy.WriteToServerAsync(reader, cancellationToken).ConfigureAwait(false);
+            totalRows += reader.RecordsAffected;
         }
 
         return totalRows;
@@ -65,7 +66,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     }
 
     /// <inheritdoc/>
-    /// <remarks>临时表通过 tempdb 中的对象标识判断是否存在，清理支持 SQL Server 2016 以前的版本。</remarks>
+    /// <remarks>临时表只包含匹配键和实际更新列，清理通过 tempdb 中的对象标识判断是否存在。</remarks>
     public override async Task<int> BulkUpdateAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable)
@@ -75,8 +76,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         if (updateColumns.Length == 0)
             throw new InvalidOperationException($"Entity {typeof(T).Name} has no updatable columns");
 
-        // 使用临时表 + MERGE策略
-        var allColumns = _entityInfo.Columns.Where(c => !c.IsIdentity).ToArray();
+        var allColumns = GetUpdateSourceColumns(keyColumns, updateColumns);
         var tempTableName = $"#tmp_{GetTableName()}_{Guid.NewGuid():N}";
 
         bool ownTransaction = _ado.Transaction == null;
@@ -86,14 +86,12 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         {
             var connection = await _ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-            // 1. 创建临时表
             var createTempSql = BuildCreateTempTableSql(tempTableName, allColumns);
 
             await _ado.ExecuteNonQueryAsync(createTempSql, null, cancellationToken).ConfigureAwait(false);
 
             try
             {
-                // 2. BulkCopy数据到临时表
                 var sqlConnection = (SqlConnection)connection;
                 using (var bulkCopy = _ado.Transaction is SqlTransaction tran1
                     ? new SqlBulkCopy(sqlConnection, SqlBulkCopyOptions.Default, tran1)
@@ -101,15 +99,15 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
                 {
                     bulkCopy.DestinationTableName = tempTableName;
                     bulkCopy.BatchSize = BatchSize;
-                    using var dataTable = BuildDataTable(entities, allColumns);
-                    foreach (DataColumn dc in dataTable.Columns)
+                    bulkCopy.EnableStreaming = true;
+                    using var reader = CreateDataReader(entities, allColumns, cancellationToken);
+                    for (var index = 0; index < allColumns.Length; index++)
                     {
-                        bulkCopy.ColumnMappings.Add(dc.ColumnName, dc.ColumnName);
+                        bulkCopy.ColumnMappings.Add(index, allColumns[index].ColumnName);
                     }
-                    await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
+                    await bulkCopy.WriteToServerAsync(reader, cancellationToken).ConfigureAwait(false);
                 }
 
-                // 3. MERGE更新
                 var mergeSql = BuildMergeUpdateSql(tempTableName, updateColumns, keyColumns);
 
                 var result = await _ado.ExecuteNonQueryAsync(mergeSql, null, cancellationToken).ConfigureAwait(false);
@@ -120,7 +118,6 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
             }
             finally
             {
-                // 4. 删除临时表
 
                 await _ado.ExecuteNonQueryAsync($"IF OBJECT_ID(@tempTableName, N'U') IS NOT NULL DROP TABLE [{tempTableName}]", [_ado.CreateParameter("@tempTableName", $"tempdb..[{tempTableName}]")], CancellationToken.None).ConfigureAwait(false);
 
@@ -168,12 +165,13 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
                 {
                     bulkCopy.DestinationTableName = tempTableName;
                     bulkCopy.BatchSize = BatchSize;
-                    using var dataTable = BuildDataTable(entities, allColumns);
-                    foreach (DataColumn dataColumn in dataTable.Columns)
+                    bulkCopy.EnableStreaming = true;
+                    using var reader = CreateDataReader(entities, allColumns, cancellationToken);
+                    for (var index = 0; index < allColumns.Length; index++)
                     {
-                        bulkCopy.ColumnMappings.Add(dataColumn.ColumnName, dataColumn.ColumnName);
+                        bulkCopy.ColumnMappings.Add(index, allColumns[index].ColumnName);
                     }
-                    await bulkCopy.WriteToServerAsync(dataTable, cancellationToken).ConfigureAwait(false);
+                    await bulkCopy.WriteToServerAsync(reader, cancellationToken).ConfigureAwait(false);
                 }
 
                 var mergeSql = BuildMergeUpsertSql(tempTableName, GetInsertColumns(), updateColumns, keyColumns);
@@ -198,38 +196,6 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         }
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "<Pending>")]
-    private DataTable BuildDataTable(IEnumerable<T> entities, IReadOnlyList<EntityColumnInfo> columns)
-    {
-        var dataTable = new DataTable();
-        foreach (var col in columns)
-        {
-            var colType = Nullable.GetUnderlyingType(col.PropertyType) ?? col.PropertyType;
-            if (col.IsJson)
-                dataTable.Columns.Add(col.ColumnName, typeof(string));
-            else if (colType.IsEnum)
-                dataTable.Columns.Add(col.ColumnName, typeof(int));
-            else
-                dataTable.Columns.Add(col.ColumnName, colType);
-        }
-
-        foreach (var entity in entities)
-        {
-            var row = dataTable.NewRow();
-            foreach (var col in columns)
-            {
-                var value = col.PropertyInfo.GetValueFast(entity);
-                if (col.IsJson)
-                    row[col.ColumnName] = _dbProvider.DbBind.SerializeJsonValue(value) ?? (object)DBNull.Value;
-                else
-                    row[col.ColumnName] = _dbProvider.DbBind.ConvertParameterValue(value, col.PropertyType) ?? DBNull.Value;
-            }
-            dataTable.Rows.Add(row);
-        }
-
-        return dataTable;
-    }
-
     /// <summary>
     /// 按 BatchSize 分块，避免一次性物化全部待写入数据。
     /// </summary>
@@ -246,9 +212,7 @@ public class SqlServerBulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         for (int i = 0; i < columns.Count; i++)
         {
             if (i > 0) sb.Append(", ");
-            var colDbType = columns[i].IsJson
-                ? "NVARCHAR(MAX)"
-                : _dbProvider.DbBind.GetDbTypeName(columns[i].PropertyType);
+            var colDbType = GetTemporaryColumnDbType(columns[i]);
             sb.Append($"[{columns[i].ColumnName}] {colDbType}");
         }
         sb.Append(')');

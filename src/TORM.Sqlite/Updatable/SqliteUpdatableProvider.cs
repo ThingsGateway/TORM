@@ -19,7 +19,7 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
     public SqliteUpdatableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T>? entities = null) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
-    /// <remarks>表达式或自定义条件使用基类构建器；已知单行使用单语句原子提交，达到原生批次门槛的集合复用原生语句，其余使用驱动命令。</remarks>
+    /// <remarks>表达式或自定义条件使用基类构建器；实体输入只消费一次，已知单行使用单语句原子提交，达到原生批次门槛的集合复用原生语句，其余使用驱动命令。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -31,8 +31,13 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
             return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
 
         var entityList = _entities;
-        if (entityList == null || !entityList.Any())
+        if (entityList == null)
             return await base.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+        var hasKnownCount = entityList.TryGetNonEnumeratedCount(out var count);
+        using var entities = entityList.GetEnumerator();
+        if (!entities.MoveNext())
+            return 0;
 
         var updateColumns = GetUpdateColumns();
         if (updateColumns.Length == 0)
@@ -47,7 +52,6 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
         var setParamNames = PreBuildParamNames(updateColumns, null);
         var whereParamNames = PreBuildParamNames(keyColumns, "w_");
 
-        var hasKnownCount = entityList.TryGetNonEnumeratedCount(out var count);
         var isSingleRow = hasKnownCount && count == 1;
         bool ownTransaction = _ado.Transaction == null && !isSingleRow;
         if (ownTransaction)
@@ -79,8 +83,9 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
             command.Parameters.Clear();
             command.Parameters.AddRange(dbParameters);
 
-            foreach (var entity in entityList)
+            do
             {
+                var entity = entities.Current;
                 for (int i = 0; i < updateColumns.Length; i++)
                 {
                     dbParameters[i].Value = GetConvertedValue(entity, updateColumns[i]) ?? DBNull.Value;
@@ -91,6 +96,7 @@ public class SqliteUpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAcce
                 }
                 totalAffected += await _ado.ExecuteNonQueryAsync(command, dbParameters, cancellationToken).ConfigureAwait(false);
             }
+            while (entities.MoveNext());
 
             if (ownTransaction)
                 await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);

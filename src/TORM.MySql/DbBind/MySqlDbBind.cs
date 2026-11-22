@@ -7,6 +7,21 @@ namespace TORM;
 /// </summary>
 public sealed class MySqlDbBind : DbBindBase
 {
+    /// <summary>MySqlConnector 按结果列定义返回稳定的 CLR 类型，可在读取行之前选择类型化物化计划。</summary>
+    protected override bool HasFixedFieldTypes => true;
+
+    /// <summary>批量 DATETIME 沿用输入墙钟时间；去除 CLR 时区标记，避免原生驱动转为 UTC 或按连接日期种类拒绝输入。</summary>
+    public override object ConvertBulkCopyValue(object? value, Type propertyType)
+    {
+        var converted = ConvertParameterValue(value, propertyType);
+        return converted switch
+        {
+            DateTimeOffset offset => offset.DateTime,
+            DateTime dateTime => DateTime.SpecifyKind(dateTime, DateTimeKind.Unspecified),
+            _ => converted
+        };
+    }
+
     /// <summary>按默认 MySQL 转义规则识别字符串、井号与非嵌套块注释，减号注释须带空白边界。</summary>
     public override int GetSqlLiteralOrCommentEnd(string sql, int index)
     {
@@ -113,7 +128,9 @@ public sealed class MySqlDbBind : DbBindBase
         if (value == null || value == DBNull.Value)
             return DBNull.Value;
 
-        var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+        var type = propertyType;
+        if (type.IsGenericType)
+            type = type.IsInstanceOfType(value) ? value.GetType() : Nullable.GetUnderlyingType(type) ?? type;
 
         if (type.IsEnum)
             return EnumAsString ? value.ToString()! : Convert.ToInt32(value);
@@ -133,7 +150,13 @@ public sealed class MySqlDbBind : DbBindBase
         if (value == null || value == DBNull.Value)
             return null;
 
+        if (value.GetType() == targetType)
+            return value;
+
         var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+        if (value.GetType() == type)
+            return value;
 
         if (type.IsEnum)
         {

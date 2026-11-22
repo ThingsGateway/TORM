@@ -1,6 +1,7 @@
 
 
 using System.Linq.Expressions;
+using System.Data;
 
 namespace TORM;
 
@@ -66,6 +67,19 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
     /// 批量大小，默认100000
     /// </summary>
     public virtual int BatchSize { get; set; } = 100000;
+
+    /// <summary>为支持行读取器的原生驱动提供单行缓冲；转换保留在当前数据库绑定器中。</summary>
+    protected IDataReader CreateDataReader(IEnumerable<T> entities, IReadOnlyList<EntityColumnInfo> columns, CancellationToken cancellationToken)
+        => new EntityBulkDataReader<T>(entities, columns, _dbProvider.DbBind, cancellationToken);
+
+    /// <summary>临时列沿用 CodeFirst 的显式类型、JSON 和长度规则，避免批量更新或合并丢失字段精度。</summary>
+    protected string GetTemporaryColumnDbType(EntityColumnInfo column)
+    {
+        var bind = _dbProvider.DbBind;
+        var type = column.ColumnDataType != null ? bind.ResolveColumnDataType(column.ColumnDataType)
+            : column.IsJson ? bind.GetJsonDbTypeName() : bind.GetDbTypeName(column.PropertyType);
+        return column.PropertyType == typeof(string) && column.Length > 0 ? bind.ApplyStringLength(type, column.Length) : type;
+    }
 
     /// <summary>
     /// 设置分表服务（内部使用）
@@ -162,6 +176,14 @@ public abstract class BulkCopyProvider<[DynamicallyAccessedMembers(DynamicallyAc
         if (_updateColumnNames != null)
             columns = columns.Where(c => _updateColumnNames.Contains(c.PropertyName));
         return columns.ToArray();
+    }
+
+    /// <summary>批量更新只传输匹配列和选定更新列，自增匹配键也必须进入临时表，未更新的大字段不读取或序列化。</summary>
+    protected EntityColumnInfo[] GetUpdateSourceColumns(IReadOnlyList<EntityColumnInfo> keyColumns, IReadOnlyList<EntityColumnInfo> updateColumns)
+    {
+        var required = new HashSet<EntityColumnInfo>(keyColumns);
+        required.UnionWith(updateColumns);
+        return _entityInfo.Columns.Where(required.Contains).ToArray();
     }
 
     /// <summary>

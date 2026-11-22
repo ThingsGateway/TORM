@@ -209,7 +209,7 @@ public partial class OrmQueryableProvider<T> where T : class
                 }
                 else
                 {
-                    var columnMap = BuildColumnMap();
+                    var columnMap = _source.BuildReaderColumnMap(reader, BuildColumnMap());
                     while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
                         var entity = Activator.CreateInstance<TTarget>();
@@ -264,7 +264,7 @@ public partial class OrmQueryableProvider<T> where T : class
             }
             else
             {
-                var columnMap = BuildColumnMap();
+                var columnMap = _source.BuildReaderColumnMap(reader, BuildColumnMap());
 
                 while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {

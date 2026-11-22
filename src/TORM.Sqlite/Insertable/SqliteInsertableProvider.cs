@@ -19,7 +19,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
     public SqliteInsertableProvider(AdoProvider ado, IDbProvider dbProvider, IEnumerable<T> entities) : base(ado, dbProvider, entities) { }
 
     /// <inheritdoc/>
-    /// <remarks>已知单行沿用单语句原子提交；达到原生批次门槛的集合复用原生语句，其余使用驱动命令，外部事务保持完整边界。</remarks>
+    /// <remarks>输入只消费一次；已知单行沿用单语句原子提交，达到原生批次门槛的集合复用原生语句，其余使用驱动命令，外部事务保持完整边界。</remarks>
     public override async Task<int> ExecuteAsync(CancellationToken cancellationToken = default)
     {
         if (_splitTableContext.EnableSplitTable && (_splitTableService != null || _rowCountSplitTableService != null))
@@ -29,7 +29,9 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
 
         var insertColumns = GetInsertColumns();
         var entityList = _entities;
-        if (!entityList.Any())
+        var hasKnownCount = entityList.TryGetNonEnumeratedCount(out var count);
+        using var entities = entityList.GetEnumerator();
+        if (!entities.MoveNext())
             return 0;
 
         int totalAffected = 0;
@@ -38,7 +40,6 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
 
         var paramNames = PreBuildParamNames(insertColumns, null);
 
-        var hasKnownCount = entityList.TryGetNonEnumeratedCount(out var count);
         var isSingleRow = hasKnownCount && count == 1;
         bool ownTransaction = _ado.Transaction == null && !isSingleRow;
         if (ownTransaction)
@@ -62,8 +63,9 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
             command.Parameters.Clear();
             command.Parameters.AddRange(dbParameters);
 
-            foreach (var entity in entityList)
+            do
             {
+                var entity = entities.Current;
                 for (int i = 0; i < insertColumns.Length; i++)
                 {
                     var col = insertColumns[i];
@@ -71,6 +73,7 @@ public class SqliteInsertableProvider<[DynamicallyAccessedMembers(DynamicallyAcc
                 }
                 totalAffected += await _ado.ExecuteNonQueryAsync(command, dbParameters, cancellationToken).ConfigureAwait(false);
             }
+            while (entities.MoveNext());
 
             if (ownTransaction)
                 await _ado.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);

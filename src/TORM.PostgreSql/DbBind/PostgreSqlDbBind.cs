@@ -7,6 +7,9 @@ namespace TORM;
 /// </summary>
 public sealed class PostgreSqlDbBind : DbBindBase
 {
+    /// <summary>Npgsql 的结果列类型由 PostgreSQL 类型标识决定，不随行值变化。</summary>
+    protected override bool HasFixedFieldTypes => true;
+
     /// <summary>识别美元引用及转义字符串，数组方括号仍按可执行表达式处理。</summary>
     public override int GetSqlLiteralOrCommentEnd(string sql, int index)
     {
@@ -120,7 +123,9 @@ public sealed class PostgreSqlDbBind : DbBindBase
         if (value == null || value == DBNull.Value)
             return DBNull.Value;
 
-        var type = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+        var type = propertyType;
+        if (type.IsGenericType)
+            type = type.IsInstanceOfType(value) ? value.GetType() : Nullable.GetUnderlyingType(type) ?? type;
 
         if (type.IsEnum)
             return EnumAsString ? value.ToString()! : Convert.ToInt32(value);
@@ -138,7 +143,13 @@ public sealed class PostgreSqlDbBind : DbBindBase
         if (value == null || value == DBNull.Value)
             return null;
 
+        if (value.GetType() == targetType)
+            return value;
+
         var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+        if (value.GetType() == type)
+            return value;
 
         if (type.IsEnum)
         {

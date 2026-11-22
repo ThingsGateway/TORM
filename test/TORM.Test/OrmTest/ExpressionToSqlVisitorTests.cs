@@ -100,7 +100,7 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .ToSql();
 
         Assert.Contains("AND", sql);
-        Assert.Equal(2, parameters.Count);
+        Assert.Single(parameters);
     }
 
     [Theory]
@@ -125,7 +125,8 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .Where(x => !x.IsActive)
             .ToSql();
 
-        Assert.Single(parameters);
+        Assert.Empty(parameters);
+        Assert.Contains(db.DbProvider.DbBind.FormatSqlValue(false), sql);
     }
 
     [Theory]
@@ -139,7 +140,7 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
 
         Assert.Contains("AND", sql);
         Assert.Contains("OR", sql);
-        Assert.Equal(3, parameters.Count);
+        Assert.Equal(2, parameters.Count);
     }
 
     #endregion
@@ -361,7 +362,8 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .ToSql();
 
         Assert.Contains(db.DbProvider.QuoteName("IsActive"), sql);
-        Assert.Single(parameters);
+        Assert.Empty(parameters);
+        Assert.Contains(db.DbProvider.DbBind.FormatSqlValue(true), sql);
     }
 
     [Theory]
@@ -374,7 +376,8 @@ public class ExpressionToSqlVisitorTests : OrmTestBase
             .ToSql();
 
         Assert.Contains(db.DbProvider.QuoteName("IsActive"), sql);
-        Assert.Single(parameters);
+        Assert.Empty(parameters);
+        Assert.Contains(db.DbProvider.DbBind.FormatSqlValue(false), sql);
     }
 
     #endregion

@@ -292,7 +292,7 @@ public class OrmOtherTests : OrmTestBase
         Assert.Contains(db.DbProvider.QuoteName("Age"), sql);
         var selectClause = sql.Split("FROM")[0];
         Assert.DoesNotContain(db.DbProvider.QuoteName("IsActive"), selectClause);
-        Assert.Equal(2, parameters.Count);
+        Assert.Equal(18, Assert.Single(parameters).Value);
     }
 
     [Theory]

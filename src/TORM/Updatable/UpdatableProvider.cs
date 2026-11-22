@@ -408,12 +408,17 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
             return [];
         }
 
+        var parametersPerRow = updateColumns.Length + (useCustomWhere ? (_customWhereParams?.Count ?? 0) : (whereColumns?.Count ?? 0));
+        if (_setColumnSqlParams != null)
+            foreach (var columnParameters in _setColumnSqlParams.Values)
+                parametersPerRow += columnParameters.Count;
+
 
 
         if (entityList == null)
         {
             var sqlBuilder = new StringBuilder(256);
-            var parameters = new SqlParameterValues(256);
+            var parameters = new SqlParameterValues(parametersPerRow);
             BuildSql(sqlBuilder, parameters, 0, null, false);
             return new() { (sqlBuilder.ToString(), parameters) };
         }
@@ -437,7 +442,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 foreach (var batchData in entityList!.Chunk(batchCount))
                 {
                     sqlBuilder.Clear();
-                    var parameters = new SqlParameterValues(batchCount * 16);
+                    var parameters = new SqlParameterValues(batchData.Length * parametersPerRow);
                     int row = 0;
                     foreach (var entity in batchData)
                     {
@@ -458,7 +463,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 {
                     return new();
                 }
-                var parameters = new SqlParameterValues(batchCount * 16);
+                var parameters = new SqlParameterValues(batchCount * parametersPerRow);
                 var sqlBuilder = new StringBuilder(16 * batchCount);
 
                 int row = 0;
@@ -687,7 +692,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
     }
 
     /// <summary>
-    /// 直接设置更新值（支持匿名对象、实体或表达式计算）
+    /// 直接设置更新值；嵌套捕获成员按完整实例表达式求值，常量和静态成员保留直接读取。
     /// </summary>
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "类型来自表达式树中已知的静态类型")]
     public UpdatableProvider<T> SetColumns(Expression<Func<T, T>> columns)
@@ -723,7 +728,7 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
                 _setColumnSqlExpressions[propertyName] = sql;
                 _setColumnSqlParams[propertyName] = parameters;
             }
-            else if (assignment.Expression is MemberExpression memberExpr)
+            else if (assignment.Expression is MemberExpression memberExpr && memberExpr.Expression is null or ConstantExpression)
             {
                 if (memberExpr.Member is PropertyInfo propInfo)
                 {
@@ -802,10 +807,8 @@ public class UpdatableProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMe
 
         if (UseParameterized)
         {
-            var dbParameters = parameters.Select(p => CreateParameter(
-                p.Key,
-                p.Value ?? DBNull.Value,
-                (parameters as SqlParameterValues)?.GetColumn(p.Key))).ToArray();
+            var dbParameters = SqlParameterValues.CreateParameters(parameters, this,
+                static (provider, name, value, column) => provider.CreateParameter(name, value, column));
             return (sql, dbParameters);
         }
         else
