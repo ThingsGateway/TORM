@@ -4,7 +4,7 @@
 
 ## 最终结果（2026-11-22）
 
-最终实现 **1105 项定向回归通过**。四库直接对照的 20 个组合中，TORM 有 **16 个耗时中位数更低、19 个客户端 CPU 周期更少、19 个累计托管分配更少**。SQL Server 条件删除，以及 MySQL 批量插入、查询和条件删除的耗时仍落后；MySQL 查询的周期与分配也略高，目标尚未全部达到。
+当前实现 **1123 项定向回归通过**。四库直接对照的 20 个组合中，TORM 有 **16 个耗时中位数更低、19 个客户端 CPU 周期更少、19 个累计托管分配更少**。SQL Server 条件删除，以及 MySQL 批量插入、查询和条件删除的耗时仍落后；MySQL 查询的周期与分配也略高，目标尚未全部达到。Count、投影、流式和分表查询另完成[四库补充入口验证](results/2026-11-22-query-omissions.md)，与下表的普通 CRUD 负载分别记录。
 
 环境为 Windows 10、Ryzen 9 5900X、Release / .NET 10.0.15，固定 `DOTNET_TieredCompilation=0`。SQLite 使用 WAL + FULL；服务器为 Docker 中的 SQL Server 2022、PostgreSQL 17 和 MySQL 8.4。
 

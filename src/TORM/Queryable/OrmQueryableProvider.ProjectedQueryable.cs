@@ -186,7 +186,7 @@ public partial class OrmQueryableProvider<T> where T : class
                 _source._take = oldTake;
             }
         }
-        /// <summary>投影分页复用物理目录；转换或取消失败时释放读取器，防止连接继续被未完成命令占用。</summary>
+        /// <summary>投影分页复用物理目录并在循环外取得实际读取器；原包装器在转换、取消或消费完成后释放命令。</summary>
         private async Task<DbDataReader> ToDatas(ICollection<TTarget> result, CancellationToken cancellationToken, IReadOnlyList<string>? tables = null)
         {
             var (sql, parameters) = await _source.BuildExecutionSqlAsync(cancellationToken, tables).ConfigureAwait(false);
@@ -194,11 +194,12 @@ public partial class OrmQueryableProvider<T> where T : class
             var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
             try
             {
+                var valueReader = GetValueReader(reader);
                 if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null) && IsScalarResultType())
                 {
-                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
-                        var entity = reader.GetValue(0)!;
+                        var entity = valueReader.GetValue(0)!;
                         if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
                             continue;
                         var targetType = castType ?? _targetType;
@@ -209,11 +210,11 @@ public partial class OrmQueryableProvider<T> where T : class
                 }
                 else
                 {
-                    var columnMap = _source.BuildReaderColumnMap(reader, BuildColumnMap());
-                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    var columnMap = _source.BuildReaderColumnMap(valueReader, BuildColumnMap());
+                    while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
                         var entity = Activator.CreateInstance<TTarget>();
-                        _source.ReadEntity(reader, entity, columnMap);
+                        _source.ReadEntity(valueReader, entity, columnMap);
                         result.Add(entity);
                     }
                 }
@@ -240,7 +241,7 @@ public partial class OrmQueryableProvider<T> where T : class
             }
         }
 
-        /// <summary>流式投影与列表使用相同 SQL 和空聚合规则，在退出枚举时释放读取器。</summary>
+        /// <summary>流式投影在循环外取得实际读取器，使用列表相同的空聚合规则，并在退出枚举时释放原包装器。</summary>
         public virtual async IAsyncEnumerable<TTarget> ToAsyncEnumerable([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             if (_source._take == 0)
@@ -249,11 +250,12 @@ public partial class OrmQueryableProvider<T> where T : class
             var (sql, parameters) = await _source.BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
             var (sql1, parameters1) = _source.ToSqlString(sql, parameters);
             using var reader = await _source._ado.ExecuteReaderAsync(sql1, parameters1, cancellationToken).ConfigureAwait(false);
+            var valueReader = GetValueReader(reader);
             if (_source._selectColumns?.Count == 1 && (_source._projectionMappings == null || _source._projectionMappings.Count == 1 || _source._aggregateFunction != null) && IsScalarResultType())
             {
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    var entity = reader.GetValue(0)!;
+                    var entity = valueReader.GetValue(0)!;
                     if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
                         continue;
                     var targetType = castType ?? _targetType;
@@ -264,12 +266,12 @@ public partial class OrmQueryableProvider<T> where T : class
             }
             else
             {
-                var columnMap = _source.BuildReaderColumnMap(reader, BuildColumnMap());
+                var columnMap = _source.BuildReaderColumnMap(valueReader, BuildColumnMap());
 
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                while (await valueReader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var entity = Activator.CreateInstance<TTarget>();
-                    _source.ReadEntity(reader, entity, columnMap);
+                    _source.ReadEntity(valueReader, entity, columnMap);
                     yield return entity;
                 }
             }

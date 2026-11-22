@@ -27,10 +27,10 @@
 			CS8765;CS8603;CS8602;CS8600;CS8601;
 
 		</NoWarn>
-		<TUtilityVersion>2.1.1</TUtilityVersion>
-		<TUtilityAnalyzerVersion>2.0.32</TUtilityAnalyzerVersion>
+		<TUtilityVersion>2.1.2</TUtilityVersion>
+		<TUtilityAnalyzerVersion>2.0.33</TUtilityAnalyzerVersion>
 
-		<TORMVersion>2.0.97</TORMVersion>
+		<TORMVersion>2.0.98</TORMVersion>
 
 		<LangVersion>preview</LangVersion>
 		<ImplicitUsings>enable</ImplicitUsings>

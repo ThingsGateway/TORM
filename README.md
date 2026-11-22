@@ -122,7 +122,7 @@ Native/WebSocket 的真实异步和取消能力由 `client.Capabilities` 明确�
 
 ### 📊 性能测试
 
-以下为 **2026-11-22 最终实现的短测结果**。使用本机 SQLite 和 Docker 中的 SQL Server 2022、PostgreSQL 17、MySQL 8.4，环境为 Windows 10、Ryzen 9 5900X、Release / .NET 10.0.15，固定 `DOTNET_TieredCompilation=0`。SQLite 统一使用 WAL + FULL。最终 **1105 项定向回归通过**。
+以下为 **2026-11-22 固定 CRUD 负载的短测结果**。使用本机 SQLite 和 Docker 中的 SQL Server 2022、PostgreSQL 17、MySQL 8.4，环境为 Windows 10、Ryzen 9 5900X、Release / .NET 10.0.15，固定 `DOTNET_TieredCompilation=0`。SQLite 统一使用 WAL + FULL。当前 **1123 项定向回归通过**；Count、投影、流式和分表查询另完成[四库补充入口验证](benchmark/TORM.Benchmark/results/2026-11-22-query-omissions.md)。
 
 四库直接对照的 20 个组合中，TORM 有 **16 个耗时中位数更低、19 个客户端 CPU 周期更少、19 个累计托管分配更少**，尚未达到全部 CRUD 同时领先的目标。以下保留全部组合。
 

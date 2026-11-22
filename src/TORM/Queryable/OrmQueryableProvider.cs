@@ -859,15 +859,13 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         return string.Join(", ", columns.Select(column => _dbProvider.QuoteName(column.ColumnName)));
     }
 
+    /// <summary>分表取数直接填充最终参数数组，并由原包装器承担读取器及命令的释放。</summary>
     private async Task<DbDataReader> ToDatasWithSql(string sql, Dictionary<string, object?> parameters, List<T> result, CancellationToken cancellationToken)
     {
-        var dbParameters = new List<DbParameter>();
-        foreach (var kvp in parameters)
-        {
-            dbParameters.Add(_ado.CreateParameter(kvp.Key, kvp.Value ?? DBNull.Value));
-        }
+        var dbParameters = SqlParameterValues.CreateParameters(parameters, _ado,
+            static (ado, name, value, _) => ado.CreateParameter(name, value));
 
-        var reader = await _ado.ExecuteReaderAsync(sql, dbParameters.ToArray(), cancellationToken).ConfigureAwait(false);
+        var reader = await _ado.ExecuteReaderAsync(sql, dbParameters, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -1067,9 +1065,9 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     }
 
     /// <summary>执行查询并返回符合条件的记录数量。</summary>
-    public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
+    public virtual Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
-        return await CountAsync(null, cancellationToken).ConfigureAwait(false);
+        return CountAsync(null, cancellationToken);
     }
 
     /// <summary>
