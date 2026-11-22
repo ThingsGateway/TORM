@@ -2,8 +2,6 @@ using Microsoft.Data.Sqlite;
 
 using System.Data.Common;
 
-using TORM;
-
 namespace TGateway.Test.OrmTest.SqliteNative;
 
 /// <summary>同一组 ORM SQL 和参数分别交给原生绑定或标准驱动执行，以数据库事实比较行为。</summary>

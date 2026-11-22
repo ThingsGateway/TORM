@@ -1,7 +1,5 @@
 using System.Text.Json.Serialization;
 
-using TORM;
-
 namespace TGateway.Test.OrmTest.SqliteNative;
 
 /// <summary>无亲和性的测试值列用于比较 SQLite 实际类型和存储字节，避免列转换掩盖绑定差异。</summary>

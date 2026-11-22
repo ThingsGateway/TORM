@@ -3,9 +3,6 @@ using Microsoft.Data.Sqlite;
 using System.Data;
 using System.Globalization;
 
-using TORM;
-
-using TUtility;
 using TUtility.Json.Extension;
 
 using Xunit;
@@ -258,15 +255,36 @@ public sealed class SqliteTypedEntityTests
         {
             rows[index] = new()
             {
-                Id = index + 1, Boolean = true, Int8 = sbyte.MinValue, UInt8 = byte.MaxValue, Int16 = short.MinValue, UInt16 = ushort.MaxValue,
-                Int32 = int.MinValue, UInt32 = uint.MaxValue, Int64 = long.MinValue, UInt64 = long.MaxValue,
-                Single = 1.2345678f, Double = 1.2345678901234567d, Decimal = 123456789.12345m,
+                Id = index + 1,
+                Boolean = true,
+                Int8 = sbyte.MinValue,
+                UInt8 = byte.MaxValue,
+                Int16 = short.MinValue,
+                UInt16 = ushort.MaxValue,
+                Int32 = int.MinValue,
+                UInt32 = uint.MaxValue,
+                Int64 = long.MinValue,
+                UInt64 = long.MaxValue,
+                Single = 1.2345678f,
+                Double = 1.2345678901234567d,
+                Decimal = 123456789.12345m,
                 Timestamp = new DateTime(2026, 11, 19, 1, 2, 3, DateTimeKind.Utc).AddTicks(1234567),
-                Offset = new DateTimeOffset(2026, 11, 19, 1, 2, 3, TimeSpan.FromHours(-7)), Identifier = Guid.Parse("abcdefff-1234-5678-90ab-cdef01234567"),
-                Duration = TimeSpan.FromTicks(123456789), Text = "中文😀\0tail", Binary = [0, 1, 255], State = SqliteTypedProbeState.Ready,
-                OptionalBoolean = false, OptionalInteger = 42, OptionalDecimal = 1.23000m, OptionalTimestamp = DateTime.MaxValue,
-                OptionalOffset = DateTimeOffset.MinValue, OptionalIdentifier = Guid.Empty, OptionalDuration = TimeSpan.MinValue,
-                OptionalState = SqliteTypedProbeState.Alarm, Samples = [1, 2, -3], Payload = new(1.2345m, "nested 中文", new(-2.5m, "child 😀", null))
+                Offset = new DateTimeOffset(2026, 11, 19, 1, 2, 3, TimeSpan.FromHours(-7)),
+                Identifier = Guid.Parse("abcdefff-1234-5678-90ab-cdef01234567"),
+                Duration = TimeSpan.FromTicks(123456789),
+                Text = "中文😀\0tail",
+                Binary = [0, 1, 255],
+                State = SqliteTypedProbeState.Ready,
+                OptionalBoolean = false,
+                OptionalInteger = 42,
+                OptionalDecimal = 1.23000m,
+                OptionalTimestamp = DateTime.MaxValue,
+                OptionalOffset = DateTimeOffset.MinValue,
+                OptionalIdentifier = Guid.Empty,
+                OptionalDuration = TimeSpan.MinValue,
+                OptionalState = SqliteTypedProbeState.Alarm,
+                Samples = [1, 2, -3],
+                Payload = new(1.2345m, "nested 中文", new(-2.5m, "child 😀", null))
             };
             rows[index + 1] = new() { Id = index + 2, Timestamp = DateTime.MinValue, Offset = DateTimeOffset.MaxValue, Identifier = Guid.Empty, Text = string.Empty, Binary = [], State = SqliteTypedProbeState.Ready };
         }

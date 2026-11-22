@@ -2,10 +2,7 @@ using Microsoft.Data.Sqlite;
 
 using SQLitePCL;
 
-using System.Data.Common;
 using System.Diagnostics;
-
-using TORM;
 
 using Xunit;
 
@@ -234,34 +231,34 @@ public sealed class SqliteNativeCommandTests
     public async Task BulkFailureAndCancellationRespectTransactions(int operation)
     {
         foreach (var driver in new[] { false, true })
-        foreach (var callerTransaction in new[] { false, true })
-        foreach (var cancel in new[] { false, true })
-        {
-            var provider = new SqliteProvider();
-            await using var ado = new SqliteComparisonAdo(provider, driver);
-            await CreateTable(ado);
-            await ado.ExecuteNonQueryAsync("INSERT INTO native_values VALUES(1, 'before'), (2, 'before')");
-            if (callerTransaction) await ado.BeginTransactionAsync();
-            using var cancellation = new CancellationTokenSource();
-            var seen = 0;
-            ado.Aop.OnLogExecuting = (_, _) => { if (cancel && ++seen == 2) cancellation.Cancel(); };
-            var rows = Enumerable.Range(0, BatchSize).Select(index => new SqliteNativeProbeRow
-            {
-                Id = index + (operation == 3 ? 3 : 1),
-                Value = index == 1 && !cancel ? double.NaN : "changed"
-            }).ToArray();
-            if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ExecuteWrite(ado, provider, operation, rows, cancellation.Token));
-            else await Assert.ThrowsAsync<InvalidOperationException>(() => ExecuteWrite(ado, provider, operation, rows));
-            ado.Aop.OnLogExecuting = null;
-            if (callerTransaction)
-            {
-                Assert.NotNull(ado.Transaction);
-                await ado.RollbackTransactionAsync();
-            }
-            Assert.Null(ado.Transaction);
-            Assert.Equal(2L, await ado.ExecuteScalarAsync("SELECT COUNT(*) FROM native_values WHERE Value='before'"));
-            await ado.ExecuteNonQueryAsync("INSERT INTO native_values VALUES(9, 'after')");
-        }
+            foreach (var callerTransaction in new[] { false, true })
+                foreach (var cancel in new[] { false, true })
+                {
+                    var provider = new SqliteProvider();
+                    await using var ado = new SqliteComparisonAdo(provider, driver);
+                    await CreateTable(ado);
+                    await ado.ExecuteNonQueryAsync("INSERT INTO native_values VALUES(1, 'before'), (2, 'before')");
+                    if (callerTransaction) await ado.BeginTransactionAsync();
+                    using var cancellation = new CancellationTokenSource();
+                    var seen = 0;
+                    ado.Aop.OnLogExecuting = (_, _) => { if (cancel && ++seen == 2) cancellation.Cancel(); };
+                    var rows = Enumerable.Range(0, BatchSize).Select(index => new SqliteNativeProbeRow
+                    {
+                        Id = index + (operation == 3 ? 3 : 1),
+                        Value = index == 1 && !cancel ? double.NaN : "changed"
+                    }).ToArray();
+                    if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ExecuteWrite(ado, provider, operation, rows, cancellation.Token));
+                    else await Assert.ThrowsAsync<InvalidOperationException>(() => ExecuteWrite(ado, provider, operation, rows));
+                    ado.Aop.OnLogExecuting = null;
+                    if (callerTransaction)
+                    {
+                        Assert.NotNull(ado.Transaction);
+                        await ado.RollbackTransactionAsync();
+                    }
+                    Assert.Null(ado.Transaction);
+                    Assert.Equal(2L, await ado.ExecuteScalarAsync("SELECT COUNT(*) FROM native_values WHERE Value='before'"));
+                    await ado.ExecuteNonQueryAsync("INSERT INTO native_values VALUES(9, 'after')");
+                }
     }
 
     /// <summary>原生批次完成后延迟外键才在提交时失败，六个入口都必须保留约束错误且不留下部分数据。</summary>

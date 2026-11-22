@@ -1,7 +1,8 @@
-using System.Data.Common;
-
 using Npgsql;
+
 using NpgsqlTypes;
+
+using System.Data.Common;
 
 using Xunit;
 

@@ -1,7 +1,5 @@
 using System.Text.Json.Serialization;
 
-using TORM;
-
 namespace TGateway.Test.OrmTest.SqliteNative;
 
 /// <summary>以实际强类型实体覆盖列解析、可空处理、ORM 转换、JSON 列及驱动绑定的完整组合。</summary>
