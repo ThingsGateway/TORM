@@ -127,8 +127,8 @@ public sealed class SqliteDbBind : DbBindBase
     private string ReadString(DbDataReader reader, int ordinal, int storageType)
         => storageType == raw.SQLITE_TEXT ? reader.GetString(ordinal) : (string)ConvertToClrValue(reader.GetValue(ordinal), typeof(string))!;
 
-    /// <summary>短日期文本在当前行内解码到栈缓冲，保留通用日期解析规则；其它存储形态仍交给原转换。</summary>
-    private static DateTime ReadDateTime(DbDataReader reader, int ordinal, int storageType)
+    /// <summary>短日期文本在当前行内解码到栈缓冲，按连接合同恢复种类；其它存储形态沿用通用解析规则。</summary>
+    private DateTime ReadDateTime(DbDataReader reader, int ordinal, int storageType)
     {
         if (storageType == raw.SQLITE_TEXT && reader is SqliteDataReader sqlite)
         {
@@ -139,10 +139,10 @@ public sealed class SqliteDbBind : DbBindBase
                 var bytes = MemoryMarshal.CreateReadOnlySpan(in encoded.GetPinnableReference(), byteCount);
                 Span<char> text = stackalloc char[128];
                 var length = Encoding.UTF8.GetChars(bytes, text);
-                return ParseDateTime(text[..length]);
+                return NormalizeDateTimeKind(ParseDateTime(text[..length]), UnspecifiedDateTimeKind);
             }
         }
-        return reader.GetValue(ordinal).ToDateTime();
+        return NormalizeDateTimeKind(reader.GetValue(ordinal).ToDateTime(), UnspecifiedDateTimeKind);
     }
 
     /// <summary>使用当前文化和相同的日期格式顺序解析，UTC 后缀只指定 Kind，不改变墙钟值。</summary>

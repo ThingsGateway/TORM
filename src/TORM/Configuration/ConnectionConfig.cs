@@ -27,6 +27,9 @@ public class ConnectionConfig
     /// </summary>
     public bool EnumAsString { get; set; }
 
+    /// <summary>为数据库读回的无时区时间指定种类，只补标记、不换算时间；为空时保留驱动结果。</summary>
+    public DateTimeKind? UnspecifiedDateTimeKind { get; set; }
+
     /// <summary>
     /// 命令超时时间（秒），默认30秒。设为0表示不限制。
     /// </summary>

@@ -15,7 +15,7 @@ namespace TORM;
 public abstract class DbBindBase
 {
     /// <summary>无客户端状态的赋值计划按列元数据共享；弱键允许失效的实体元数据释放，不持有读取器或行值。</summary>
-    private static readonly ConditionalWeakTable<EntityColumnInfo, ConcurrentDictionary<Type, Action<DbDataReader, object, int>>> TypedColumnReaders = new();
+    private static readonly ConditionalWeakTable<EntityColumnInfo, ConcurrentDictionary<(Type FieldType, DateTimeKind? Kind), Action<DbDataReader, object, int>>> TypedColumnReaders = new();
 
     /// <summary>提供程序明确保证结果列的 CLR 类型不会跨行变化时，才能依据结果集元数据选择读取方法。</summary>
     protected virtual bool HasFixedFieldTypes => false;
@@ -46,21 +46,22 @@ public abstract class DbBindBase
             return null;
 
         var readers = TypedColumnReaders.GetValue(column, static _ => new());
-        if (readers.TryGetValue(fieldType, out var existing))
+        var key = (fieldType, type == typeof(DateTime) ? UnspecifiedDateTimeKind : null);
+        if (readers.TryGetValue(key, out var existing))
             return existing;
         lock (readers)
         {
-            if (readers.TryGetValue(fieldType, out existing))
+            if (readers.TryGetValue(key, out existing))
                 return existing;
-            var read = CompileColumnReader(column, method, type);
-            readers[fieldType] = read;
+            var read = CompileColumnReader(column, method, type, key.Item2);
+            readers[key] = read;
             return read;
         }
     }
 
-    /// <summary>生成读取、空值分支及属性赋值；数值和枚举不会经过 object 中转。</summary>
+    /// <summary>生成读取、日期种类恢复、空值分支及属性赋值；值类型不会经过 object 中转。</summary>
     [RequiresDynamicCode("类型化物化计划仅在支持动态代码的运行时编译。")]
-    private static Action<DbDataReader, object, int> CompileColumnReader(EntityColumnInfo column, string method, Type valueType)
+    private static Action<DbDataReader, object, int> CompileColumnReader(EntityColumnInfo column, string method, Type valueType, DateTimeKind? kind)
     {
         var reader = Expression.Parameter(typeof(DbDataReader), "reader");
         var entity = Expression.Parameter(typeof(object), "entity");
@@ -81,6 +82,11 @@ public abstract class DbBindBase
         };
         var call = getValue.Body is UnaryExpression conversion ? (MethodCallExpression)conversion.Operand : (MethodCallExpression)getValue.Body;
         Expression value = Expression.Call(reader, call.Method, ordinal);
+        if (valueType == typeof(DateTime) && kind.HasValue)
+        {
+            Expression<Func<DateTime, DateTimeKind?, DateTime>> normalize = (date, dateKind) => NormalizeDateTimeKind(date, dateKind);
+            value = Expression.Call(((MethodCallExpression)normalize.Body).Method, value, Expression.Constant(kind, typeof(DateTimeKind?)));
+        }
         if (value.Type != valueType) value = Expression.Convert(value, valueType);
         if (value.Type != column.PropertyType) value = Expression.Convert(value, column.PropertyType);
         Expression<Func<DbDataReader, int, bool>> isDbNull = (source, index) => source.IsDBNull(index);
@@ -109,6 +115,13 @@ public abstract class DbBindBase
 
     /// <summary>是否将枚举类型存储为字符串。</summary>
     public bool EnumAsString { get; set; }
+
+    /// <summary>声明无时区数据库时间的读取语义，已有 UTC 或本地时间标记保持不变。</summary>
+    public DateTimeKind? UnspecifiedDateTimeKind { get; set; }
+
+    /// <summary>恢复数据库未保存的时间种类，保留原始 Tick，避免按宿主本地时区二次换算。</summary>
+    protected static DateTime NormalizeDateTimeKind(DateTime value, DateTimeKind? kind)
+        => value.Kind == DateTimeKind.Unspecified && kind.HasValue ? DateTime.SpecifyKind(value, kind.Value) : value;
 
     /// <summary>获取 JSON 列使用的数据库类型名称。</summary>
     public virtual string GetJsonDbTypeName() => "TEXT";
@@ -192,10 +205,12 @@ public abstract class DbBindBase
         if (value == null || value == DBNull.Value)
             return null;
 
+        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (type == typeof(DateTime))
+            return NormalizeDateTimeKind(value is DateTime dateTime ? dateTime : value.ToDateTime(), UnspecifiedDateTimeKind);
+
         if (value.GetType() == targetType)
             return value;
-
-        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
 
         if (type.IsEnum)
         {

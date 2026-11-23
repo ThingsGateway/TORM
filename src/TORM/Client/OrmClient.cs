@@ -87,6 +87,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         ConnectionConfig = config;
         DbProvider = DbProviderFactory.Create(config.DatabaseType);
         DbProvider.DbBind.EnumAsString = config.EnumAsString;
+        DbProvider.DbBind.UnspecifiedDateTimeKind = config.UnspecifiedDateTimeKind;
         Ado = DbProvider.CreateAdo(config);
         _allConfigs = [config];
         _isChildClient = false;
@@ -114,6 +115,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         ConnectionConfig = primaryConfig;
         DbProvider = DbProviderFactory.Create(primaryConfig.DatabaseType);
         DbProvider.DbBind.EnumAsString = primaryConfig.EnumAsString;
+        DbProvider.DbBind.UnspecifiedDateTimeKind = primaryConfig.UnspecifiedDateTimeKind;
         Ado = DbProvider.CreateAdo(primaryConfig);
         _allConfigs = new List<ConnectionConfig>(configs);
         _isChildClient = false;
@@ -153,6 +155,7 @@ public partial class OrmClient : IAsyncDisposable, IDisposable
         ConnectionConfig = config;
         DbProvider = DbProviderFactory.Create(config.DatabaseType);
         DbProvider.DbBind.EnumAsString = config.EnumAsString;
+        DbProvider.DbBind.UnspecifiedDateTimeKind = config.UnspecifiedDateTimeKind;
         Ado = DbProvider.CreateAdo(config);
         _allConfigs = [config];
         _isChildClient = isChild;

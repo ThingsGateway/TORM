@@ -1179,6 +1179,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var (projectionSql, projectionParameters) = await execution.BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
         var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
         var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        if (typeof(TColumn) == typeof(DateTime))
+            return _dbProvider.DbBind.ConvertToClrValue(result, typeof(TColumn)) is TColumn time ? time : null;
         return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
     }
 
@@ -1194,6 +1196,8 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         var (projectionSql, projectionParameters) = await execution.BuildExecutionSqlAsync(cancellationToken).ConfigureAwait(false);
         var (sql, parameters) = ToSqlString(projectionSql, projectionParameters);
         var result = await _ado.ExecuteScalarAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        if (typeof(TColumn) == typeof(DateTime))
+            return _dbProvider.DbBind.ConvertToClrValue(result, typeof(TColumn)) is TColumn time ? time : null;
         return result is null or DBNull ? null : result.ChangeTypeEx(typeof(TColumn)) is TColumn typed ? typed : null;
     }
 

@@ -203,7 +203,9 @@ public partial class OrmQueryableProvider<T> where T : class
                         if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
                             continue;
                         var targetType = castType ?? _targetType;
-                        if (targetType != null && entity.GetType() != targetType)
+                        if (targetType != null && (Nullable.GetUnderlyingType(targetType) ?? targetType) == typeof(DateTime))
+                            entity = _source._dbProvider.DbBind.ConvertToClrValue(entity, targetType)!;
+                        else if (targetType != null && entity.GetType() != targetType)
                             entity = entity.ChangeTypeEx(targetType);
                         result.Add((TTarget)entity!);
                     }
@@ -259,7 +261,9 @@ public partial class OrmQueryableProvider<T> where T : class
                     if (entity is DBNull && _source._aggregateFunction is not null and not "COUNT")
                         continue;
                     var targetType = castType ?? _targetType;
-                    if (targetType != null && entity.GetType() != targetType)
+                    if (targetType != null && (Nullable.GetUnderlyingType(targetType) ?? targetType) == typeof(DateTime))
+                        entity = _source._dbProvider.DbBind.ConvertToClrValue(entity, targetType)!;
+                    else if (targetType != null && entity.GetType() != targetType)
                         entity = entity.ChangeTypeEx(targetType);
                     yield return (TTarget)entity;
                 }

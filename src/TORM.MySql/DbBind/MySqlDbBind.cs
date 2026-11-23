@@ -150,10 +150,12 @@ public sealed class MySqlDbBind : DbBindBase
         if (value == null || value == DBNull.Value)
             return null;
 
+        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (type == typeof(DateTime))
+            return NormalizeDateTimeKind((DateTime)Convert.ChangeType(value, type), UnspecifiedDateTimeKind);
+
         if (value.GetType() == targetType)
             return value;
-
-        var type = Nullable.GetUnderlyingType(targetType) ?? targetType;
 
         if (value.GetType() == type)
             return value;
