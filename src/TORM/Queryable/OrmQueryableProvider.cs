@@ -7,8 +7,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-using TouchSocket.Core;
-
 using TUtility.Json.Extension;
 
 namespace TORM;
@@ -321,7 +319,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             if (!_entityInfo.ParameterColumnKeys.TryGetValue(columnName, out var col))
                 throw new InvalidOperationException($"Column {columnName} is not mapped to any property");
 
-            if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
+            if (_aggregateFunction == "AVG" && IsInteger(col.PropertyType))
             {
                 sb.Append(_dbProvider.GetCastToDoubleExpression(_dbProvider.QuoteName(col.ColumnName)));
             }
@@ -491,7 +489,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             var columnName = _selectColumns.First();
             if (_entityInfo.ParameterColumnKeys.TryGetValue(columnName, out var col))
             {
-                if (_aggregateFunction == "AVG" && col.PropertyType.IsInteger())
+                if (_aggregateFunction == "AVG" && IsInteger(col.PropertyType))
                 {
                     sb.Append(_dbProvider.GetCastToDoubleExpression(_dbProvider.QuoteName(col.ColumnName)));
                 }
@@ -761,7 +759,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             if (_selectColumns?.Count != 1 || !_entityInfo.ParameterColumnKeys.TryGetValue(_selectColumns.First(), out var info))
                 throw new InvalidOperationException("Aggregate query requires a single mapped column.");
             column = _dbProvider.QuoteName(info.ColumnName);
-            if (_aggregateFunction == "AVG" && info.PropertyType.IsInteger())
+            if (_aggregateFunction == "AVG" && IsInteger(info.PropertyType))
                 column = _dbProvider.GetCastToDoubleExpression(column);
         }
         return $"SELECT {_aggregateFunction}({column}) FROM ({input}) AS _torm_aggregate";
@@ -1345,8 +1343,16 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
         {
             var keys = _entityInfo.PrimaryKeys.Select(key =>
                 key.PropertyInfo.GetValueFast(rows[^1])?.ToSystemTextJsonString(false) ?? "null").ToArray();
-            using var json = new OrmCursorPosition(lastTable!, signature, keys).ToSystemTextJsonUtf8Bytes(false);
-            next = Convert.ToBase64String(json.Span);
+            var json = OrmCursorBufferPool.Shared.Get();
+            try
+            {
+                new OrmCursorPosition(lastTable!, signature, keys).WriteSystemTextJson(json, false);
+                next = Convert.ToBase64String(json.WrittenSpan);
+            }
+            finally
+            {
+                OrmCursorBufferPool.Shared.Return(json);
+            }
         }
         return new CursorPage<T>(rows, next, hasMore);
     }
@@ -1532,6 +1538,11 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             yield return entity;
         }
     }
+
+    /// <summary>识别 AVG 需要转浮点计算的八种整数类型，不包括枚举和可空包装。</summary>
+    private static bool IsInteger(Type type) => type == typeof(sbyte) || type == typeof(byte)
+        || type == typeof(short) || type == typeof(ushort) || type == typeof(int) || type == typeof(uint)
+        || type == typeof(long) || type == typeof(ulong);
 
     /// <summary>
     /// 是否使用参数化查询
