@@ -337,6 +337,7 @@ public class OrmDeletableTests : OrmTestBase
 
     #region Deletable - Multiple Where Clauses
 
+    /// <summary>组合删除保留年龄参数与布尔真值谓词，防止任一条件被遗漏或错误合并。</summary>
     [Theory]
     [MemberData(nameof(AllDbTypes))]
     public void Deletable_MultipleWhere_CombinedWithAnd(DatabaseType dbType)
@@ -347,8 +348,10 @@ public class OrmDeletableTests : OrmTestBase
             .Where(x => x.IsActive)
             .ToSql();
 
-        Assert.Contains("AND", sql);
-        Assert.Equal(2, parameters.Count);
+        var parameter = Assert.Single(parameters);
+        Assert.Equal(20, parameter.Value);
+        Assert.Contains($"{db.DbProvider.QuoteName("Age")} > {parameter.Key}", sql);
+        Assert.Contains($"AND ({db.DbProvider.QuoteName("IsActive")} = {db.DbProvider.DbBind.FormatSqlValue(true)})", sql);
     }
 
     [Theory]

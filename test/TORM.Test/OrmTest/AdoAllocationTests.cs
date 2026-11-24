@@ -7,7 +7,8 @@ namespace TGateway.Test.OrmTest;
 /// <summary>保护已打开连接和复用命令的分配预算，防止逐行重建任务与 AOP 捕获委托。</summary>
 public sealed class AdoAllocationTests
 {
-    /// <summary>真实 SQLite 同步完成路径预热后，连接复用不应创建任务，写入只承担驱动本身的分配。</summary>
+    /// <summary>真实 SQLite 同步完成路径预热后，连接复用和复用命令保持稳定的分配预算。</summary>
+    /// <remarks>调试构建允许连接调用的八十八字节状态机和每次复用命令六百四十字节；优化构建保留原分配预算。</remarks>
     [Fact]
     public async Task OpenConnectionAndReusedCommand_StayWithinAllocationBudget()
     {
@@ -41,8 +42,16 @@ public sealed class AdoAllocationTests
             await ado.ExecuteNonQueryAsync(command, parameters);
         var commandBytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.True(connectionBytes < 4_096, $"Connection reuse allocated {connectionBytes} bytes.");
-        Assert.True(commandBytes < 5_000_000, $"Reused commands allocated {commandBytes} bytes.");
+#if DEBUG
+        const long connectionAllocationBudget = 20_000L * 88 + 4_096;
+        const long commandAllocationBudget = 6_400_000;
+#else
+        const long connectionAllocationBudget = 4_096;
+        const long commandAllocationBudget = 5_000_000;
+#endif
+        TestContext.Current.TestOutputHelper!.WriteLine($"Connection reuse allocated {connectionBytes} bytes; reused commands allocated {commandBytes} bytes.");
+        Assert.True(connectionBytes < connectionAllocationBudget, $"Connection reuse allocated {connectionBytes} bytes.");
+        Assert.True(commandBytes < commandAllocationBudget, $"Reused commands allocated {commandBytes} bytes.");
         Assert.Equal("sample", await ado.ExecuteScalarAsync("SELECT Value FROM allocation_rows WHERE Id=1"));
     }
 }

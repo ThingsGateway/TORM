@@ -220,24 +220,26 @@ public class OrmQueryableTests : OrmTestBase
         Assert.Contains("IS NOT NULL", sql);
     }
 
+    /// <summary>正布尔谓词使用当前方言的真值字面量，不额外占用绑定参数。</summary>
     [Theory]
     [MemberData(nameof(AllDbTypes))]
     public void Queryable_Where_Expression_BoolMember_True(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var (sql, parameters) = db.Queryable<TestUser>().Where(x => x.IsActive).ToSql();
-        Assert.Contains(db.DbProvider.QuoteName("IsActive"), sql);
-        Assert.Single(parameters);
+        Assert.Contains($"{db.DbProvider.QuoteName("IsActive")} = {db.DbProvider.DbBind.FormatSqlValue(true)}", sql);
+        Assert.Empty(parameters);
     }
 
+    /// <summary>反布尔谓词必须比较同一列的假值，不能丢失否定语义或新增参数。</summary>
     [Theory]
     [MemberData(nameof(AllDbTypes))]
     public void Queryable_Where_Expression_BoolMember_Not(DatabaseType dbType)
     {
         using var db = CreateNoConnectionStringClient(dbType);
         var (sql, parameters) = db.Queryable<TestUser>().Where(x => !x.IsActive).ToSql();
-        Assert.Contains(db.DbProvider.QuoteName("IsActive"), sql);
-        Assert.Single(parameters);
+        Assert.Contains($"{db.DbProvider.QuoteName("IsActive")} = {db.DbProvider.DbBind.FormatSqlValue(false)}", sql);
+        Assert.Empty(parameters);
     }
 
     [Theory]
@@ -908,6 +910,7 @@ public class OrmQueryableTests : OrmTestBase
         Assert.Contains("1=0", sql);
     }
 
+    /// <summary>多个筛选条件保留合取关系，只有年龄与模糊匹配值需要参数化。</summary>
     [Theory]
     [MemberData(nameof(AllDbTypes))]
     public void Queryable_Where_MultipleWhereClauses_CombinedWithAnd(DatabaseType dbType)
@@ -919,8 +922,12 @@ public class OrmQueryableTests : OrmTestBase
             .Where(x => x.Name!.Contains("test"))
             .ToSql();
 
-        Assert.Contains("AND", sql);
-        Assert.Equal(3, parameters.Count);
+        Assert.Equal(2, parameters.Count);
+        var ageParameter = Assert.Single(parameters, parameter => Equals(parameter.Value, 20));
+        var nameParameter = Assert.Single(parameters, parameter => Equals(parameter.Value, "%test%"));
+        Assert.Contains($"{db.DbProvider.QuoteName("Age")} > {ageParameter.Key}", sql);
+        Assert.Contains($"AND ({db.DbProvider.QuoteName("IsActive")} = {db.DbProvider.DbBind.FormatSqlValue(true)})", sql);
+        Assert.Contains($"AND ({db.DbProvider.QuoteName("user_name")} LIKE {nameParameter.Key}", sql);
     }
 
     [Theory]
