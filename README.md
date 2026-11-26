@@ -16,6 +16,8 @@
 
 </div>
 
+开发手册：[中文](https://common.thingsgateway.cn/docs/orm/) · [English](https://common.thingsgateway.cn/en/docs/orm/) · [快速开始](https://common.thingsgateway.cn/docs/orm/quickstart/) · [性能与基准](https://common.thingsgateway.cn/docs/orm/performance/) · [API 参考](https://common.thingsgateway.cn/docs/orm/reference/)。
+
 ---
 
 ## 中文
@@ -28,8 +30,9 @@ TORM 是一个为 .NET 平台设计的轻量级、高性能数据访问组件。
 
 #### 🚀 高性能设计
 - **AOT**：支持AOT编译
-- **表达式树解析**：高效的 LINQ 表达式到 SQL 转换
-- **批量操作优化**：支持 BulkCopy 高性能批量插入/更新
+- **按需查询**：表达式转 SQL，支持列投影、数据库聚合、游标分页和异步逐行读取
+- **原生批量传输**：SQL Server `SqlBulkCopy`、PostgreSQL binary `COPY`、MySQL `MySqlBulkCopy`；SQLite 复用事务、语句和参数
+- **减少重复工作**：缓存实体元数据、复用读取列映射，按实际变化限定更新列
 
 #### 🗄️ 多数据库支持
 
@@ -121,6 +124,8 @@ using var reader = client.Query("SELECT server_version() AS version");
 Native/WebSocket 的真实异步和取消能力由 `client.Capabilities` 明确报告；客户端不会用 `Task.Run` 伪造异步，也不会在协议失败时自动切换 transport。
 
 ### 📊 性能测试
+
+代表性负载中，SQLite 插入一万条为 **26.67 ms**，累计托管分配比 EF Core + BulkExtensions 减少 **80.6%**；SQL Server 选列更新一万条为 **71.17 ms**，耗时减少 **60.4%**。这些数字来自下述历史短测；完整环境、未领先场景及接口选择见 [性能与基准](https://common.thingsgateway.cn/docs/orm/performance/)。
 
 以下为 **2026-11-22 固定 CRUD 负载的短测结果**。使用本机 SQLite 和 Docker 中的 SQL Server 2022、PostgreSQL 17、MySQL 8.4，环境为 Windows 10、Ryzen 9 5900X、Release / .NET 10.0.15，固定 `DOTNET_TieredCompilation=0`。SQLite 统一使用 WAL + FULL。当前 **1123 项定向回归通过**；Count、投影、流式和分表查询另完成[四库补充入口验证](benchmark/TORM.Benchmark/results/2026-11-22-query-omissions.md)。
 
@@ -475,7 +480,7 @@ Release 构建会生成 NuGet 包并输出到上级 `nupkgs` 目录。
 
 - Docker 集成测试：[test/TORM.Test/README.docker-tests.md](test/TORM.Test/README.docker-tests.md)
 - 当前变更测试矩阵：[test/TORM.Test/TEST_COVERAGE_MATRIX.md](test/TORM.Test/TEST_COVERAGE_MATRIX.md)
-- 官方文档：https://runtime.thingsgateway.cn/
+- 官方文档：https://common.thingsgateway.cn/docs/orm/
 - Gitee：https://gitee.com/ThingsGateway/TORM
 - GitHub：https://github.com/kimdiego2098/ThingsGateway
 - QQ 群：605534569
