@@ -31,37 +31,30 @@ public sealed class IoTdbQueryResult
     public static async Task<IoTdbQueryResult> ReadAsync(SessionDataSet dataSet, CancellationToken cancellationToken = default, int maxRows = DefaultMaxMaterializedRows)
     {
         ArgumentNullException.ThrowIfNull(dataSet);
-        if (maxRows < 1)
-            throw new ArgumentOutOfRangeException(nameof(maxRows), maxRows, "IoTDB materialized row limit must be positive.");
-        var columns = dataSet.GetColumnNames().ToArray();
-        var rows = new List<IReadOnlyDictionary<string, object?>>(Math.Min(maxRows, 1024));
         try
         {
-            while (await dataSet.HasNextAsync().WaitAsync(cancellationToken).ConfigureAwait(false))
+            if (maxRows < 1)
+                throw new ArgumentOutOfRangeException(nameof(maxRows), maxRows, "IoTDB materialized row limit must be positive.");
+            var columns = dataSet.GetColumnNames().ToArray();
+            var columnTypes = dataSet.GetColumnTypes();
+            bool? includesTimestamp = null;
+            var rows = new List<IReadOnlyDictionary<string, object?>>(Math.Min(maxRows, 1024));
+            while (await MoveNextAsync(dataSet, cancellationToken).ConfigureAwait(false))
             {
                 if (rows.Count == maxRows)
                     throw new InvalidOperationException($"IoTDB query returned more than the materialization limit of {maxRows} rows. Use ReadRowsAsync for streaming consumption.");
-                var record = dataSet.Next();
+                var view = ReadCurrentRow(dataSet, columns, columnTypes, ref includesTimestamp);
                 var row = new Dictionary<string, object?>(columns.Length, StringComparer.OrdinalIgnoreCase);
-                var includesTimestamp = columns.Length == record.Values.Count + 1;
                 for (var index = 0; index < columns.Length; index++)
-                {
-                    if (includesTimestamp && index == 0)
-                    {
-                        row[columns[index]] = DateTimeOffset.FromUnixTimeMilliseconds(record.Timestamps).UtcDateTime;
-                        continue;
-                    }
-                    var valueIndex = includesTimestamp ? index - 1 : index;
-                    row[columns[index]] = valueIndex >= 0 && valueIndex < record.Values.Count ? record.Values[valueIndex] : null;
-                }
+                    row[columns[index]] = view.GetValue(index);
                 rows.Add(row);
             }
+            return new IoTdbQueryResult(columns, rows);
         }
         finally
         {
             await dataSet.Close().ConfigureAwait(false);
         }
-        return new IoTdbQueryResult(columns, rows);
     }
 
     /// <summary>
@@ -72,24 +65,17 @@ public sealed class IoTdbQueryResult
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dataSet);
-        var columns = dataSet.GetColumnNames().ToArray();
         try
         {
-            while (await dataSet.HasNextAsync().WaitAsync(cancellationToken).ConfigureAwait(false))
+            var columns = dataSet.GetColumnNames().ToArray();
+            var columnTypes = dataSet.GetColumnTypes();
+            bool? includesTimestamp = null;
+            while (await MoveNextAsync(dataSet, cancellationToken).ConfigureAwait(false))
             {
-                var record = dataSet.Next();
+                var view = ReadCurrentRow(dataSet, columns, columnTypes, ref includesTimestamp);
                 var row = new Dictionary<string, object?>(columns.Length, StringComparer.OrdinalIgnoreCase);
-                var includesTimestamp = columns.Length == record.Values.Count + 1;
                 for (var index = 0; index < columns.Length; index++)
-                {
-                    if (includesTimestamp && index == 0)
-                    {
-                        row[columns[index]] = DateTimeOffset.FromUnixTimeMilliseconds(record.Timestamps).UtcDateTime;
-                        continue;
-                    }
-                    var valueIndex = includesTimestamp ? index - 1 : index;
-                    row[columns[index]] = valueIndex >= 0 && valueIndex < record.Values.Count ? record.Values[valueIndex] : null;
-                }
+                    row[columns[index]] = view.GetValue(index);
                 yield return row;
             }
         }
@@ -105,27 +91,44 @@ public sealed class IoTdbQueryResult
     public static async Task<List<T>> ReadMappedAsync<T>(SessionDataSet dataSet, Func<IReadOnlyList<string>, Func<IoTdbRowView, T>> mapperFactory, CancellationToken cancellationToken = default, int maxRows = DefaultMaxMaterializedRows)
     {
         ArgumentNullException.ThrowIfNull(dataSet);
-        ArgumentNullException.ThrowIfNull(mapperFactory);
-        if (maxRows < 1)
-            throw new ArgumentOutOfRangeException(nameof(maxRows), maxRows, "IoTDB mapped row limit must be positive.");
-        var columns = dataSet.GetColumnNames().ToArray();
-        var mapper = mapperFactory(columns) ?? throw new InvalidOperationException("IoTDB mapped query factory returned no row mapper.");
-        var rows = new List<T>(Math.Min(maxRows, 1024));
         try
         {
-            while (await dataSet.HasNextAsync().WaitAsync(cancellationToken).ConfigureAwait(false))
+            ArgumentNullException.ThrowIfNull(mapperFactory);
+            if (maxRows < 1)
+                throw new ArgumentOutOfRangeException(nameof(maxRows), maxRows, "IoTDB mapped row limit must be positive.");
+            var columns = dataSet.GetColumnNames().ToArray();
+            var columnTypes = dataSet.GetColumnTypes();
+            bool? includesTimestamp = null;
+            var mapper = mapperFactory(columns) ?? throw new InvalidOperationException("IoTDB mapped query factory returned no row mapper.");
+            var rows = new List<T>(Math.Min(maxRows, 1024));
+            while (await MoveNextAsync(dataSet, cancellationToken).ConfigureAwait(false))
             {
                 if (rows.Count == maxRows)
                     throw new InvalidOperationException($"IoTDB query returned more than the mapped row limit of {maxRows} rows.");
-                var record = dataSet.Next();
-                rows.Add(mapper(new IoTdbRowView(columns, record.Values, record.Timestamps)));
+                rows.Add(mapper(ReadCurrentRow(dataSet, columns, columnTypes, ref includesTimestamp)));
             }
+            return rows;
         }
         finally
         {
             await dataSet.Close().ConfigureAwait(false);
         }
-        return rows;
+    }
+
+    /// <summary>原生抓取不接受取消令牌；在抓取前后检查取消，等待在途抓取结束后才允许关闭和归还客户端。</summary>
+    internal static async Task<bool> MoveNextAsync(SessionDataSet dataSet, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var hasNext = await dataSet.HasNextAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return hasNext;
+    }
+
+    /// <summary>直接借用原生序号读取；独立时间列的元数据为 INT64、对象类型为 DateTime，只在首行判定一次。</summary>
+    private static IoTdbRowView ReadCurrentRow(SessionDataSet dataSet, string[] columns, IReadOnlyList<string> columnTypes, ref bool? includesTimestamp)
+    {
+        includesTimestamp ??= columns.Length > 0 && columnTypes[0] == "INT64" && dataSet.GetObjectByIndex(1) is DateTime;
+        return new IoTdbRowView(columns, columnTypes, dataSet, includesTimestamp.Value);
     }
 }
 
@@ -136,20 +139,20 @@ public readonly struct IoTdbRowView
 {
     /// <summary>查询共享列名。</summary>
     private readonly IReadOnlyList<string> _columns;
-    /// <summary>Native 行非时间值。</summary>
-    private readonly IReadOnlyList<object?> _values;
-    /// <summary>Native 行时间戳。</summary>
-    private readonly long _timestamp;
-    /// <summary>查询结果第一列是否由 Native 时间戳补充。</summary>
+    /// <summary>查询共享的原生字段类型，普通 TIMESTAMP 字段仍以整数毫秒返回。</summary>
+    private readonly IReadOnlyList<string> _columnTypes;
+    /// <summary>仅在当前映射调用期间借用的原生游标，不转移关闭责任。</summary>
+    private readonly SessionDataSet _dataSet;
+    /// <summary>首列是否为原生独立时间，普通整数和时间类型字段不使用此转换。</summary>
     private readonly bool _includesTimestamp;
 
     /// <summary>创建仅在当前 mapper 调用期间有效的行视图。</summary>
-    internal IoTdbRowView(IReadOnlyList<string> columns, IReadOnlyList<object?> values, long timestamp)
+    internal IoTdbRowView(IReadOnlyList<string> columns, IReadOnlyList<string> columnTypes, SessionDataSet dataSet, bool includesTimestamp)
     {
         _columns = columns;
-        _values = values;
-        _timestamp = timestamp;
-        _includesTimestamp = columns.Count == values.Count + 1;
+        _columnTypes = columnTypes;
+        _dataSet = dataSet;
+        _includesTimestamp = includesTimestamp;
     }
 
     /// <summary>按结果列序号读取时间戳或字段值。</summary>
@@ -157,9 +160,22 @@ public readonly struct IoTdbRowView
     {
         if ((uint)ordinal >= (uint)_columns.Count)
             throw new IndexOutOfRangeException($"IoTDB column ordinal {ordinal} is outside the current row.");
+        var nativeOrdinal = ordinal + 1;
         if (_includesTimestamp && ordinal == 0)
-            return DateTimeOffset.FromUnixTimeMilliseconds(_timestamp).UtcDateTime;
-        var valueIndex = _includesTimestamp ? ordinal - 1 : ordinal;
-        return valueIndex >= 0 && valueIndex < _values.Count ? _values[valueIndex] : null;
+            return DateTimeOffset.FromUnixTimeMilliseconds(_dataSet.GetLongByIndex(nativeOrdinal)).UtcDateTime;
+        if (_dataSet.IsNullByIndex(nativeOrdinal))
+            return null;
+        return _columnTypes[ordinal] switch
+        {
+            "BOOLEAN" => _dataSet.GetBooleanByIndex(nativeOrdinal),
+            "INT32" => _dataSet.GetIntByIndex(nativeOrdinal),
+            "INT64" or "TIMESTAMP" => _dataSet.GetLongByIndex(nativeOrdinal),
+            "FLOAT" => _dataSet.GetFloatByIndex(nativeOrdinal),
+            "DOUBLE" => _dataSet.GetDoubleByIndex(nativeOrdinal),
+            "TEXT" or "STRING" => _dataSet.GetStringByIndex(nativeOrdinal),
+            "BLOB" => _dataSet.GetBlobByIndex(nativeOrdinal)?.Data,
+            "DATE" => _dataSet.GetDateByIndex(nativeOrdinal),
+            _ => throw new NotSupportedException($"IoTDB Native column type '{_columnTypes[ordinal]}' is not supported.")
+        };
     }
 }

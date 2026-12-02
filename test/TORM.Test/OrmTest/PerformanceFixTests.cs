@@ -1,7 +1,3 @@
-using Apache.IoTDB.DataStructure;
-
-using System.Runtime.CompilerServices;
-
 using TORM.IoTDB;
 using TORM.TaosData;
 
@@ -287,14 +283,15 @@ public sealed class PerformanceFixTests : OrmTestBase
     }
 
     /// <summary>
-    /// 验证 IoTDB 物化入口拒绝非正行数上限，避免在读取前进入无界路径。
+    /// 验证 IoTDB 物化入口拒绝非正行数上限，并通过完整原生夹具核对客户端归还。
     /// </summary>
     [Fact]
     public async Task IoTdbQueryResult_NonPositiveMaterializationLimit_IsRejectedBeforeRead()
     {
-        var dataSet = (SessionDataSet)RuntimeHelpers.GetUninitializedObject(typeof(SessionDataSet));
+        using var fixture = await IoTdbTests.IoTdbDataSetFixture.CreateAsync(["value"], false);
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => IoTdbQueryResult.ReadAsync(dataSet, maxRows: 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => IoTdbQueryResult.ReadAsync(fixture.DataSet, maxRows: 0));
+        Assert.Equal(1, fixture.ReturnedClients);
         Assert.Equal(100_000, IoTdbQueryResult.DefaultMaxMaterializedRows);
     }
 

@@ -283,7 +283,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         using var dataSet = await _pool.ExecuteQueryStatementAsync("SHOW DATABASES").ConfigureAwait(false);
         try
         {
-            while (await dataSet.HasNextAsync().WaitAsync(cancellationToken).ConfigureAwait(false))
+            while (await IoTdbQueryResult.MoveNextAsync(dataSet, cancellationToken).ConfigureAwait(false))
             {
                 var values = dataSet.Next().Values;
                 if (values.Any(value => string.Equals(value?.ToString(), database, StringComparison.Ordinal)))
