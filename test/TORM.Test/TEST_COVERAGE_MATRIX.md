@@ -1,7 +1,5 @@
 # TORM 当前变更测试矩阵
 
-最新全部 Git 更改复审验证（2026-10-31）：net10.0 使用 `Category!=ExternalDatabase` 执行项目级测试，4001 项通过、0 失败、0 跳过，包含 SQLite、MySQL、PostgreSQL、SQL Server 真实回归；最终定向 156 项全部通过，已包含在完整回归中，不重复累加。本轮新增游标/时间桶参数重名及 SQLite 清空表别名的 18 个实例；修复前 SQLite 边界集合真实复现 3 失败、3 通过。首次四库定向有 15 项因 SQL Server 夹具未预建测试库失败，修正夹具准备后同一套定向全部通过，失败记录保留。net8.0 核心及四个关系型实现库构建均为 0 警告、0 错误。详细修复、14 项性能实测和验证边界维护在 [分表审查与优化报告第 15 节](E:/tgall/src/TORM/TORM分表审查与优化方案.md)。QuestDB、IoTDB、TDengine 的外部服务测试不在本轮执行范围。
-
 | 变更范围 | 直接覆盖测试 |
 |---|---|
 | `IDbProvider`、MySQL/PostgreSQL/SQL Server 标识符长度 | `IdentifierPolicy_AllProviders_EnforcesCurrentContract` |

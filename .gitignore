@@ -364,3 +364,8 @@ FodyWeavers.xsd
 /TORM功能审计与演进方案.md
 /TORM分表审查与优化方案.md
 /benchmark/TORM.Benchmark/results
+
+# 内部审查、验收与过程记录只保留在本地，不纳入版本控制。
+**/.codex-temp/
+**/.manual-facts/
+**/.impeccable/review/
