@@ -1,4 +1,4 @@
-﻿
+
 
 using Npgsql;
 
@@ -13,6 +13,17 @@ namespace TORM;
 /// </summary>
 public sealed class PostgreSqlProvider : IDbProvider
 {
+    /// <inheritdoc/>
+    public string WithDatabase(string connectionString, string databaseName) => new NpgsqlConnectionStringBuilder(connectionString) { Database = databaseName }.ConnectionString;
+
+    /// <summary>校验 PostgreSQL 的主机列表和端口。</summary>
+    public void ValidateConnectionString(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        ConnectionStringValidation.ValidateHostList(builder.Host, "localhost");
+        ConnectionStringValidation.ValidatePort(builder.Port, 5432);
+    }
+
     /// <summary>PostgreSQL 会话建议锁按数据库、当前 schema 及逻辑表隔离，事务提交前持续持有。</summary>
     public Task<IAsyncDisposable> AcquireSplitTableWriteLockAsync(AdoProvider ado, string baseTableName, CancellationToken cancellationToken)
     {

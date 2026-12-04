@@ -507,13 +507,7 @@ internal sealed class ExpressionToSqlVisitor
     /// <summary>
     /// 转义LIKE模式中的转义符和通配符，使字面值保持字面匹配语义。
     /// </summary>
-    private static string EscapeLikePattern(string value)
-    {
-        return value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
-    }
+    private string EscapeLikePattern(string value) => _dbProvider.SqlBuilder.EscapeLikePattern(value);
 
     private bool TryVisitMethodCall(MethodCallExpression node, bool negated, [NotNullWhen(true)] out string? sql)
     {

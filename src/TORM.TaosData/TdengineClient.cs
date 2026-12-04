@@ -51,6 +51,28 @@ public sealed class TdengineClient : IDisposable
         return new TdengineRowReader(requestId.HasValue ? _client.Query(sql, requestId.Value) : _client.Query(sql));
     }
 
+    /// <summary>逐行物化指定上限的查询结果；读前读后观察取消，释放仍由同步调用完整持有。</summary>
+    public DbQueryResult QueryRows(string sql, int maxRows, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var reader = Query(sql);
+        cancellationToken.ThrowIfCancellationRequested();
+        var columns = reader.Columns.Select(column => column.Name).ToArray();
+        var rows = new List<IReadOnlyList<object?>>(Math.Min(maxRows, 256));
+        while (rows.Count < maxRows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!reader.Read()) break;
+            cancellationToken.ThrowIfCancellationRequested();
+            var values = new object?[columns.Length];
+            for (var index = 0; index < values.Length; index++) values[index] = reader.GetValue(index);
+            rows.Add(values);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return new DbQueryResult(columns, rows);
+    }
+
     /// <summary>
     /// 执行只返回一个值的查询；空结果返回 null。
     /// </summary>
@@ -88,6 +110,9 @@ public sealed class TdengineClient : IDisposable
     /// 检查当前固定协议连接是否可用。
     /// </summary>
     public bool CheckHealth() => _disposed == 0 && _client.ConnectionAvailable();
+
+    /// <summary>用最小只读语句验证服务器执行能力，连接可用性探测仍由 CheckHealth 提供。</summary>
+    public void TestConnection() => _ = ExecuteScalar("SELECT 1");
 
     /// <summary>
     /// 释放 Native 连接或 WebSocket 会话。

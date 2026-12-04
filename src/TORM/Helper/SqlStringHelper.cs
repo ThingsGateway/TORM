@@ -1,4 +1,4 @@
-﻿
+
 
 using System.Collections;
 using System.Data.Common;
@@ -29,8 +29,12 @@ namespace TORM
             DbBindBase? dbBind = null)
             => RenderSql(parameterPrefix, sql, null, parameters, dbBind);
 
+        /// <summary>用原生驱动的字面量编码器绑定参数，复用引用和注释扫描；允许参数名不带前缀。</summary>
+        public static string BindParameters(string parameterPrefix, string sql, Dictionary<string, object?> parameters, Func<object?, string> encode)
+            => RenderSql(parameterPrefix, sql, parameters, null, null, encode);
+
         /// <summary>普通字符先排除前缀首字符；实际引用延迟格式化并复用，流式参数在一次渲染内只消费一次。</summary>
-        private static string RenderSql(string parameterPrefix, string sql, Dictionary<string, object?>? values, DbParameter[]? parameters, DbBindBase? dbBind)
+        private static string RenderSql(string parameterPrefix, string sql, Dictionary<string, object?>? values, DbParameter[]? parameters, DbBindBase? dbBind, Func<object?, string>? encode = null)
         {
             var count = values?.Count ?? parameters?.Length ?? 0;
             if (count == 0 || string.IsNullOrEmpty(parameterPrefix))
@@ -68,9 +72,10 @@ namespace TORM
                         continue;
                     }
 
-                    if (TryGetValue(name, values, parameters, out var value))
+                    if (TryGetValue(name, values, parameters, out var value)
+                        || encode != null && values != null && TryGetDictionaryValue<object?>(name[parameterPrefix.Length..], values, out value))
                     {
-                        var rendered = dbBind != null ? dbBind.FormatSqlValue(value) : FormatValue(value);
+                        var rendered = encode != null ? encode(value) : dbBind != null ? dbBind.FormatSqlValue(value) : FormatValue(value);
                         formattedValues ??= new Dictionary<string, string>(values?.Comparer ?? StringComparer.Ordinal);
                         formattedValues.Add(name.ToString(), rendered);
                         sb.Append(rendered);

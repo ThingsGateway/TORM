@@ -1,4 +1,4 @@
-﻿
+
 
 using MySqlConnector;
 
@@ -19,6 +19,12 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     public MySqlDbMaintenance(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
     }
+
+    /// <inheritdoc/>
+    protected override string ObjectMetadataSql => "SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOCATE(LOWER(@keyword), LOWER(TABLE_NAME)) > 0 ORDER BY TABLE_SCHEMA, TABLE_NAME";
+
+    /// <inheritdoc/>
+    protected override string ColumnMetadataPredicate => "TABLE_SCHEMA = DATABASE()";
 
     /// <inheritdoc/>
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)

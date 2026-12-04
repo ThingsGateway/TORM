@@ -1,4 +1,4 @@
-﻿
+
 
 using MySqlConnector;
 
@@ -11,6 +11,17 @@ namespace TORM;
 /// </summary>
 public sealed class MySqlProvider : IDbProvider
 {
+    /// <inheritdoc/>
+    public string WithDatabase(string connectionString, string databaseName) => new MySqlConnectionStringBuilder(connectionString) { Database = databaseName }.ConnectionString;
+
+    /// <summary>校验 MySQL 或 MariaDB 的主机列表和端口。</summary>
+    public void ValidateConnectionString(string connectionString)
+    {
+        var builder = new MySqlConnectionStringBuilder(connectionString);
+        ConnectionStringValidation.ValidateHostList(builder.Server, "localhost");
+        ConnectionStringValidation.ValidatePort(checked((int)builder.Port), 3306);
+    }
+
     /// <summary>数据库右引号的缓存双写文本。</summary>
     private readonly string _escapedRightQuote = "``";
 

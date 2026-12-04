@@ -1,4 +1,4 @@
-﻿
+
 
 using Microsoft.Data.Sqlite;
 
@@ -12,6 +12,15 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteProvider : IDbProvider
 {
+    /// <summary>校验 SQLite 数据源并拒绝可疑的远程 URI 形式。</summary>
+    /// <remarks>通过 TORM SQLite Provider 使用统一的 WAL 和 Synchronous 连接串清洗逻辑。</remarks>
+    public void ValidateConnectionString(string connectionString)
+    {
+        using var connection = new SqliteConnection(SqliteDbMaintenance.CleanConnectionString(connectionString));
+        if (string.IsNullOrWhiteSpace(connection.DataSource) || connection.DataSource.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            throw new FormatException("SQLite data source is invalid.");
+    }
+
     /// <summary>数据库右引号的缓存双写文本。</summary>
     private readonly string _escapedRightQuote = "\"\"";
 

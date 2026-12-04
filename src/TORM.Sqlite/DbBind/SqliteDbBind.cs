@@ -1,4 +1,4 @@
-﻿
+
 
 using Microsoft.Data.Sqlite;
 
@@ -20,6 +20,70 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteDbBind : DbBindBase
 {
+    /// <summary>无类型表达式的数值比较使用 SQLite 原生 REAL 参数，避免 decimal 被文本亲和性排序。</summary>
+    public override object ConvertComparisonValue(object value) => value is decimal number ? (double)number : value;
+
+    /// <inheritdoc/>
+    public override bool HasDynamicResultTypes => true;
+
+    /// <summary>SQLite 声明的日期列按日期语义返回，表达式仍由当前值确定类型。</summary>
+    public override Type GetResultFieldType(DbDataReader reader, int ordinal, DbColumn? column)
+    {
+        var name = column?.DataTypeName?.ToUpperInvariant() ?? string.Empty;
+        return !string.IsNullOrEmpty(column?.BaseColumnName) && GetClrType(name) == typeof(DateTime)
+            ? typeof(DateTime) : base.GetResultFieldType(reader, ordinal, column);
+    }
+
+    /// <summary>仅在 SQLite 空结果报告二进制占位时核对真实列声明，区分无声明列与声明 BLOB 的结构变化。</summary>
+    /// <param name="reader">当前查询读取器，其来源标识由数据库元数据提供。</param>
+    /// <param name="schema">同一次结果在消费行前读取的列元数据。</param>
+    /// <param name="connection">同一次查询已经打开的连接，保持目录与事务视图一致。</param>
+    /// <param name="commandTimeout">沿用当前连接的命令超时预算。</param>
+    /// <param name="cancellationToken">查询取消时同时终止列声明读取。</param>
+    public override async Task<HashSet<int>> GetUntypedResultColumnsAsync(DbDataReader reader, IReadOnlyList<DbColumn> schema, DbConnection connection, int commandTimeout, CancellationToken cancellationToken)
+    {
+        if (reader is not SqliteDataReader || reader.HasRows)
+            return [];
+        var unresolved = new HashSet<int>();
+        var tables = new Dictionary<(string Catalog, string Table), HashSet<string>>();
+        for (var index = 0; index < schema.Count; index++)
+        {
+            var column = schema[index];
+            if (string.IsNullOrEmpty(column.BaseTableName) || string.IsNullOrEmpty(column.BaseColumnName)
+                || !string.Equals(column.DataTypeName, "BLOB", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var table = (Catalog: string.IsNullOrEmpty(column.BaseCatalogName) ? "main" : column.BaseCatalogName, Table: column.BaseTableName);
+            if (!tables.TryGetValue(table, out var untyped))
+            {
+                untyped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var command = connection.CreateCommand();
+                await using var commandScope = command.ConfigureAwait(false);
+                command.CommandTimeout = commandTimeout;
+                command.CommandText = "SELECT name, type FROM pragma_table_xinfo(@table, @schema)";
+                var tableParameter = command.CreateParameter();
+                tableParameter.ParameterName = "@table";
+                tableParameter.Value = table.Table;
+                command.Parameters.Add(tableParameter);
+                var schemaParameter = command.CreateParameter();
+                schemaParameter.ParameterName = "@schema";
+                schemaParameter.Value = table.Catalog;
+                command.Parameters.Add(schemaParameter);
+                var metadata = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                await using var metadataScope = metadata.ConfigureAwait(false);
+                while (await metadata.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    if (await metadata.IsDBNullAsync(1, cancellationToken).ConfigureAwait(false) || string.IsNullOrWhiteSpace(metadata.GetString(1)))
+                        untyped.Add(metadata.GetString(0));
+                }
+                tables.Add(table, untyped);
+            }
+            if (untyped.Contains(column.BaseColumnName))
+                unresolved.Add(index);
+        }
+        return unresolved;
+    }
+
+
     /// <summary>按稳定列元数据缓存完整读取与赋值计划，数值直接以值类型流入实体，不经过 object 装箱。</summary>
     private readonly ConcurrentDictionary<EntityColumnInfo, Action<DbDataReader, object, int>> _columnReaders = new();
 
@@ -217,10 +281,16 @@ public sealed class SqliteDbBind : DbBindBase
     /// <inheritdoc/>
     public override Type GetClrType(string dbTypeName)
     {
-        return dbTypeName.ToUpperInvariant() switch
+        var name = dbTypeName.Trim();
+        var size = name.IndexOf('(');
+        if (size >= 0) name = name[..size].TrimEnd();
+        return name.ToUpperInvariant() switch
         {
             "INTEGER" or "INT" or "BIGINT" or "SMALLINT" or "TINYINT" => typeof(long),
             "REAL" or "FLOAT" or "DOUBLE" => typeof(double),
+            "NUMERIC" or "DECIMAL" => typeof(decimal),
+            "BOOL" or "BOOLEAN" => typeof(bool),
+            "DATE" or "DATETIME" or "TIMESTAMP" => typeof(DateTime),
             "BLOB" => typeof(byte[]),
             _ => typeof(string),
         };

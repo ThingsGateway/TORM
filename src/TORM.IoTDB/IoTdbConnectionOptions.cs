@@ -7,6 +7,16 @@ namespace TORM.IoTDB;
 /// </summary>
 public sealed class IoTdbConnectionOptions
 {
+    /// <summary>校验 IoTDB Native 模型、节点地址和端口。</summary>
+    public static void ValidateConnectionString(string connectionString)
+    {
+        var options = TORM.IoTDB.IoTdbConnectionOptions.Parse(connectionString);
+        TORM.ConnectionStringValidation.ValidateHostList(options.DataSource, "127.0.0.1");
+        foreach (var node in options.NodeUrls)
+            TORM.ConnectionStringValidation.ValidateHostEndpoint(node, "127.0.0.1", allowEndpointPort: true);
+        TORM.ConnectionStringValidation.ValidatePort(options.Port, 6667);
+    }
+
     /// <summary>当前版本允许的唯一连接键集合。</summary>
     private static readonly HashSet<string> s_allowedKeys = new(StringComparer.OrdinalIgnoreCase)
     {

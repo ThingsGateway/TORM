@@ -31,6 +31,11 @@ public sealed partial class TdengineSchemaClient
 {
     private readonly TdengineClient _client;
 
+    /// <summary>驱动类型表只建立一次，目录逐列解析不重复分配枚举数组。</summary>
+    private static readonly Dictionary<string, Type> ColumnTypes = Enum.GetValues<TDengine.Driver.TDengineDataType>()
+        .GroupBy(type => TDengine.Driver.TDengineConstant.GetFieldTypeName((sbyte)type), StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(group => group.Key, group => TDengine.Driver.TDengineConstant.ScanType((sbyte)group.First()), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// 创建绑定单个 TDengine 原生连接的 schema 客户端。
     /// </summary>
@@ -38,6 +43,31 @@ public sealed partial class TdengineSchemaClient
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
     }
+
+    /// <summary>复用底层驱动的类型名称和 CLR 扫描映射，不在业务层维护 TDengine 类型表。</summary>
+    public static Type GetClrType(string dataType)
+    {
+        var name = dataType.Trim();
+        var length = name.IndexOf('(');
+        if (length >= 0) name = name[..length].TrimEnd();
+        return name.Equals("JSON", StringComparison.OrdinalIgnoreCase) ? typeof(string) : ColumnTypes.GetValueOrDefault(name, typeof(string));
+    }
+
+    /// <summary>有界读取数据库目录，额外探测行由调用方预算决定。</summary>
+    public DbQueryResult GetDatabases(int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRows("SHOW DATABASES", maxRows, cancellationToken);
+
+    /// <summary>读取当前数据库的超级表目录。</summary>
+    public DbQueryResult GetStables(int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRows("SHOW STABLES", maxRows, cancellationToken);
+
+    /// <summary>读取当前数据库的普通表和子表目录。</summary>
+    public DbQueryResult GetTables(int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRows("SHOW TABLES", maxRows, cancellationToken);
+
+    /// <summary>读取列与 TAG 原始元数据，具体业务角色由调用方投影。</summary>
+    public DbQueryResult GetColumns(string tableName, int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRows($"DESCRIBE {QuoteIdentifier(tableName)}", maxRows, cancellationToken);
 
     /// <summary>
     /// 确保数据库存在。

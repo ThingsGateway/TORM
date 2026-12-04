@@ -1,4 +1,4 @@
-﻿
+
 
 using System.Data.Common;
 using System.Text;
@@ -34,6 +34,56 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     /// SQLite 同步模式（如 OFF、NORMAL、FULL、EXTRA 等），null 表示未指定
     /// </summary>
     public string? Synchronous => _synchronous;
+
+    /// <summary>SQLite 默认主数据库名称固定为 main。</summary>
+    public override Task<string> GetDatabaseNameAsync(CancellationToken cancellationToken = default) => Task.FromResult("main");
+
+    /// <summary>使用 SQLite 的 VACUUM INTO 创建一致快照，路径参数化且目标文件必须尚未存在。</summary>
+    public override async Task BackupDatabaseAsync(string destinationPath, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        await Ado.ExecuteNonQueryAsync("VACUUM INTO @destination;", [Ado.CreateParameter("@destination", destinationPath)], cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>从包含 WAL 配置的原始连接串读取数据源，未指定时返回空值。</summary>
+    public static string? GetDataSource(string connectionString)
+    {
+        var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        var key = FindOptionKey(builder, "DataSource", "Filename");
+        return key is null ? null : Convert.ToString(builder[key], System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>替换数据源的全部别名，保留 WAL、同步策略和其他连接选项。</summary>
+    public static string WithDataSource(string connectionString, string dataSource)
+    {
+        var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        while (FindOptionKey(builder, "DataSource", "Filename") is { } key) builder.Remove(key);
+        builder["Data Source"] = dataSource;
+        return builder.ConnectionString;
+    }
+
+    /// <inheritdoc/>
+    public override async Task<DbQueryResult> GetObjectMetadataAsync(string? keyword, int maxRows, CancellationToken cancellationToken = default)
+    {
+        var result = await Ado.QueryRowsAsync("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND instr(lower(name), lower(@keyword)) > 0 ORDER BY name", maxRows, [Ado.CreateParameter("@keyword", keyword ?? string.Empty)], cancellationToken).ConfigureAwait(false);
+        return new DbQueryResult(["TABLE_SCHEMA", "TABLE_NAME", "TABLE_TYPE"], result.Rows.Select(row => (IReadOnlyList<object?>)new object?[] { null, row[0], row[1] }).ToArray());
+    }
+
+    /// <inheritdoc/>
+    public override async Task<DbQueryResult> GetColumnMetadataAsync(IReadOnlyList<(string? Schema, string Name)> tables, int maxRows, CancellationToken cancellationToken = default, int? maxRowsPerTable = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        if (maxRowsPerTable.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRowsPerTable.Value);
+        var rows = new List<IReadOnlyList<object?>>(Math.Min(maxRows, 512));
+        foreach (var table in tables)
+        {
+            if (rows.Count >= maxRows) break;
+            var metadata = await Ado.QueryRowsAsync($"PRAGMA table_info({DbProvider.QuoteName(table.Name)})", Math.Min(maxRows - rows.Count, maxRowsPerTable ?? maxRows), cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (var row in metadata.Rows)
+                rows.Add(new object?[] { table.Schema, table.Name, row[1], row[2], Convert.ToInt32(row[3]) == 0 ? "YES" : "NO", row[0] });
+        }
+        return new DbQueryResult(["TABLE_SCHEMA", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE", "IS_NULLABLE", "ORDINAL_POSITION"], rows);
+    }
 
     /// <inheritdoc/>
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)

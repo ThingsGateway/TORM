@@ -1,4 +1,4 @@
-﻿
+
 
 namespace QuestDbDriver;
 
@@ -7,6 +7,26 @@ namespace QuestDbDriver;
 /// </summary>
 public class ConnectionStringBuilder
 {
+    /// <summary>严格解析 QuestDB REST 连接键，避免驱动对错误值静默回退。</summary>
+    public static void ValidateConnectionString(string connectionString)
+    {
+        var values = TORM.ConnectionStringValidation.ParseConnectionOptions(connectionString, new HashSet<string>(["host", "server", "port", "database", "db", "username", "user", "uid", "password", "pwd", "usessl", "ssl", "connecttimeout", "timeout", "readtimeout"], StringComparer.OrdinalIgnoreCase));
+        var host = TORM.ConnectionStringValidation.GetSingleConnectionOption(values, "host", "server");
+        _ = TORM.ConnectionStringValidation.GetSingleConnectionOption(values, "database", "db");
+        _ = TORM.ConnectionStringValidation.GetSingleConnectionOption(values, "username", "user", "uid");
+        _ = TORM.ConnectionStringValidation.GetSingleConnectionOption(values, "password", "pwd");
+        var ssl = TORM.ConnectionStringValidation.GetSingleConnectionOption(values, "usessl", "ssl");
+        var connectTimeout = TORM.ConnectionStringValidation.GetSingleConnectionOption(values, "connecttimeout", "timeout");
+        var readTimeout = TORM.ConnectionStringValidation.GetSingleConnectionOption(values, "readtimeout");
+        TORM.ConnectionStringValidation.ValidateHost(host, "localhost");
+        var port = TORM.ConnectionStringValidation.ParseOptionalPort(values.GetValueOrDefault("port"), 9000);
+        TORM.ConnectionStringValidation.ValidatePort(port, 9000);
+        _ = TORM.ConnectionStringValidation.ParseOptionalBoolean(ssl, false);
+        _ = TORM.ConnectionStringValidation.ParseOptionalPositiveInt(connectTimeout, 30);
+        _ = TORM.ConnectionStringValidation.ParseOptionalPositiveInt(readTimeout, 60);
+        _ = new QuestDbDriver.ConnectionStringBuilder(connectionString);
+    }
+
     /// <summary>
     /// 主机地址
     /// </summary>

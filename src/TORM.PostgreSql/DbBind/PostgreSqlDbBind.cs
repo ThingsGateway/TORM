@@ -93,7 +93,8 @@ public sealed class PostgreSqlDbBind : DbBindBase
         if (upper == "UUID") return typeof(Guid);
         if (upper == "BYTEA") return typeof(byte[]);
         if (upper == "TIMESTAMPTZ") return typeof(DateTimeOffset);
-        if (upper.Contains("TIMESTAMP")) return typeof(DateTime);
+        if (upper == "DATE" || upper.Contains("TIMESTAMP")) return typeof(DateTime);
+        if (upper == "TIME" || upper.StartsWith("TIME ", StringComparison.Ordinal)) return typeof(TimeSpan);
         if (upper == "INTERVAL") return typeof(TimeSpan);
         if (upper == "JSONB" || upper == "JSON") return typeof(string);
         return typeof(string);

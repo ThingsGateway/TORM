@@ -1,4 +1,4 @@
-﻿
+
 
 using System.Text;
 
@@ -7,10 +7,23 @@ namespace TORM;
 /// <summary>
 /// SQL构建器基类，提供通用SQL构建逻辑
 /// </summary>
-public abstract class SqlBuilderBase
+public abstract class SqlBuilderBase : SelectSqlBuilder
 {
     /// <summary>获取 LIKE 模式使用的转义子句，由数据库方言覆盖。</summary>
     public virtual string LikeEscapeClause => " ESCAPE '\\'";
+
+    /// <summary>转义 LIKE 的转义符与通配符，使参数中的文本保持字面匹配语义。</summary>
+    public virtual string EscapeLikePattern(string value)
+        => value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
+
+    /// <summary>方言能否把单个 JSON 参数展开为数据库值集合，以避开大量标量参数。</summary>
+    public virtual bool SupportsJsonValueSet => false;
+
+    /// <summary>生成 JSON 数组的标量或元组行查询，供调用方构造 IN 等业务条件。</summary>
+    public virtual string BuildJsonValueSetSql(string parameter, int width = 1)
+        => throw new NotSupportedException("JSON value sets are not supported by this SQL dialect.");
 
     /// <summary>
     /// 数据库提供程序
@@ -187,27 +200,22 @@ public abstract class SqlBuilderBase
         DbProvider.AppendQuotedName(builder, entityInfo.TableName);
     }
 
-    /// <summary>向 SELECT 主体缓冲追加排序及分页 SQL。</summary>
-    public virtual void AppendPageSql(StringBuilder builder, int? take, int? skip, string? orderByClause)
+    /// <summary>保留现有整数分页入口，由具体方言的分页重写处理语法。</summary>
+    public override void AppendPageSql(StringBuilder builder, int? take, int? skip, string? orderByClause)
+        => base.AppendPageSql(builder, take, skip, orderByClause);
+
+    /// <summary>将关系库查询包裹为派生表后追加参数化分页，已包裹的列查询直接分页。</summary>
+    public virtual string BuildPagedQuery(string query, string takeParameter, string skipParameter, bool wrappedAndOrdered = false, string alias = "query_source")
     {
-        if (!string.IsNullOrEmpty(orderByClause))
-        {
-            builder.Append(" ORDER BY ");
-            builder.Append(orderByClause);
-        }
-        if (take.HasValue)
-        {
-            builder.Append($" LIMIT {take.Value}");
-        }
-        else if (skip.HasValue)
-        {
-            builder.Append($" LIMIT {int.MaxValue}");
-        }
-        if (skip.HasValue)
-        {
-            builder.Append($" OFFSET {skip.Value}");
-        }
+        var source = TrimQuery(query);
+        var builder = new StringBuilder(wrappedAndOrdered ? source : $"SELECT * FROM ({source}) AS {alias}");
+        AppendPagingSql(builder, takeParameter, skipParameter, null, wrappedAndOrdered);
+        return builder.ToString();
     }
+
+    /// <summary>在派生表外应用已验证的筛选和排序表达式，特殊查询结构由具体方言处理。</summary>
+    public virtual string BuildColumnQuery(string query, string alias, string? predicate, string? orderBy)
+        => $"SELECT * FROM ({TrimQuery(query)}) AS {alias}{(string.IsNullOrEmpty(predicate) ? string.Empty : $" WHERE {predicate}")}{(string.IsNullOrEmpty(orderBy) ? string.Empty : $" ORDER BY {orderBy}")}";
 
     /// <summary>获取插入后返回自增标识的 SQL 片段，不支持时返回空值。</summary>
     public abstract string? GetInsertReturnIdSql(string tableName, string idColumnName);

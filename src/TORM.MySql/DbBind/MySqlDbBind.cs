@@ -94,7 +94,7 @@ public sealed class MySqlDbBind : DbBindBase
         if (upper.Contains("DECIMAL") || upper.Contains("NUMERIC")) return typeof(decimal);
         if (upper == "FLOAT") return typeof(float);
         if (upper == "DOUBLE") return typeof(double);
-        if (upper.Contains("DATETIME") || upper.Contains("TIMESTAMP")) return typeof(DateTime);
+        if (upper == "DATE" || upper.Contains("DATETIME") || upper.Contains("TIMESTAMP")) return typeof(DateTime);
         if (upper == "TIME") return typeof(TimeSpan);
         if (upper.Contains("BLOB") || upper.Contains("BINARY")) return typeof(byte[]);
         if (upper == "JSON") return typeof(string);

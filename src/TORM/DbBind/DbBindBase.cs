@@ -1,4 +1,4 @@
-﻿
+
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Linq.Expressions;
@@ -14,6 +14,16 @@ namespace TORM;
 /// </summary>
 public abstract class DbBindBase
 {
+    /// <summary>结果列类型是否可能随当前行变化，用于空表达式与动态存储类型处理。</summary>
+    public virtual bool HasDynamicResultTypes => false;
+
+    /// <summary>读取结果列语义类型，驱动的声明类型差异由具体绑定器处理。</summary>
+    public virtual Type GetResultFieldType(DbDataReader reader, int ordinal, DbColumn? column) => reader.GetFieldType(ordinal);
+
+    /// <summary>读取空结果中无法由驱动可靠确定类型的列序号；默认驱动无需额外目录查询。</summary>
+    public virtual Task<HashSet<int>> GetUntypedResultColumnsAsync(DbDataReader reader, IReadOnlyList<DbColumn> schema, DbConnection connection, int commandTimeout, CancellationToken cancellationToken = default)
+        => Task.FromResult(new HashSet<int>());
+
     /// <summary>无客户端状态的赋值计划按列元数据共享；弱键允许失效的实体元数据释放，不持有读取器或行值。</summary>
     private static readonly ConditionalWeakTable<EntityColumnInfo, ConcurrentDictionary<(Type FieldType, DateTimeKind? Kind), Action<DbDataReader, object, int>>> TypedColumnReaders = new();
 
@@ -95,6 +105,9 @@ public abstract class DbBindBase
         var assign = Expression.Assign(Expression.Property(instance, column.PropertyInfo), value);
         return Expression.Lambda<Action<DbDataReader, object, int>>(assign, reader, entity, ordinal).Compile();
     }
+
+    /// <summary>规范化原始查询比较参数，默认保持值以保留调用方已选定的标量合同。</summary>
+    public virtual object ConvertComparisonValue(object value) => value;
 
     /// <summary>将标量转换为原生批量驱动的输入值，提供程序可保持其日期和传输格式约定。</summary>
     public virtual object ConvertBulkCopyValue(object? value, Type propertyType) => ConvertParameterValue(value, propertyType);

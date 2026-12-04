@@ -47,6 +47,54 @@ public abstract class DbMaintenanceBase
     /// <summary>获取指定表的列信息。</summary>
     public abstract Task<List<DbColumnInfo>> GetColumnInfosAsync(string tableName, CancellationToken cancellationToken = default);
 
+    /// <summary>读取当前数据库名称，不枚举其他数据库或打开额外连接。</summary>
+    public virtual async Task<string> GetDatabaseNameAsync(CancellationToken cancellationToken = default)
+        => (await Ado.GetOpenedConnectionAsync(cancellationToken).ConfigureAwait(false)).Database;
+
+    /// <summary>创建一致性数据库快照到新文件，不改动源数据库的业务内容。</summary>
+    public virtual Task BackupDatabaseAsync(string destinationPath, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("File database backups are not supported by this provider.");
+
+    /// <summary>关系库对象目录 SQL，由实现库指定当前数据库及关键字匹配语法。</summary>
+    protected virtual string ObjectMetadataSql => throw new NotSupportedException("Object metadata discovery is not supported.");
+
+    /// <summary>关系库列目录限定条件，由实现库指定数据库和系统 schema 边界。</summary>
+    protected virtual string ColumnMetadataPredicate => throw new NotSupportedException("Column metadata discovery is not supported.");
+
+    /// <summary>有界读取表与视图目录，列顺序为 schema、名称和对象类型。</summary>
+    public virtual Task<DbQueryResult> GetObjectMetadataAsync(string? keyword, int maxRows, CancellationToken cancellationToken = default)
+        => Ado.QueryRowsAsync(ObjectMetadataSql, maxRows, [Ado.CreateParameter("@keyword", keyword?.Trim() ?? string.Empty)], cancellationToken);
+
+    /// <summary>按 schema 与表名成对选择列目录；每表先限额再合并，避免宽表占满总预算。</summary>
+    public virtual Task<DbQueryResult> GetColumnMetadataAsync(IReadOnlyList<(string? Schema, string Name)> tables, int maxRows, CancellationToken cancellationToken = default, int? maxRowsPerTable = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        if (maxRowsPerTable.HasValue) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRowsPerTable.Value);
+        if (tables.Count == 0) return Task.FromResult(new DbQueryResult([], []));
+        var parameters = new System.Data.Common.DbParameter[tables.Count * 2];
+        var predicates = new string[tables.Count];
+        var tableQueries = maxRowsPerTable.HasValue ? new string[tables.Count] : null;
+        const string columns = "TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE, ORDINAL_POSITION";
+        var limit = Math.Min(maxRows, maxRowsPerTable ?? maxRows).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        for (var index = 0; index < tables.Count; index++)
+        {
+            var suffix = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            predicates[index] = $"(TABLE_SCHEMA = @schema_{suffix} AND TABLE_NAME = @table_{suffix})";
+            parameters[index * 2] = Ado.CreateParameter($"@schema_{suffix}", tables[index].Schema ?? string.Empty);
+            parameters[index * 2 + 1] = Ado.CreateParameter($"@table_{suffix}", tables[index].Name);
+            if (tableQueries is not null)
+            {
+                var tableQuery = $"SELECT {columns} FROM INFORMATION_SCHEMA.COLUMNS WHERE {ColumnMetadataPredicate} AND {predicates[index]} ORDER BY ORDINAL_POSITION";
+                var paged = DbProvider.SqlBuilder.BuildPagedQuery(tableQuery, limit, "0", true);
+                tableQueries[index] = $"SELECT * FROM ({paged}) AS column_metadata_{suffix}";
+            }
+        }
+        var sql = tableQueries is null
+            ? $"SELECT {columns} FROM INFORMATION_SCHEMA.COLUMNS WHERE {ColumnMetadataPredicate} AND ({string.Join(" OR ", predicates)}) ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION"
+            : DbProvider.SqlBuilder.BuildPagedQuery(string.Join(" UNION ALL ", tableQueries) + " ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION", maxRows.ToString(System.Globalization.CultureInfo.InvariantCulture), "0", true);
+        return Ado.QueryRowsAsync(sql, maxRows, parameters, cancellationToken);
+    }
+
     /// <summary>按列定义创建物理表，成功后撤销相关分表派生状态。</summary>
     public virtual async Task CreateTableAsync(string tableName, List<DbColumnInfo> columns, CancellationToken cancellationToken = default)
     {

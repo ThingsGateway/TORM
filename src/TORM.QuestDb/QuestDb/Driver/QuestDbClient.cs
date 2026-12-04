@@ -1,4 +1,4 @@
-﻿
+
 
 using System.Globalization;
 using System.Net.Http.Headers;
@@ -198,6 +198,40 @@ public sealed class QuestDbClient : IDisposable
         _builder = builder;
         _httpClient = CreateHttpClient();
     }
+
+    /// <summary>通过最小只读查询测试 REST 连接，保留原始驱动异常及取消。</summary>
+    public async Task TestConnectionAsync(CancellationToken cancellationToken = default)
+        => _ = await QueryAsync("SELECT 1", cancellationToken).ConfigureAwait(false);
+
+    /// <summary>把 REST 响应投影为有界 CLR 行，避免调用方依赖 JSON 驱动结构。</summary>
+    public async Task<TORM.DbQueryResult> QueryRowsAsync(string sql, int maxRows, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        var response = await QueryAsync(sql, cancellationToken).ConfigureAwait(false);
+        var columns = response.Columns?.Select(column => column.Name).ToArray() ?? [];
+        var rows = new List<IReadOnlyList<object?>>(Math.Min(maxRows, response.Dataset?.Count ?? 0));
+        if (response.Dataset is not null)
+            foreach (var row in response.Dataset.Take(maxRows))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                rows.Add(row.Select(value => value.HasValue ? ConvertQueryValue(value.Value) : null).ToArray());
+            }
+        return new TORM.DbQueryResult(columns, rows);
+    }
+
+    /// <summary>保持整数与小数精度，复杂值转换为独立 JSON 节点。</summary>
+    private static object? ConvertQueryValue(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => null,
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.String => value.GetString() ?? string.Empty,
+        JsonValueKind.Number when value.TryGetInt64(out var integer) => integer,
+        JsonValueKind.Number when value.TryGetDecimal(out var number) => number,
+        JsonValueKind.Number when value.TryGetDouble(out var number) && double.IsFinite(number) => number,
+        JsonValueKind.Array or JsonValueKind.Object => (object?)System.Text.Json.Nodes.JsonNode.Parse(value.GetRawText()),
+        _ => value.GetRawText()
+    };
 
     private HttpClient CreateHttpClient()
     {

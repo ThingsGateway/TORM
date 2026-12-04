@@ -9,6 +9,19 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteSqlBuilder : SqlBuilderBase
 {
+    /// <inheritdoc/>
+    public override bool SupportsJsonValueSet => true;
+
+    /// <summary>SQLite 以 json_each 展开数组，元组每一项保持独立列以避免跨来源匹配。</summary>
+    public override string BuildJsonValueSetSql(string parameter, int width = 1)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(parameter);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        var columns = width == 1 ? "value" : string.Join(", ", Enumerable.Range(0, width)
+            .Select(index => $"json_extract(value, '$[{index.ToString(System.Globalization.CultureInfo.InvariantCulture)}]')"));
+        return $"SELECT {columns} FROM json_each({parameter})";
+    }
+
     /// <summary>SQLite 的 IS 保留列排序规则和索引比较，同时把两个空值视为相同条件键。</summary>
     public override string GetNullSafeEqualityExpression(string left, string right) => $"{left} IS {right}";
 

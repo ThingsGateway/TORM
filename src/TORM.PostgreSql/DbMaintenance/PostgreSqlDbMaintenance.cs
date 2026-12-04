@@ -1,4 +1,4 @@
-﻿
+
 
 using Npgsql;
 
@@ -19,6 +19,12 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     public PostgreSqlDbMaintenance(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
     }
+
+    /// <inheritdoc/>
+    protected override string ObjectMetadataSql => "SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_CATALOG = current_database() AND TABLE_SCHEMA NOT IN ('information_schema', 'pg_catalog') AND POSITION(LOWER(@keyword) IN LOWER(TABLE_NAME)) > 0 ORDER BY TABLE_SCHEMA, TABLE_NAME";
+
+    /// <inheritdoc/>
+    protected override string ColumnMetadataPredicate => "TABLE_CATALOG = current_database() AND TABLE_SCHEMA NOT IN ('information_schema', 'pg_catalog')";
 
     /// <inheritdoc/>
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)

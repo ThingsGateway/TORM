@@ -20,6 +20,16 @@ public interface IDbProvider : IAsyncDisposable, IDisposable
     /// </summary>
     DbConnection CreateConnection(string connectionString);
 
+    /// <summary>仅校验连接配置，不打开连接；具体提供程序补充地址及选项边界。</summary>
+    void ValidateConnectionString(string connectionString)
+    {
+        using var connection = CreateConnection(connectionString);
+    }
+
+    /// <summary>按驱动规则替换目标数据库，保留连接串其余选项。</summary>
+    string WithDatabase(string connectionString, string databaseName)
+        => throw new NotSupportedException("Changing the database is not supported by this provider.");
+
     /// <summary>
     /// 创建参数
     /// </summary>

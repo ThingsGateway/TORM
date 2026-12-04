@@ -1,4 +1,4 @@
-﻿
+
 
 using Microsoft.Data.SqlClient;
 
@@ -19,6 +19,12 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     public SqlServerDbMaintenance(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
     }
+
+    /// <inheritdoc/>
+    protected override string ObjectMetadataSql => "SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_CATALOG = DB_NAME() AND CHARINDEX(LOWER(@keyword), LOWER(TABLE_NAME)) > 0 ORDER BY TABLE_SCHEMA, TABLE_NAME";
+
+    /// <inheritdoc/>
+    protected override string ColumnMetadataPredicate => "TABLE_CATALOG = DB_NAME()";
 
     /// <inheritdoc/>
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)

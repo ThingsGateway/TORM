@@ -292,6 +292,28 @@ public class AdoProvider : IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>执行最小只读查询测试连接，保留命令超时和取消。</summary>
+    public virtual async Task TestConnectionAsync(CancellationToken cancellationToken = default)
+        => _ = await ExecuteScalarAsync("SELECT 1", null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>读取至调用方指定行数后释放游标，供元数据和原生行投影共用有界物化。</summary>
+    public virtual async Task<DbQueryResult> QueryRowsAsync(string sql, int maxRows, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        var reader = await ExecuteReaderAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        await using var readerScope = reader.ConfigureAwait(false);
+        var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToArray();
+        var rows = new List<IReadOnlyList<object?>>(Math.Min(maxRows, 512));
+        while (rows.Count < maxRows && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var values = new object?[reader.FieldCount];
+            for (var index = 0; index < values.Length; index++)
+                values[index] = await reader.IsDBNullAsync(index, cancellationToken).ConfigureAwait(false) ? null : reader.GetValue(index);
+            rows.Add(values);
+        }
+        return new DbQueryResult(columns, rows);
+    }
+
     /// <summary>执行查询并返回首行首列的标量值。</summary>
     public virtual async Task<object?> ExecuteScalarAsync(string sql, DbParameter[]? parameters = null, CancellationToken cancellationToken = default)
     {

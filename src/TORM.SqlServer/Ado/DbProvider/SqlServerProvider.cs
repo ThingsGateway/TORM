@@ -1,4 +1,5 @@
-﻿
+using System.Globalization;
+
 
 using Microsoft.Data.SqlClient;
 
@@ -11,6 +12,33 @@ namespace TORM;
 /// </summary>
 public sealed class SqlServerProvider : IDbProvider
 {
+    /// <inheritdoc/>
+    public string WithDatabase(string connectionString, string databaseName) => new SqlConnectionStringBuilder(connectionString) { InitialCatalog = databaseName }.ConnectionString;
+
+    /// <summary>校验 SQL Server 数据源中的主机、实例和显式端口。</summary>
+    public void ValidateConnectionString(string connectionString)
+    {
+        var builder = new SqlConnectionStringBuilder(connectionString);
+        var dataSource = builder.DataSource?.Trim();
+        if (string.IsNullOrWhiteSpace(dataSource))
+            throw new FormatException("SQL Server data source is required.");
+        if (dataSource.StartsWith("tcp:", StringComparison.OrdinalIgnoreCase))
+            dataSource = dataSource[4..];
+        if (dataSource.StartsWith("np:", StringComparison.OrdinalIgnoreCase) || dataSource.StartsWith("lpc:", StringComparison.OrdinalIgnoreCase))
+            throw new FormatException("SQL Server named pipes are not supported.");
+        var comma = dataSource.LastIndexOf(',');
+        if (comma > 0)
+        {
+            if (!int.TryParse(dataSource[(comma + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var port))
+                throw new FormatException("SQL Server port is invalid.");
+            ConnectionStringValidation.ValidateHost(dataSource[..comma], "localhost");
+            ConnectionStringValidation.ValidatePort(port, 1433);
+            return;
+        }
+        var instance = dataSource.IndexOf('\\');
+        ConnectionStringValidation.ValidateHost(instance > 0 ? dataSource[..instance] : dataSource, "localhost");
+    }
+
     /// <summary>数据库右引号的缓存双写文本。</summary>
     private readonly string _escapedRightQuote = "]]";
 
