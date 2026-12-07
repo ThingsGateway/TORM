@@ -9,6 +9,168 @@ namespace TGateway.Test.OrmTest;
 /// </summary>
 public sealed class QueryableContractIntegrationTests : OrmTestBase
 {
+    /// <summary>超大页码或页容量只返回空页及真实总数，并保留调用方的筛选、排序和分页状态。</summary>
+    [Theory]
+    [InlineData(false, int.MaxValue, 2)]
+    [InlineData(true, int.MaxValue, 2)]
+    [InlineData(false, 214748365, 10)]
+    [InlineData(true, 214748365, 10)]
+    [InlineData(false, 2, int.MaxValue)]
+    [InlineData(true, 2, int.MaxValue)]
+    public async Task PageBounds_Sqlite_ExtremeRequestsReturnEmptyWithoutReadingRows(bool projected, int pageNumber, int pageSize)
+    {
+        using var db = CreateSqliteClient();
+        await db.CodeFirst!.InitTableAsync<TestUser>();
+        await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+        var query = db.Queryable<TestUser>().Where(static row => row.IsActive).OrderByDescending(static row => row.Age).Skip(1).Take(1);
+        var projection = projected ? query.Select(static row => new TestUser { Name = row.Name, Age = row.Age }) : null;
+        var originalSql = query.ToSql().Sql;
+        var statements = new List<string>();
+        db.Aop.OnLogExecuting = (sql, _) => statements.Add(sql);
+
+        var page = projection == null
+            ? await query.ToPageListAsync(pageNumber, pageSize)
+            : await projection.ToPageListAsync(pageNumber, pageSize);
+
+        Assert.Equal(2, page.Total);
+        Assert.Equal(pageNumber, page.Current);
+        Assert.Equal(pageSize, page.Size);
+        Assert.Equal(1, page.Pages);
+        Assert.Empty(page.Records);
+        Assert.True(page.HasPrevPages);
+        Assert.False(page.HasNextPages);
+        Assert.Single(statements);
+        Assert.Equal(originalSql, query.ToSql().Sql);
+        var remaining = projection == null ? await query.ToListAsync() : await projection.ToListAsync();
+        Assert.Equal("Alice", Assert.Single(remaining).Name);
+    }
+
+    /// <summary>正常首末页、越界页、默认参数和空筛选共用一致的页数与前后页标记。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PageBounds_Sqlite_NormalPagesAndEmptyFiltersRemainConsistent(bool projected)
+    {
+        using var db = CreateSqliteClient();
+        await db.CodeFirst!.InitTableAsync<TestUser>();
+        await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+        var query = db.Queryable<TestUser>().OrderByDescending(static row => row.Age);
+        var projection = projected ? query.Select(static row => new TestUser { Name = row.Name, Age = row.Age }) : null;
+
+        var first = projection == null ? await query.ToPageListAsync(1, 2) : await projection.ToPageListAsync(1, 2);
+        var last = projection == null ? await query.ToPageListAsync(2, 2) : await projection.ToPageListAsync(2, 2);
+        var outside = projection == null ? await query.ToPageListAsync(3, 2) : await projection.ToPageListAsync(3, 2);
+        var normalized = projection == null ? await query.ToPageListAsync(0, 0) : await projection.ToPageListAsync(0, 0);
+
+        Assert.Equal(["Charlie", "Bob"], first.Records.Select(static row => row.Name));
+        Assert.Equal(3, first.Total);
+        Assert.Equal(2, first.Pages);
+        Assert.False(first.HasPrevPages);
+        Assert.True(first.HasNextPages);
+        Assert.Equal("Alice", Assert.Single(last.Records).Name);
+        Assert.Equal(3, last.Total);
+        Assert.Equal(2, last.Pages);
+        Assert.True(last.HasPrevPages);
+        Assert.False(last.HasNextPages);
+        Assert.Empty(outside.Records);
+        Assert.Equal(3, outside.Total);
+        Assert.False(outside.HasNextPages);
+        Assert.Equal(1, normalized.Current);
+        Assert.Equal(10, normalized.Size);
+        Assert.Equal(3, normalized.Records.Count);
+        Assert.False(normalized.HasNextPages);
+
+        query.Where(static row => row.Age < 0);
+        var statements = new List<string>();
+        db.Aop.OnLogExecuting = (sql, _) => statements.Add(sql);
+        var empty = projection == null ? await query.ToPageListAsync(1, 2) : await projection.ToPageListAsync(1, 2);
+        Assert.Equal(0, empty.Total);
+        Assert.Equal(0, empty.Pages);
+        Assert.Empty(empty.Records);
+        Assert.False(empty.HasPrevPages);
+        Assert.False(empty.HasNextPages);
+        Assert.Single(statements);
+    }
+
+    /// <summary>有序与逐表分页均保留跨月过滤结果，极大页码不能溢出后读回较早记录。</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PageBounds_Sqlite_SplitTablesPreserveGlobalResults(bool projected, bool ordered)
+    {
+        using var db = CreateSqliteClient();
+        await db.InsertableRange(new[]
+        {
+            new SplitOptimizationMonth { Id = 1, Time = new DateTime(2024, 1, 1), Value = "one", Amount = 1 },
+            new SplitOptimizationMonth { Id = 2, Time = new DateTime(2024, 1, 2), Value = "two", Amount = 2 },
+            new SplitOptimizationMonth { Id = 3, Time = new DateTime(2024, 2, 1), Value = "three", Amount = 3 },
+            new SplitOptimizationMonth { Id = 4, Time = new DateTime(2024, 2, 2), Value = "four", Amount = 4 }
+        }).SplitTable().ExecuteAsync();
+        var query = db.Queryable<SplitOptimizationMonth>().Split().Where(static row => row.Amount >= 2);
+        if (ordered) query.OrderBy(static row => row.Id);
+        var projection = projected ? query.Select(static row => new SplitOptimizationMonth { Id = row.Id, Value = row.Value }) : null;
+        var expected = projection == null ? await query.ToListAsync() : await projection.ToListAsync();
+        var outside = projection == null ? await query.ToPageListAsync(int.MaxValue, 2) : await projection.ToPageListAsync(int.MaxValue, 2);
+        var first = projection == null ? await query.ToPageListAsync(1, 2) : await projection.ToPageListAsync(1, 2);
+        var last = projection == null ? await query.ToPageListAsync(2, 2) : await projection.ToPageListAsync(2, 2);
+
+        Assert.Equal(3, outside.Total);
+        Assert.Empty(outside.Records);
+        Assert.False(outside.HasNextPages);
+        Assert.Equal(2, first.Pages);
+        Assert.True(first.HasNextPages);
+        Assert.False(last.HasNextPages);
+        Assert.Equal(expected.Select(static row => row.Id), first.Records.Concat(last.Records).Select(static row => row.Id));
+        Assert.Equal([2, 3, 4], expected.Select(static row => row.Id).Order());
+    }
+
+    /// <summary>投影读取发生类型转换异常后仍恢复原分页，后续有效转换可以继续查询。</summary>
+    [Fact]
+    public async Task PageBounds_Sqlite_ProjectionFailureRestoresQueryState()
+    {
+        using var db = CreateSqliteClient();
+        await db.CodeFirst!.InitTableAsync<TestUser>();
+        await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+        var projection = db.Queryable<TestUser>().OrderBy(static row => row.Age).Skip(1).Take(1)
+            .Select(static row => row.Name).Cast(typeof(int));
+        var originalSql = projection.ToSql().Sql;
+
+        await Assert.ThrowsAsync<InvalidCastException>(() => projection.ToPageListAsync(1, 2));
+
+        Assert.Equal(originalSql, projection.ToSql().Sql);
+        var rows = await projection.Cast(typeof(string)).ToListAsync();
+        Assert.Equal("Bob", Assert.Single(rows));
+    }
+
+    /// <summary>聚合结果保留现有标量合同，源表没有匹配记录时计数仍返回一行零。</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, int.MaxValue)]
+    [InlineData(true, 1)]
+    [InlineData(true, int.MaxValue)]
+    public async Task PageBounds_Sqlite_AggregatesPreserveScalarResults(bool empty, int pageNumber)
+    {
+        using var db = CreateSqliteClient();
+        await db.CodeFirst!.InitTableAsync<TestUser>();
+        await db.InsertableRange(CreateTestUsers()).ExecuteAsync();
+        var query = db.Queryable<TestUser>();
+        if (empty) query.Where(static row => row.Age < 0);
+        var projection = query.Select<int>(nameof(TestUser.Age)).Count();
+        var expected = await projection.ToListAsync();
+        var sql = projection.ToSql().Sql;
+
+        var page = await projection.ToPageListAsync(pageNumber, 2);
+
+        Assert.Equal(empty ? 0 : 3, Assert.Single(expected));
+        Assert.Equal(expected, page.Records);
+        Assert.Equal(empty ? 0 : 3, page.Total);
+        Assert.Equal(pageNumber, page.Current);
+        Assert.Equal(sql, projection.ToSql().Sql);
+        Assert.Equal(expected, await projection.ToListAsync());
+    }
+
     /// <summary>
     /// 验证Select接受属性名和数据库列名，并统一拒绝未知列及负分页参数。
     /// </summary>

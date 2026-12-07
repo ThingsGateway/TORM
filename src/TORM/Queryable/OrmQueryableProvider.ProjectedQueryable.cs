@@ -148,6 +148,7 @@ public partial class OrmQueryableProvider<T> where T : class
         /// <summary>
         /// 分页查询，返回带总数的分页结果
         /// </summary>
+        /// <remarks>普通投影只读取总数范围内的页；聚合沿用标量结果，所有路径均保留原分页状态。</remarks>
         public async Task<PagedList<TTarget>> ToPageListAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default)
         {
             if (pageNumber < 1) pageNumber = 1;
@@ -161,11 +162,18 @@ public partial class OrmQueryableProvider<T> where T : class
             var oldTake = _source._take;
             try
             {
-                _source._skip = (pageNumber - 1) * pageSize;
-                _source._take = pageSize;
-
                 var records = new List<TTarget>();
-                using var reader = await ToDatas(records, cancellationToken, tables).ConfigureAwait(false);
+                var offset = (pageNumber - 1L) * pageSize;
+                var scalarAggregate = _source._aggregateFunction != null;
+                if (scalarAggregate || offset < total)
+                {
+                    if (!scalarAggregate)
+                    {
+                        _source._skip = (int)offset;
+                        _source._take = pageSize;
+                    }
+                    using var reader = await ToDatas(records, cancellationToken, tables).ConfigureAwait(false);
+                }
 
                 var pages = (int)System.Math.Ceiling(total / (double)pageSize);
 
@@ -177,7 +185,7 @@ public partial class OrmQueryableProvider<T> where T : class
                     Total = total,
                     Pages = pages,
                     HasPrevPages = pageNumber > 1,
-                    HasNextPages = pageNumber * pageSize < total
+                    HasNextPages = pageNumber < pages
                 };
             }
             finally

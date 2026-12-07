@@ -991,6 +991,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
     /// <summary>
     /// 分页查询，返回带总数的分页结果
     /// </summary>
+    /// <remarks>以长整数计算偏移；超过总数时直接返回空页，避免整数溢出及无效数据查询。</remarks>
     public virtual async Task<PagedList<T>> ToPageListAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default)
     {
         if (pageNumber < 1) pageNumber = 1;
@@ -1007,13 +1008,18 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             tableCounts = await GetSplitTableCountsAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
         var total = tableCounts != null ? tableCounts.Sum() : await CountAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
 
-        var execution = CreateExecutionQuery(true);
-        execution._skip = (pageNumber - 1) * pageSize;
-        execution._take = pageSize;
+        var offset = (pageNumber - 1L) * pageSize;
+        List<T> records = [];
+        if (offset < total)
+        {
+            var execution = CreateExecutionQuery(true);
+            execution._skip = (int)offset;
+            execution._take = pageSize;
 
-        var records = tableCounts != null
-            ? await execution.ToListWithPaginatedTablesAsync(splitTableNames!, cancellationToken, tableCounts).ConfigureAwait(false)
-            : await execution.ToListAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
+            records = tableCounts != null
+                ? await execution.ToListWithPaginatedTablesAsync(splitTableNames!, cancellationToken, tableCounts).ConfigureAwait(false)
+                : await execution.ToListAsync(splitTableNames, cancellationToken).ConfigureAwait(false);
+        }
 
         var pages = (int)System.Math.Ceiling(total / (double)pageSize);
 
@@ -1025,7 +1031,7 @@ public partial class OrmQueryableProvider<[DynamicallyAccessedMembers(Dynamicall
             Total = total,
             Pages = pages,
             HasPrevPages = pageNumber > 1,
-            HasNextPages = pageNumber * pageSize < total
+            HasNextPages = pageNumber < pages
         };
     }
 
