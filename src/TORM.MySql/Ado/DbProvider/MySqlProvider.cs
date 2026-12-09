@@ -86,11 +86,11 @@ public sealed class MySqlProvider : IDbProvider
 
     /// <inheritdoc/>
     public OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
-        => new MySqlQueryableProvider<T>(ado, this);
+        => new OrmQueryableProvider<T>(ado, this);
 
     /// <inheritdoc/>
     public InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
-        => new MySqlInsertableProvider<T>(ado, this, entities);
+        => new InsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public SavableProvider<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
@@ -98,11 +98,11 @@ public sealed class MySqlProvider : IDbProvider
 
     /// <inheritdoc/>
     public DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
-        => new MySqlDeletableProvider<T>(ado, this, entities);
+        => new DeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
-        => new MySqlUpdatableProvider<T>(ado, this, entities);
+        => new UpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public DbMaintenanceBase CreateDbMaintenance(AdoProvider ado)

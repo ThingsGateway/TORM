@@ -15,13 +15,13 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
     private const string ModuleInitClassName = "ModuleInit";
     private const string ModuleInitMethodName = "Init";
 
-    // 支持的数据库类型及其对应的包名和类型名
-    private static readonly Dictionary<string, (string PackageName, string TypeName)> DatabaseTypes = new()
+    /// <summary>引用程序集、数据库枚举和实现类型共同定义一条注册。</summary>
+    private static readonly (string PackageName, string TypeName, string ProviderClassName)[] DatabaseTypes =
     {
-        { "Sqlite", ("TORM.Sqlite", "Sqlite") },
-        { "MySql", ("TORM.MySql", "MySql") },
-        { "PostgreSql", ("TORM.PostgreSql", "PostgreSql") },
-        { "SqlServer", ("TORM.SqlServer", "SqlServer") }
+        ("TORM.Sqlite", "Sqlite", "SqliteProvider"),
+        ("TORM.MySql", "MySql", "MySqlProvider"),
+        ("TORM.PostgreSql", "PostgreSql", "PostgreSqlProvider"),
+        ("TORM.SqlServer", "SqlServer", "SqlServerProvider")
     };
 
     /// <summary>
@@ -31,23 +31,23 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         // 步骤 1: 获取编译器和所有语法树
-        var compilationProvider = context.CompilationProvider.Select((compilation, _) => compilation);
+        var compilationProvider = context.CompilationProvider;
 
         // 步骤 2: 检测所有引用的数据库驱动包
-        IncrementalValueProvider<List<string>> detectedDatabaseTypesProvider =
-            compilationProvider.Select((compilation, _) =>
+        var detectedDatabaseTypesProvider =
+            compilationProvider.Select(static (compilation, _) =>
             {
-                var detectedTypes = new List<string>();
+                var detectedTypes = new List<(string PackageName, string TypeName, string ProviderClassName)>();
 
                 foreach (var dbType in DatabaseTypes)
                 {
                     bool hasReference = compilation.References.Any(reference =>
-                        reference.Display?.Contains(dbType.Value.PackageName, StringComparison.OrdinalIgnoreCase) == true ||
-                        (compilation.GetAssemblyOrModuleSymbol(reference) as IAssemblySymbol)?.Name?.Contains(dbType.Value.PackageName, StringComparison.OrdinalIgnoreCase) == true);
+                        reference.Display?.Contains(dbType.PackageName, StringComparison.OrdinalIgnoreCase) == true ||
+                        (compilation.GetAssemblyOrModuleSymbol(reference) as IAssemblySymbol)?.Name?.Contains(dbType.PackageName, StringComparison.OrdinalIgnoreCase) == true);
 
                     if (hasReference)
                     {
-                        detectedTypes.Add(dbType.Value.TypeName);
+                        detectedTypes.Add(dbType);
                     }
                 }
 
@@ -55,7 +55,7 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
             });
 
         // 步骤 3: 生成代码 (如果有任何数据库驱动包被引用)
-        context.RegisterSourceOutput(detectedDatabaseTypesProvider, (spc, detectedTypes) =>
+        context.RegisterSourceOutput(detectedDatabaseTypesProvider, static (spc, detectedTypes) =>
         {
             if (detectedTypes.Any())
             {
@@ -65,7 +65,8 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
         });
     }
 
-    private string GenerateModuleInitCode(List<string> targetTypes)
+    /// <summary>仅使用已识别的完整注册定义生成模块初始化器。</summary>
+    private static string GenerateModuleInitCode(List<(string PackageName, string TypeName, string ProviderClassName)> targetTypes)
     {
         var sb = new StringBuilder();
 
@@ -87,18 +88,8 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
 
         foreach (var targetType in targetTypes)
         {
-            // 根据类型名生成对应的 Provider 注册代码
-            string providerClassName = targetType switch
-            {
-                "Sqlite" => "SqliteProvider",
-                "MySql" => "MySqlProvider",
-                "PgSql" => "NpgsqlProvider",  // Npgsql 是 PostgreSQL 的常用提供程序
-                "SqlServer" => "SqlServerProvider",
-                _ => $"{targetType}Provider"
-            };
-
-            sb.AppendLine($"                // 注册 {targetType} 数据库提供程序");
-            sb.AppendLine($"                TORM.DbProviderFactory.Register(TORM.DatabaseType.{targetType}, static () => new TORM.{providerClassName}());");
+            sb.AppendLine($"                // 注册 {targetType.TypeName} 数据库提供程序");
+            sb.AppendLine($"                TORM.DbProviderFactory.Register(TORM.DatabaseType.{targetType.TypeName}, static () => new TORM.{targetType.ProviderClassName}());");
             sb.AppendLine();
         }
 

@@ -151,7 +151,7 @@ public sealed class SqliteProvider : IDbProvider
 
     /// <inheritdoc/>
     public OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
-        => new SqliteQueryableProvider<T>(ado, this);
+        => new OrmQueryableProvider<T>(ado, this);
 
     /// <inheritdoc/>
     public InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
@@ -163,7 +163,7 @@ public sealed class SqliteProvider : IDbProvider
 
     /// <inheritdoc/>
     public DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
-        => new SqliteDeletableProvider<T>(ado, this, entities);
+        => new DeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class

@@ -353,13 +353,13 @@ var options = IoTdbConnectionOptions.Parse(
     "Model=tree;RootPath=root.gateway;PoolSize=2;FetchSize=128;ZoneId=UTC");
 
 await using var client = new IoTdbClient(options);
-await client.TreeCodeFirst.InitDeviceSchemaAsync<SensorPoint>("device_1001");
+await client.InitDeviceSchemaAsync<SensorPoint>("device_1001");
 var writer = client.CreateTreeWriter<SensorPoint>("device_1001");
 writer.BatchSize = 500;
 await writer.InsertAsync(points);
 ```
 
-Table 模型使用 `IoTdbTableSchema`、`TableCodeFirst` 和 `CreateTableWriter<T>()`；Tree 模型使用 device path、measurement、`TreeCodeFirst` 和 `CreateTreeWriter<T>()`。两种模型的查询都返回 `IoTdbQueryResult`，时间以 UTC 毫秒进入原生协议。
+Table 模型使用 `IoTdbTableSchema`、`InitTableAsync<T>()` 和 `CreateTableWriter<T>()`；Tree 模型使用 device path、measurement、`InitDeviceSchemaAsync<T>()` 和 `CreateTreeWriter<T>()`。两种模型的查询都返回 `IoTdbQueryResult`，时间以 UTC 毫秒进入原生协议。
 
 ### TDengine
 

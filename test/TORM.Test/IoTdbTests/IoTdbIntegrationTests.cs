@@ -55,7 +55,7 @@ public sealed class IoTdbIntegrationTests
         Assert.Equal(IoTdbModel.Tree, options.Model);
         await using var client = new IoTdbClient(options);
         var devicePath = $"device_{Guid.NewGuid():N}"[..16];
-        await client.TreeCodeFirst.InitDeviceSchemaAsync<TreePoint>(devicePath);
+        await client.InitDeviceSchemaAsync<TreePoint>(devicePath);
 
         var start = DateTime.UtcNow.AddMinutes(-1);
         var tabletRows = new[]
@@ -86,7 +86,7 @@ public sealed class IoTdbIntegrationTests
         var schema = IoTdbTableSchema.FromType<TablePoint>();
         try
         {
-            await client.TableCodeFirst.InitTableAsync<TablePoint>();
+            await client.InitTableAsync<TablePoint>();
 
             var start = DateTime.UtcNow.AddMinutes(-1);
             var tableWriter = client.CreateTableWriter<TablePoint>();
@@ -118,7 +118,7 @@ public sealed class IoTdbIntegrationTests
         await using var client = new IoTdbClient(options);
         try
         {
-            await client.TableCodeFirst.InitTableAsync<TablePoint>();
+            await client.InitTableAsync<TablePoint>();
             var start = DateTime.UtcNow.AddMinutes(-1);
             await client.CreateTableWriter<TablePoint>().InsertAsync(Enumerable.Range(0, 3).Select(index => new TablePoint
             {
@@ -154,7 +154,7 @@ public sealed class IoTdbIntegrationTests
         await using var client = new IoTdbClient(options);
         try
         {
-            await client.TableCodeFirst.InitTableAsync<TablePoint>();
+            await client.InitTableAsync<TablePoint>();
             var start = DateTime.UtcNow.AddMinutes(-1);
             await client.CreateTableWriter<TablePoint>().InsertAsync(Enumerable.Range(0, 4).Select(index => new TablePoint
             {
@@ -190,7 +190,7 @@ public sealed class IoTdbIntegrationTests
         var options = IoTdbConnectionOptions.Parse(GetConnectionString());
         await using var client = new IoTdbClient(options);
         var devicePath = $"stream_{Guid.NewGuid():N}"[..16];
-        await client.TreeCodeFirst.InitDeviceSchemaAsync<TreePoint>(devicePath);
+        await client.InitDeviceSchemaAsync<TreePoint>(devicePath);
         var start = DateTime.UtcNow.AddMinutes(-1);
         await client.CreateTreeWriter<TreePoint>(devicePath).InsertAsync(Enumerable.Range(0, 3).Select(index => new TreePoint
         {
@@ -217,7 +217,7 @@ public sealed class IoTdbIntegrationTests
         var options = IoTdbConnectionOptions.Parse(GetConnectionString());
         await using var client = new IoTdbClient(options);
         var devicePath = $"batch_{Guid.NewGuid():N}"[..16];
-        await client.TreeCodeFirst.InitDeviceSchemaAsync<TreePoint>(devicePath);
+        await client.InitDeviceSchemaAsync<TreePoint>(devicePath);
         var start = DateTime.UtcNow.AddMinutes(-1);
         var writer = client.CreateTreeWriter<TreePoint>(devicePath);
         writer.BatchSize = 127;
@@ -362,7 +362,7 @@ public sealed class IoTdbIntegrationTests
         await using var client = new IoTdbClient(options);
         try
         {
-            await client.TableCodeFirst.InitTableAsync<TablePoint>();
+            await client.InitTableAsync<TablePoint>();
             var start = DateTime.UtcNow.AddMinutes(-2);
             var rows = Enumerable.Range(0, count).Select(index => new TablePoint
             {

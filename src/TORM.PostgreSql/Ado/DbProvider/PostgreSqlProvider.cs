@@ -102,9 +102,13 @@ public sealed class PostgreSqlProvider : IDbProvider
     public DbParameter CreateParameter(string parameterName, object? parameterValue, EntityColumnInfo? column)
     {
         var parameter = (NpgsqlParameter)CreateParameter(parameterName, parameterValue);
-        if (column != null && parameterValue is null or DBNull)
+        if (column?.IsJson == true)
         {
-            var type = column.IsJson ? DbBind.GetJsonDbTypeName() : DbBind.GetDbTypeName(column.PropertyType);
+            parameter.NpgsqlDbType = NpgsqlDbType.Jsonb;
+        }
+        else if (column != null && parameterValue is null or DBNull)
+        {
+            var type = DbBind.GetDbTypeName(column.PropertyType);
             var modifier = type.IndexOf('(');
             parameter.DataTypeName = modifier < 0 ? type : type[..modifier];
         }
@@ -113,11 +117,11 @@ public sealed class PostgreSqlProvider : IDbProvider
 
     /// <inheritdoc/>
     public OrmQueryableProvider<T> CreateQueryable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado) where T : class
-        => new PostgreSqlQueryableProvider<T>(ado, this);
+        => new OrmQueryableProvider<T>(ado, this);
 
     /// <inheritdoc/>
     public InsertableProvider<T> CreateInsertable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
-        => new PostgreSqlInsertableProvider<T>(ado, this, entities);
+        => new InsertableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public SavableProvider<T> CreateSavable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T> entities) where T : class
@@ -125,11 +129,11 @@ public sealed class PostgreSqlProvider : IDbProvider
 
     /// <inheritdoc/>
     public DeletableProvider<T> CreateDeletable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
-        => new PostgreSqlDeletableProvider<T>(ado, this, entities);
+        => new DeletableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public UpdatableProvider<T> CreateUpdatable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(AdoProvider ado, IEnumerable<T>? entities = null) where T : class
-        => new PostgreSqlUpdatableProvider<T>(ado, this, entities);
+        => new UpdatableProvider<T>(ado, this, entities);
 
     /// <inheritdoc/>
     public DbMaintenanceBase CreateDbMaintenance(AdoProvider ado)

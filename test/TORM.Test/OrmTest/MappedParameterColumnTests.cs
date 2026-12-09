@@ -13,6 +13,26 @@ namespace TGateway.Test.OrmTest;
 /// <summary>带数字与下划线的映射列不能被批次参数名的行号解释改变身份。</summary>
 public sealed class MappedParameterColumnTests : OrmTestBase
 {
+    /// <summary>参数工厂同时服务原生合并和普通写入，JSON 空值及 UTC 时间保留数据库类型。</summary>
+    [Fact]
+    public void ProviderParameters_PreserveJsonNullAndUtcTypes()
+    {
+        using var db = CreateNoConnectionStringClient(DatabaseType.PostgreSql);
+        var columns = EntityInfo.GetEntityInfo<MappedJsonColumns>().Columns;
+        var jsonColumn = columns.Single(static column => column.PropertyName == nameof(MappedJsonColumns.Payload2_1));
+        var textColumn = columns.Single(static column => column.PropertyName == nameof(MappedJsonColumns.Text2_1));
+        var json = Assert.IsType<NpgsqlParameter>(db.DbProvider.CreateParameter("@payload", null, jsonColumn));
+        var text = Assert.IsType<NpgsqlParameter>(db.DbProvider.CreateParameter("@text", null, textColumn));
+        var time = DateTime.UtcNow;
+        var timestamp = Assert.IsType<NpgsqlParameter>(db.DbProvider.CreateParameter("@time", time, null));
+        Assert.Equal(NpgsqlDbType.Jsonb, json.NpgsqlDbType);
+        Assert.Equal(DBNull.Value, json.Value);
+        Assert.NotEqual(NpgsqlDbType.Jsonb, text.NpgsqlDbType);
+        Assert.Equal(DBNull.Value, text.Value);
+        Assert.Equal(NpgsqlDbType.TimestampTz, timestamp.NpgsqlDbType);
+        Assert.Equal(time, timestamp.Value);
+    }
+
     /// <summary>批量插入和更新的最终参数均按显式列身份绑定，JSON 空值也必须保留类型。</summary>
     [Theory]
     [InlineData(false)]

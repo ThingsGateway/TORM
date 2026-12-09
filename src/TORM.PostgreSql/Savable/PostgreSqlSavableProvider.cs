@@ -1,9 +1,5 @@
 ﻿
 
-using Npgsql;
-
-using NpgsqlTypes;
-
 using System.Data.Common;
 
 namespace TORM;
@@ -56,7 +52,7 @@ public class PostgreSqlSavableProvider<[DynamicallyAccessedMembers(DynamicallyAc
                     {
                         var column = insertColumns[col];
                         var value = GetConvertedValue(entity, column);
-                        dbParameters[paramIndex++] = CreateParameter($"@{column.ColumnName}_{row}", value, column);
+                        dbParameters[paramIndex++] = _dbProvider.CreateParameter($"@{column.ColumnName}_{row}", value, column);
                     }
                 }
 
@@ -75,20 +71,4 @@ public class PostgreSqlSavableProvider<[DynamicallyAccessedMembers(DynamicallyAc
         }
     }
 
-    /// <summary>
-    /// 创建PostgreSQL参数
-    /// </summary>
-    /// <param name="parameterName">参数名</param>
-    /// <param name="value">参数值</param>
-    /// <param name="column">列信息</param>
-    /// <returns>DbParameter</returns>
-    private static DbParameter CreateParameter(string parameterName, object? value, EntityColumnInfo column)
-    {
-        var param = new NpgsqlParameter(parameterName, value ?? DBNull.Value);
-        if (column.IsJson)
-        {
-            param.NpgsqlDbType = NpgsqlDbType.Jsonb;
-        }
-        return param;
-    }
 }
