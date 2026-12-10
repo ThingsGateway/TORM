@@ -28,7 +28,7 @@
 		<PackageReference Include="Microsoft.Data.Sqlite" Version="$(NET11Version)" />
 		<PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
 		<PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
-		<PackageReference Include="SQLite" Version="3.54.1" />
+		<PackageReference Include="SQLite" Version="3.55.0" />
 	</ItemGroup>
 
 	<ItemGroup>

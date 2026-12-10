@@ -17,12 +17,13 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageReference Include="xunit.v3" Version="4.0.3" />
-		<PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+		<PackageReference Include="xunit.v3" Version="4.0.4" />
+		<PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
-		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
 		<!--<PackageReference Include="xunit.v3" Version="3.2.2" />-->
 	</ItemGroup>
 
@@ -36,6 +37,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- 直接编译本仓库生成器源码，以真实 Roslyn 编译验证驱动识别边界。 -->
+		<Compile Include="..\..\analyzer\TORM.Generators\ModuleInitializerGenerator.cs" Link="BuildTest\ModuleInitializerGenerator.cs" />
 		<ProjectReference Include="..\..\src\TORM\TORM.csproj" />
 		<ProjectReference Include="..\..\src\TORM.Sqlite\TORM.Sqlite.csproj" />
 		<ProjectReference Include="..\..\src\TORM.MySql\TORM.MySql.csproj" />

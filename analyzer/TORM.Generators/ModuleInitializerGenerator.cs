@@ -42,8 +42,8 @@ public class SqliteModuleInitIncrementalGenerator : IIncrementalGenerator
                 foreach (var dbType in DatabaseTypes)
                 {
                     bool hasReference = compilation.References.Any(reference =>
-                        reference.Display?.Contains(dbType.PackageName, StringComparison.OrdinalIgnoreCase) == true ||
-                        (compilation.GetAssemblyOrModuleSymbol(reference) as IAssemblySymbol)?.Name?.Contains(dbType.PackageName, StringComparison.OrdinalIgnoreCase) == true);
+                        compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly &&
+                        string.Equals(assembly.Identity.Name, dbType.PackageName, StringComparison.OrdinalIgnoreCase));
 
                     if (hasReference)
                     {
