@@ -4,7 +4,7 @@
 
 ## 最终结果（2026-11-22）
 
-四库直接对照的 20 个组合中，TORM 有 **16 个耗时中位数更低、19 个客户端 CPU 周期更少、19 个累计托管分配更少**。SQL Server 条件删除，以及 MySQL 批量插入、查询和条件删除的耗时仍落后；MySQL 查询的周期与分配也略高，目标尚未全部达到。Count、投影、流式和分表查询另完成[四库补充入口验证](results/2026-11-22-query-omissions.md)，与下表的普通 CRUD 负载分别记录。
+四库直接对照的 20 个组合中，TORM 有 **16 个耗时中位数更低、19 个客户端 CPU 周期更少、19 个累计托管分配更少**。SQL Server 条件删除，以及 MySQL 批量插入、查询和条件删除的耗时仍落后；MySQL 查询的周期与分配也略高，目标尚未全部达到。
 
 环境为 Windows 10、Ryzen 9 5900X、Release / .NET 10.0.15，固定 `DOTNET_TieredCompilation=0`。SQLite 使用 WAL + FULL；服务器为 Docker 中的 SQL Server 2022、PostgreSQL 17 和 MySQL 8.4。
 
@@ -62,7 +62,7 @@
 | 条件删除 10,000 条 | FreeSql | 6.64 | 4.98–10.79 | 2.60 | 9.41 | 0/0/0 |
 | 条件删除 10,000 条 | EFCore+BulkExtensions | 6.01 | 4.56–13.22 | 5.21 | 8.56 | 0/0/0 |
 
-完整测量口径、耗时范围、对应上游源码及原始样本见[最终实测报告](results/2026-11-22-crud-short-validation.md)。原始汇总分别为[四库 CRUD](results/2026-11-22-round4/delivery-cross-summary.json)与[SQLite 四 ORM](results/2026-11-22-round4/delivery-orm-summary.json)。短测只描述上述固定负载，不能据范围重叠的样本断言稳定排名。
+短测只描述上述固定负载，不能据范围重叠的样本断言稳定排名。
 
 ## 使用的接口
 

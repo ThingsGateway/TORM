@@ -14,6 +14,8 @@
 		<ProjectReference Include="..\\TORM\\TORM.csproj" />
 		<PackageReference Include="Apache.IoTDB" Version="2.0.11" />
 		<PackageReference Include="ApacheThrift" Version="0.25.0" />
+		<!-- 显式指定 Apache Thrift 的 WinHTTP 安全补丁，供引用此驱动的宿主统一解析。 -->
+		<PackageReference Include="System.Net.Http.WinHttpHandler" Version="$(NET10Version)" />
 	</ItemGroup>
 
 </Project>

@@ -13,7 +13,7 @@
 		<PackageReference Include="SQLSugarCore" Version="5.1.4.222" />
 		<PackageReference Include="FreeSql" Version="3.5.312" />
 		<PackageReference Include="FreeSql.Provider.Sqlite" Version="3.5.312" />
-		<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+		<PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(NET10Version)" />
 		<PackageReference Include="EFCore.BulkExtensions.Sqlite" Version="10.0.2" />
 	</ItemGroup>
 
