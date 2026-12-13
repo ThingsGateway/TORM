@@ -215,7 +215,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
-        var sql = @"SELECT i.relname AS index_name, indisunique, array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS columns,
+        var sql = @"SELECT i.relname AS index_name, indisunique, ix.indpred IS NOT NULL AS is_partial, array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS columns,
                            array_agg((ix.indoption[array_position(ix.indkey, a.attnum)] & 1) = 1 ORDER BY array_position(ix.indkey, a.attnum)) AS orders
                     FROM pg_index ix
                     JOIN pg_class t ON t.oid = ix.indrelid
@@ -223,7 +223,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
                     JOIN pg_namespace n ON n.oid = t.relnamespace
                     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
                     WHERE n.nspname = current_schema() AND t.relname = @tableName AND NOT ix.indisprimary
-                    GROUP BY i.relname, indisunique";
+                    GROUP BY i.relname, indisunique, is_partial";
         var param = Ado.CreateParameter("@tableName", tableName);
         var indexes = new List<DbIndexInfo>();
         using var reader = await Ado.ExecuteReaderAsync(sql, [param], cancellationToken).ConfigureAwait(false);
@@ -237,6 +237,7 @@ public sealed class PostgreSqlDbMaintenance : DbMaintenanceBase
                 IndexName = indexName,
                 TableName = tableName,
                 IsUnique = Convert.ToBoolean(reader["indisunique"]),
+                IsPartial = Convert.ToBoolean(reader["is_partial"]),
                 Columns = columnsArray.ToList(),
                 OrderByTypes = ordersArray.Select(order => order ? OrderByType.Desc : OrderByType.Asc).ToList(),
             });

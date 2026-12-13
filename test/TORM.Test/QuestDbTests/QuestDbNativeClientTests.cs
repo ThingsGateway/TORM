@@ -47,7 +47,7 @@ public sealed class QuestDbNativeClientTests
         Assert.Equal("TIMESTAMP", types["collect_time"]);
         Assert.Equal("TIMESTAMP", types["observed_at"]);
         Assert.Equal("BOOLEAN", types["enabled"]);
-        Assert.Equal("BYTE", types["byte_value"]);
+        Assert.Equal("SHORT", types["byte_value"]);
         Assert.Equal("SHORT", types["short_value"]);
         Assert.Equal("INT", types["int_value"]);
         Assert.Equal("LONG", types["long_value"]);
@@ -162,7 +162,8 @@ public sealed class QuestDbNativeClientTests
             using var client = new QuestDbClient(new ConnectionStringBuilder($"host=127.0.0.1;port={port}"));
             var writer = new QuestDbCsvBulkWriter<NativeQuestRow>(client) { TemporaryDirectory = temporaryDirectory.FullName };
 
-            var exception = await Assert.ThrowsAsync<QuestDbWriteException>(() => writer.WriteAsync([CreateNativeRow()]));
+            var rows = Enumerable.Repeat(CreateNativeRow(), checked((int)(imported + rejected)));
+            var exception = await Assert.ThrowsAsync<QuestDbWriteException>(() => writer.WriteAsync(rows));
             await server;
 
             Assert.Equal(QuestDbCommitState.Rejected, exception.CommitState);
@@ -177,10 +178,10 @@ public sealed class QuestDbNativeClientTests
     }
 
     /// <summary>
-    /// 验证服务端累计导入数超过 Int32 返回契约时抛出溢出异常且不残留临时文件。
+    /// 验证服务端导入数超过实际提交行数时报告未知提交，不能当作本地计数溢出。
     /// </summary>
     [Fact]
-    public async Task CsvWriter_AcceptedRowsOverflow_ThrowsAndDeletesTemporaryFile()
+    public async Task CsvWriter_ImpossibleAcceptedRows_ReportsUnknownAndDeletesTemporaryFile()
     {
         const string responseBody = "{\"status\":\"OK\",\"location\":\"native_quest_contract\",\"rowsRejected\":0,\"rowsImported\":2147483648,\"header\":true,\"columns\":[]}";
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -193,7 +194,8 @@ public sealed class QuestDbNativeClientTests
             using var client = new QuestDbClient(new ConnectionStringBuilder($"host=127.0.0.1;port={port}"));
             var writer = new QuestDbCsvBulkWriter<NativeQuestRow>(client) { TemporaryDirectory = temporaryDirectory.FullName };
 
-            await Assert.ThrowsAsync<OverflowException>(() => writer.WriteAsync([CreateNativeRow()]));
+            var exception = await Assert.ThrowsAsync<QuestDbWriteException>(() => writer.WriteAsync([CreateNativeRow()]));
+            Assert.Equal(QuestDbCommitState.Unknown, exception.CommitState);
             await server;
 
             Assert.Empty(temporaryDirectory.EnumerateFiles());
@@ -557,7 +559,7 @@ public sealed class QuestDbNativeClientTests
         [NativeQuestDbColumn("enabled")]
         public bool Enabled { get; set; }
 
-        /// <summary>BYTE 字段。</summary>
+        /// <summary>Byte完整无符号值域使用SHORT列。</summary>
         [NativeQuestDbColumn("byte_value")]
         public byte ByteValue { get; set; }
 

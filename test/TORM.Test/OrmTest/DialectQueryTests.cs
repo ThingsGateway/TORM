@@ -146,7 +146,8 @@ public sealed class DialectQueryTests
     {
         var values = new Dictionary<string, object?>
         {
-            ["Pump"] = "O'Ready", ["Start"] = new DateTimeOffset(2026, 12, 3, 8, 0, 0, TimeSpan.FromHours(8))
+            ["Pump"] = "O'Ready",
+            ["Start"] = new DateTimeOffset(2026, 12, 3, 8, 0, 0, TimeSpan.FromHours(8))
         };
         var sql = SqlStringHelper.BindParameters("@",
             "SELECT '@Pump', [@Pump], \"@Pump\", `@Pump`, @Pump, @Start, @Start /* @Pump */ -- @Start\nFROM t WHERE x = @PumpSuffix",

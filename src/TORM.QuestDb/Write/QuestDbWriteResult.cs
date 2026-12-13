@@ -12,7 +12,7 @@ public enum QuestDbCommitState
     Committed,
     /// <summary>服务端明确拒绝部分或全部行。</summary>
     Rejected,
-    /// <summary>连接中断，无法确认服务端是否提交。</summary>
+    /// <summary>连接中断或服务端回执不足、矛盾，无法确认本批次完整提交。</summary>
     Unknown
 }
 
@@ -24,6 +24,7 @@ public sealed record QuestDbWriteResult(int Submitted, int Accepted, int Rejecte
 /// <summary>
 /// QuestDB 批次写入失败异常，保留脱敏提交状态供 Gateway 决定是否重试。
 /// </summary>
+/// <remarks>Unknown不表示服务端未写入，也不代表该批次可以安全重试。</remarks>
 public sealed class QuestDbWriteException : Exception
 {
     /// <summary>

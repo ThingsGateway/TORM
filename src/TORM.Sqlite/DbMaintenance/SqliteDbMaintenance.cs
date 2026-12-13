@@ -410,7 +410,7 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     {
         var sql = $"PRAGMA index_list('{tableName.Replace("'", "''")}')";
         var indexes = new List<DbIndexInfo>();
-        var indexData = new List<(string Name, bool IsUnique)>();
+        var indexData = new List<(string Name, bool IsUnique, bool IsPartial)>();
 
         using (var reader = await Ado.ExecuteReaderAsync(sql, null, cancellationToken).ConfigureAwait(false))
         {
@@ -418,22 +418,24 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
             {
                 var indexName = reader["name"]?.ToString() ?? string.Empty;
                 var isUnique = Convert.ToInt64(reader["unique"]) == 1;
+                var isPartial = Convert.ToInt64(reader["partial"]) == 1;
                 var isPrimaryKey = string.Equals(reader["origin"]?.ToString(), "pk", StringComparison.OrdinalIgnoreCase);
 
                 if (isPrimaryKey)
                     continue;
 
-                indexData.Add((indexName, isUnique));
+                indexData.Add((indexName, isUnique, isPartial));
             }
         }
 
-        foreach (var (indexName, isUnique) in indexData)
+        foreach (var (indexName, isUnique, isPartial) in indexData)
         {
             var indexInfo = new DbIndexInfo
             {
                 IndexName = indexName,
                 TableName = tableName,
                 IsUnique = isUnique,
+                IsPartial = isPartial,
                 IsPrimaryKey = false,
                 Columns = []
             };

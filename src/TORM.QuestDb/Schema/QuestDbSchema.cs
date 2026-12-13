@@ -35,7 +35,7 @@ public sealed class QuestDbSchema
     /// <summary>
     /// 从运行时类型构建独立 QuestDB schema。
     /// </summary>
-    /// <remarks>标记忽略的展示或计算属性在列校验前排除，不进入建表和批量写入计划。</remarks>
+    /// <remarks>标记忽略的展示或计算属性在列校验前排除；无符号与可空小整数按值域扩宽列类型，可空Boolean因QuestDB BOOLEAN不能保存NULL而明确拒绝。</remarks>
     public static QuestDbSchema FromType([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
     {
         ArgumentNullException.ThrowIfNull(type);

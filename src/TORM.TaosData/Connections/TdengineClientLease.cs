@@ -30,9 +30,10 @@ public sealed class TdengineClientLease : IDisposable
     public void Dispose()
     {
         var client = Interlocked.Exchange(ref _client, null);
-        var pool = Interlocked.Exchange(ref _pool, null);
         if (client == null)
             return;
+        // 只有取得连接的释放者才能取走来源池，避免两个线程各拿走一半所有权。
+        var pool = Interlocked.Exchange(ref _pool, null);
         if (pool != null)
             pool.Return(client);
         else

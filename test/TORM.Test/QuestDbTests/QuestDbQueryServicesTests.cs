@@ -1,6 +1,6 @@
-using System.Text.Json.Nodes;
-
 using QuestDbDriver;
+
+using System.Text.Json.Nodes;
 
 using TORM.QuestDb;
 
@@ -66,12 +66,13 @@ public sealed class QuestDbQueryServicesTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => tables.GetColumnsAsync([], 3, maxRowsPerTable: 0));
     }
 
-    /// <summary>HTTP JSON 边界保留大整数、小数、空值与复杂结构，并在多余行前停止投影。</summary>
+    /// <summary>HTTP JSON 边界保留大整数、小数、空值与复杂结构，并拒绝超出请求限额的响应。</summary>
     [Fact]
     public async Task QueryRowsKeepsTypesNullsAndBounds()
     {
         await using var server = new QuestDbQueryFixture(false,
-            """{"columns":[{"name":"i"},{"name":"d"},{"name":"b"},{"name":"n"},{"name":"o"}],"dataset":[[9223372036854775807,1.234567890123456789,true,null,{"a":[1]}],[0,0,false,null,{}]]}""",
+            """{"columns":[{"name":"i"},{"name":"d"},{"name":"b"},{"name":"n"},{"name":"o"}],"dataset":[[9223372036854775807,1.234567890123456789,true,null,{"a":[1]}]]}""",
+            """{"columns":[{"name":"i","type":"LONG"}],"dataset":[[1],[2]]}""",
             """{"columns":[{"name":"i","type":"LONG"}],"dataset":[]}""",
             """{"error":"query rejected"}""");
         using var client = new QuestDbClient(new ConnectionStringBuilder(server.ConnectionString));
@@ -81,6 +82,7 @@ public sealed class QuestDbQueryServicesTests
         Assert.True(Assert.IsType<bool>(row[2]));
         Assert.Null(row[3]);
         Assert.Equal(1, Assert.IsType<JsonObject>(row[4])["a"]![0]!.GetValue<int>());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.QueryRowsAsync("SELECT 1", 1));
         var empty = await client.QueryRowsAsync("SELECT 1 WHERE 1=0", 1);
         Assert.Equal(["i"], empty.Columns);
         Assert.Empty(empty.Rows);

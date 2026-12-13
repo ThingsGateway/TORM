@@ -4,17 +4,14 @@
 		<None Include="$(MSBuildThisFileDirectory)Directory.Build.targets" Pack="false" PackagePath="\" />
 	</ItemGroup>
 
-	<PropertyGroup>
-		<!-- 本地工作区存在分析器源码时直接引用工程，脱离本地 nupkgs 源构建；否则回落 NuGet 包。 -->
-		<UseLocalTUtilityAnalyzer Condition="Exists('$(MSBuildThisFileDirectory)..\TUtility\analyzer\TUtility.Analyzer\TUtility.Analyzer.csproj')">true</UseLocalTUtilityAnalyzer>
-	</PropertyGroup>
+	<!-- 分析器工程存在时引用源码，否则使用配套包。 -->
 
-	<ItemGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND  '$(DisablePerfAnalyzer)' != 'true' AND '$(UseLocalTUtilityAnalyzer)' != 'true'" >
-		<PackageReference Include="TUtility.Analyzer" Version="$(TUtilityAnalyzerVersion)" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
+	<ItemGroup Condition="(($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND '$(DisablePerfAnalyzer)' != 'true')" >
+		<PackageReference Include="TUtility.Analyzer" Version="$(TUtilityAnalyzerVersion)" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" Condition="!Exists('$(MSBuildThisFileDirectory)..\TUtility\analyzer\TUtility.Analyzer\TUtility.Analyzer.csproj')" />
 	</ItemGroup>
 
-	<ItemGroup Condition="($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND  '$(DisablePerfAnalyzer)' != 'true' AND '$(UseLocalTUtilityAnalyzer)' == 'true'" >
-		<ProjectReference Include="$(MSBuildThisFileDirectory)..\TUtility\analyzer\TUtility.Analyzer\TUtility.Analyzer.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
+	<ItemGroup Condition="(($([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')) OR $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))) AND '$(DisablePerfAnalyzer)' != 'true')" >
+		<ProjectReference Include="$(MSBuildThisFileDirectory)..\TUtility\analyzer\TUtility.Analyzer\TUtility.Analyzer.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" Condition="Exists('$(MSBuildThisFileDirectory)..\TUtility\analyzer\TUtility.Analyzer\TUtility.Analyzer.csproj')" />
 	</ItemGroup>
 
 	

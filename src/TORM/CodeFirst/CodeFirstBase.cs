@@ -179,7 +179,7 @@ public class CodeFirstBase
     /// </summary>
     private static bool IsIndexDefinitionEqual(DbIndexInfo actual, EntityIndexInfo expected)
     {
-        if (actual.IsUnique != expected.IsUnique || actual.Columns.Count != expected.Columns.Count)
+        if (actual.IsUnique != expected.IsUnique || actual.IsPartial || actual.Columns.Count != expected.Columns.Count)
             return false;
 
         for (var i = 0; i < expected.Columns.Count; i++)

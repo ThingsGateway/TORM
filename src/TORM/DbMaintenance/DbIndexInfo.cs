@@ -22,6 +22,9 @@ public sealed class DbIndexInfo
     /// </summary>
     public bool IsUnique { get; set; }
 
+    /// <summary>索引是否带过滤谓词，部分索引不能替代覆盖全部记录的实体索引。</summary>
+    public bool IsPartial { get; set; }
+
     /// <summary>
     /// 是否主键
     /// </summary>

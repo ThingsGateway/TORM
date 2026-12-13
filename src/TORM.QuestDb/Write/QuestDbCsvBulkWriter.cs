@@ -40,6 +40,9 @@ public sealed class QuestDbCsvBulkWriter<[System.Diagnostics.CodeAnalysis.Dynami
     /// <summary>
     /// 分批生成临时 CSV 文件、顺序上传并在所有路径删除文件。
     /// </summary>
+    /// <remarks>INT/LONG最小值是NULL哨兵，UInt64不能超过Int64最大值；不可表示的值在当前批次发送前拒绝，已提交的前序批次不会回滚。服务端回执行数不能完整覆盖当前批次时报告未知提交，不自动重试。</remarks>
+    /// <exception cref="OverflowException">整数值无法由声明的QuestDB列无损表示。</exception>
+    /// <exception cref="QuestDbWriteException">服务端拒绝行，或无法确认当前批次的完整提交状态。</exception>
     public async Task<QuestDbWriteResult> WriteAsync(IEnumerable<T> entities, string? tableName = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entities);
@@ -68,6 +71,9 @@ public sealed class QuestDbCsvBulkWriter<[System.Diagnostics.CodeAnalysis.Dynami
                 using var stream = new FileStream(temporaryFile, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, FileOptions.SequentialScan);
 #pragma warning restore CA2000
                 var response = await _client.ImportCsvStreamAsync(stream, target, _importSchema, _schema.Timestamp.Name, cancellationToken).ConfigureAwait(false);
+                // 回执必须覆盖本批；先限定导入数再作差，避免极值计数相加溢出或被误报为已提交。
+                if (response.rowsImported < 0 || response.rowsImported > batchCount || response.rowsRejected != batchCount - response.rowsImported)
+                    throw new QuestDbWriteException($"QuestDB import acknowledgement does not account for submitted batch: submitted {batchCount}, imported {response.rowsImported}, rejected {response.rowsRejected}. Commit state is unknown.", QuestDbCommitState.Unknown);
                 if (response.rowsRejected > 0)
                     throw new QuestDbWriteException($"QuestDB rejected {response.rowsRejected} of {response.rowsImported + response.rowsRejected} rows. Response: {response.ResponseContent}", QuestDbCommitState.Rejected);
                 accepted = checked(accepted + response.rowsImported);
@@ -218,13 +224,13 @@ public sealed class QuestDbCsvBulkWriter<[System.Diagnostics.CodeAnalysis.Dynami
     /// <summary>格式化 UInt16 数值。</summary>
     private static string FormatUInt16(ushort value, QuestDbColumnDefinition column) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>格式化 Int32 数值。</summary>
-    private static string FormatInt32(int value, QuestDbColumnDefinition column) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string FormatInt32(int value, QuestDbColumnDefinition column) => QuestDbValueConverter.FormatInt32(value);
     /// <summary>格式化 UInt32 数值。</summary>
     private static string FormatUInt32(uint value, QuestDbColumnDefinition column) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>格式化 Int64 数值。</summary>
-    private static string FormatInt64(long value, QuestDbColumnDefinition column) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string FormatInt64(long value, QuestDbColumnDefinition column) => QuestDbValueConverter.FormatInt64(value);
     /// <summary>格式化 UInt64 数值。</summary>
-    private static string FormatUInt64(ulong value, QuestDbColumnDefinition column) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string FormatUInt64(ulong value, QuestDbColumnDefinition column) => QuestDbValueConverter.FormatUInt64(value);
     /// <summary>格式化 Single 数值。</summary>
     private static string FormatSingle(float value, QuestDbColumnDefinition column) => value.ToString("G17", System.Globalization.CultureInfo.InvariantCulture);
     /// <summary>格式化 Double 数值。</summary>

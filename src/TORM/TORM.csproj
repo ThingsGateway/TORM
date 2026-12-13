@@ -32,16 +32,14 @@
 	</ItemGroup>
 
 	<!-- 基础工具仅依赖 Core；同级源码存在时使用项目引用。 -->
-	<PropertyGroup>
-		<UseLocalWorkspaceReferences Condition="Exists('..\..\..\TUtility\src\TUtility.Core\TUtility.Core.csproj')">true</UseLocalWorkspaceReferences>
-	</PropertyGroup>
+	
 
-	<ItemGroup Condition="'$(UseLocalWorkspaceReferences)' != 'true'">
-		<PackageReference Include="TUtility.Core" Version="$(TUtilityVersion)" />
+	<ItemGroup>
+		<PackageReference Include="TUtility.Core" Version="$(TUtilityVersion)" Condition="!Exists('..\..\..\TUtility\src\TUtility.Core\TUtility.Core.csproj')" />
 	</ItemGroup>
 
-	<ItemGroup Condition="'$(UseLocalWorkspaceReferences)' == 'true'">
-		<ProjectReference Include="..\..\..\TUtility\src\TUtility.Core\TUtility.Core.csproj" />
+	<ItemGroup>
+		<ProjectReference Include="..\..\..\TUtility\src\TUtility.Core\TUtility.Core.csproj" Condition="Exists('..\..\..\TUtility\src\TUtility.Core\TUtility.Core.csproj')" />
 	</ItemGroup>
 
 	<!-- 编译时引用分析器（不加入运行时引用） -->

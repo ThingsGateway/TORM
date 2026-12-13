@@ -1,9 +1,7 @@
-using System.Globalization;
-
-
 using Microsoft.Data.SqlClient;
 
 using System.Data.Common;
+using System.Globalization;
 
 namespace TORM;
 

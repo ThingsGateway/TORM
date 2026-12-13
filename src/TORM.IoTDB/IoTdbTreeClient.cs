@@ -13,9 +13,11 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     /// <summary>树模型连接和根路径配置。</summary>
     private readonly IoTdbConnectionOptions _options;
     /// <summary>Apache Native SessionPool。</summary>
-    private readonly SessionPool _pool;
-    /// <summary>串行化首次连接池打开操作。</summary>
+    private readonly IoTdbSessionPool _pool;
+    /// <summary>串行化首次打开与关闭；保留门闩供已排队调用醒来检查释放状态。</summary>
     private readonly SemaphoreSlim _openGate = new(1, 1);
+    /// <summary>覆盖查询结果集及所有写入操作的原生连接使用权。</summary>
+    private readonly IoTdbOperationLifetime _operations = new();
     /// <summary>连接池已成功打开的原子状态。</summary>
     private int _opened;
     /// <summary>客户端已经释放的原子状态。</summary>
@@ -31,23 +33,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         if (options.Model != IoTdbModel.Tree)
             throw new ArgumentException("Tree client requires IoTDB tree model options.", nameof(options));
         _options = options;
-        var builder = new SessionPool.Builder()
-            .SetHost(options.DataSource)
-            .SetPort(options.Port)
-            .SetUsername(options.Username)
-            .SetPassword(options.Password)
-            .SetPoolSize(options.PoolSize)
-            .SetFetchSize(options.FetchSize)
-            .SetConnectionTimeoutInMs(options.ConnectionTimeoutInMs)
-            .SetPoolWaitTimeoutInMs(options.PoolWaitTimeoutInMs)
-            .SetEnableRpcCompression(options.Compression)
-            .SetZoneId(options.ZoneId)
-            .SetUseSsl(options.UseSsl);
-        if (!string.IsNullOrWhiteSpace(options.CertificatePath))
-            builder.SetCertificatePath(options.CertificatePath);
-        if (options.NodeUrls.Count > 0)
-            builder.SetNodeUrl(options.NodeUrls.ToList());
-        _pool = builder.Build();
+        _pool = IoTdbSessionPool.Create(options);
     }
 
     /// <summary>
@@ -66,9 +52,10 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         await _openGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
             if (Volatile.Read(ref _opened) == 0)
             {
-                await _pool.Open(cancellationToken).ConfigureAwait(false);
+                await IoTdbSessionPool.OpenAsync(_pool, cancellationToken).ConfigureAwait(false);
                 Volatile.Write(ref _opened, 1);
             }
         }
@@ -83,6 +70,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     /// </summary>
     public async Task InitDatabaseAsync(CancellationToken cancellationToken = default)
     {
+        using var operation = _operations.Enter(this);
         await OpenAsync(cancellationToken).ConfigureAwait(false);
         if (!await DatabaseExistsAsync(_options.RootPath!, cancellationToken).ConfigureAwait(false))
             await ExecuteStatusAsync(() => _pool.CreateDatabase(_options.RootPath!), "create tree database").ConfigureAwait(false);
@@ -95,6 +83,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     {
         var schema = IoTdbTreeSchema.FromType<T>();
         var path = IoTdbIdentifier.ResolveDevicePath(_options.RootPath!, devicePath);
+        using var operation = _operations.Enter(this);
         await InitDatabaseAsync(cancellationToken).ConfigureAwait(false);
         var paths = schema.Measurements.Select(measurement => $"{path}.{measurement.Name}").ToList();
         var types = schema.Measurements.Select(measurement => IoTdbValueConverter.ToNativeType(measurement.DataType)).ToList();
@@ -115,6 +104,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         var plan = TreeWritePlan<T>.Value;
         var schema = plan.Schema;
         var path = IoTdbIdentifier.ResolveDevicePath(_options.RootPath!, devicePath);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         var rowValues = new List<List<object?>>(values.Count);
         var timestamps = new List<long>(values.Count);
@@ -160,6 +150,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         for (var index = 0; index < dataTypes.Count; index++)
             nativeTypes.Add(IoTdbValueConverter.ToNativeType(dataTypes[index]));
         var nativeMeasurements = measurements as List<string> ?? measurements.ToList();
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         var tablet = new Tablet(path, nativeMeasurements, nativeTypes, rows, timestamps);
         await ExecuteStatusAsync(() => _pool.InsertTabletAsync(tablet), "insert dynamic tree tablet").ConfigureAwait(false);
@@ -174,6 +165,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         ArgumentNullException.ThrowIfNull(entity);
         var plan = TreeWritePlan<T>.Value;
         var path = IoTdbIdentifier.ResolveDevicePath(_options.RootPath!, devicePath);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         var timestamp = IoTdbValueConverter.ToUnixMilliseconds(plan.TimestampGetter(entity)!);
         var values = new List<object?>(plan.Getters.Length);
@@ -190,6 +182,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     {
         var path = IoTdbIdentifier.ResolveDevicePath(_options.RootPath!, devicePath);
         IoTdbIdentifier.Validate(measurement, nameof(measurement));
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         var fullPath = $"{path}.{measurement}";
         if (!await _pool.CheckTimeSeriesExistsAsync(fullPath).ConfigureAwait(false))
@@ -203,6 +196,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     {
         var path = IoTdbIdentifier.ResolveDevicePath(_options.RootPath!, devicePath);
         IoTdbIdentifier.Validate(measurement, nameof(measurement));
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         var record = new RowRecord(timestamp, [IoTdbValueConverter.ConvertValue(value, dataType)!], [measurement], [IoTdbValueConverter.ToNativeType(dataType)]);
         await ExecuteStatusAsync(() => _pool.InsertRecordAsync(path, record), "insert tree record").ConfigureAwait(false);
@@ -215,8 +209,11 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     public async Task<IoTdbQueryResult> ExecuteQueryAsync(string sql, CancellationToken cancellationToken = default, int maxRows = IoTdbQueryResult.DefaultMaxMaterializedRows)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-        using var dataSet = await _pool.ExecuteQueryStatementAsync(sql).ConfigureAwait(false);
+        var query = await _pool.QueryAsync(sql).ConfigureAwait(false);
+        await using var queryLifetime = query.ConfigureAwait(false);
+        var dataSet = query.DataSet;
         return await IoTdbQueryResult.ReadAsync(dataSet, cancellationToken, maxRows).ConfigureAwait(false);
     }
 
@@ -228,8 +225,11 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-        using var dataSet = await _pool.ExecuteQueryStatementAsync(sql).ConfigureAwait(false);
+        var query = await _pool.QueryAsync(sql).ConfigureAwait(false);
+        await using var queryLifetime = query.ConfigureAwait(false);
+        var dataSet = query.DataSet;
         await foreach (var row in IoTdbQueryResult.ReadRowsAsync(dataSet, cancellationToken).ConfigureAwait(false))
             yield return row;
     }
@@ -240,6 +240,7 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     public async Task<int> ExecuteNonQueryAsync(string sql, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         return await ExecuteStatusAsync(() => _pool.ExecuteNonQueryStatementAsync(sql), "execute tree statement").ConfigureAwait(false);
     }
@@ -249,9 +250,18 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && Volatile.Read(ref _opened) != 0)
-            _pool.Dispose();
-        _openGate.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        _operations.StopAsync().GetAwaiter().GetResult();
+        _openGate.Wait();
+        try
+        {
+            IoTdbSessionPool.CloseAsync(_pool, disposePool: true).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            _openGate.Release();
+        }
     }
 
     /// <summary>
@@ -259,9 +269,18 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && Volatile.Read(ref _opened) != 0)
-            await _pool.Close().ConfigureAwait(false);
-        _openGate.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        await _operations.StopAsync().ConfigureAwait(false);
+        await _openGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await IoTdbSessionPool.CloseAsync(_pool, disposePool: true).ConfigureAwait(false);
+        }
+        finally
+        {
+            _openGate.Release();
+        }
         GC.SuppressFinalize(this);
     }
 
@@ -280,7 +299,9 @@ public sealed class IoTdbTreeClient : IAsyncDisposable, IDisposable
     /// </summary>
     private async Task<bool> DatabaseExistsAsync(string database, CancellationToken cancellationToken)
     {
-        using var dataSet = await _pool.ExecuteQueryStatementAsync("SHOW DATABASES").ConfigureAwait(false);
+        var query = await _pool.QueryAsync("SHOW DATABASES").ConfigureAwait(false);
+        await using var queryLifetime = query.ConfigureAwait(false);
+        var dataSet = query.DataSet;
         try
         {
             while (await IoTdbQueryResult.MoveNextAsync(dataSet, cancellationToken).ConfigureAwait(false))

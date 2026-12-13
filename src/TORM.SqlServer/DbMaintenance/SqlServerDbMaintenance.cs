@@ -210,7 +210,7 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
-        var sql = @"SELECT i.name AS index_name, i.is_unique,
+        var sql = @"SELECT i.name AS index_name, i.is_unique, i.has_filter AS is_partial,
                            STUFF((SELECT ',' + c2.name
                                   FROM sys.index_columns ic2
                                   JOIN sys.columns c2 ON ic2.object_id = c2.object_id AND ic2.column_id = c2.column_id
@@ -238,6 +238,7 @@ public sealed class SqlServerDbMaintenance : DbMaintenanceBase
                 IndexName = indexName,
                 TableName = tableName,
                 IsUnique = Convert.ToBoolean(reader["is_unique"]),
+                IsPartial = Convert.ToBoolean(reader["is_partial"]),
                 Columns = columnsStr.Split(',').ToList(),
                 OrderByTypes = ordersStr.Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(order => string.Equals(order, "DESC", StringComparison.OrdinalIgnoreCase) ? OrderByType.Desc : OrderByType.Asc)

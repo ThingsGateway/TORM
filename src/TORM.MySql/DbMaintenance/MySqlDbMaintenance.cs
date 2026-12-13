@@ -215,7 +215,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
     public override async Task<List<DbIndexInfo>> GetIndexInfosAsync(string tableName, CancellationToken cancellationToken = default)
     {
         var connBuilder = new MySqlConnectionStringBuilder(Ado.ConnectionConfig.ConnectionString);
-        var sql = @"SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS COLUMNS,
+        var sql = @"SELECT INDEX_NAME, NON_UNIQUE, 0 AS IS_PARTIAL, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS COLUMNS,
                            GROUP_CONCAT(CASE WHEN COLLATION = 'D' THEN 'DESC' ELSE 'ASC' END ORDER BY SEQ_IN_INDEX) AS ORDERS
                     FROM information_schema.STATISTICS
                     WHERE TABLE_SCHEMA=@dbName AND TABLE_NAME=@tableName AND INDEX_NAME != 'PRIMARY'
@@ -237,6 +237,7 @@ public sealed class MySqlDbMaintenance : DbMaintenanceBase
                 IndexName = indexName,
                 TableName = tableName,
                 IsUnique = Convert.ToInt64(reader["NON_UNIQUE"]) == 0,
+                IsPartial = Convert.ToBoolean(reader["IS_PARTIAL"]),
                 Columns = columnsStr.Split(',').ToList(),
                 OrderByTypes = ordersStr.Split(',', StringSplitOptions.RemoveEmptyEntries)
                     .Select(order => string.Equals(order, "DESC", StringComparison.OrdinalIgnoreCase) ? OrderByType.Desc : OrderByType.Asc)

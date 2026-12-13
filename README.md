@@ -16,7 +16,7 @@
 
 </div>
 
-开发手册：[中文](https://common.thingsgateway.cn/docs/orm/) · [English](https://common.thingsgateway.cn/en/docs/orm/) · [快速开始](https://common.thingsgateway.cn/docs/orm/quickstart/) · [性能与基准](https://common.thingsgateway.cn/docs/orm/performance/) · [API 参考](https://common.thingsgateway.cn/docs/orm/reference/)。
+开发手册：[中文](https://common.thingsgateway.cn/docs/orm/) · [English](https://common.thingsgateway.cn/en/docs/orm/) · [快速开始](https://common.thingsgateway.cn/docs/orm/quickstart/) · [性能与基准](https://common.thingsgateway.cn/docs/orm/performance/) · [API 参考](https://common.thingsgateway.cn/docs/orm/reference/) · [更新日志](https://common.thingsgateway.cn/docs/orm/changelog/) · [Changelog](https://common.thingsgateway.cn/en/docs/orm/changelog/)。
 
 ## 项目简介
 

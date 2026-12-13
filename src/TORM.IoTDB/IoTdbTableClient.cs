@@ -12,10 +12,12 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
 {
     /// <summary>表模型连接和数据库配置。</summary>
     private readonly IoTdbConnectionOptions _options;
-    /// <summary>Apache Native TableSessionPool。</summary>
-    private readonly TableSessionPool _pool;
-    /// <summary>串行化首次连接池打开操作。</summary>
+    /// <summary>表方言的Apache Native SessionPool。</summary>
+    private readonly IoTdbSessionPool _pool;
+    /// <summary>串行化首次打开与关闭；保留门闩供已排队调用醒来检查释放状态。</summary>
     private readonly SemaphoreSlim _openGate = new(1, 1);
+    /// <summary>覆盖查询结果集及所有写入操作的原生连接使用权。</summary>
+    private readonly IoTdbOperationLifetime _operations = new();
     /// <summary>连接池已成功打开的原子状态。</summary>
     private int _opened;
     /// <summary>客户端已经释放的原子状态。</summary>
@@ -31,23 +33,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
         if (options.Model != IoTdbModel.Table)
             throw new ArgumentException("Table client requires IoTDB table model options.", nameof(options));
         _options = options;
-        var builder = new TableSessionPool.Builder()
-            .SetHost(options.DataSource)
-            .SetPort(options.Port)
-            .SetUsername(options.Username)
-            .SetPassword(options.Password)
-            .SetPoolSize(options.PoolSize)
-            .SetFetchSize(options.FetchSize)
-            .SetConnectionTimeoutInMs(options.ConnectionTimeoutInMs)
-            .SetPoolWaitTimeoutInMs(options.PoolWaitTimeoutInMs)
-            .SetEnableRpcCompression(options.Compression)
-            .SetZoneId(options.ZoneId)
-            .SetUseSsl(options.UseSsl);
-        if (!string.IsNullOrWhiteSpace(options.CertificatePath))
-            builder.SetCertificatePath(options.CertificatePath);
-        if (options.NodeUrls.Count > 0)
-            builder.SetNodeUrls(options.NodeUrls.ToList());
-        _pool = builder.Build();
+        _pool = IoTdbSessionPool.Create(options);
     }
 
     /// <summary>
@@ -61,9 +47,10 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
         await _openGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
             if (Volatile.Read(ref _opened) == 0)
             {
-                await _pool.Open(cancellationToken).ConfigureAwait(false);
+                await IoTdbSessionPool.OpenAsync(_pool, cancellationToken).ConfigureAwait(false);
                 Volatile.Write(ref _opened, 1);
             }
         }
@@ -78,6 +65,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     /// </summary>
     public async Task InitDatabaseAsync(CancellationToken cancellationToken = default)
     {
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         if (!await DatabaseExistsAsync(_options.Database!, cancellationToken).ConfigureAwait(false))
             await ExecuteStatusAsync(() => _pool.ExecuteNonQueryStatementAsync($"CREATE DATABASE {_options.Database}"), "create table database").ConfigureAwait(false);
@@ -90,6 +78,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     public async Task InitTableAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)] T>(CancellationToken cancellationToken = default) where T : class
     {
         var schema = IoTdbTableSchema.FromType<T>();
+        using var operation = _operations.Enter(this);
         await InitDatabaseAsync(cancellationToken).ConfigureAwait(false);
         var definitions = schema.Columns
             .Select(column => $"{IoTdbIdentifier.Quote(column.Name)} {IoTdbValueConverter.ToNativeType(column.DataType)} {ToNativeCategory(column.Category)}")
@@ -109,6 +98,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
             return 0;
         var plan = TableWritePlan<T>.Value;
         var schema = plan.Schema;
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         var rowValues = new List<List<object?>>(values.Count);
         var timestamps = new List<long>(values.Count);
@@ -122,7 +112,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
             timestamps.Add(IoTdbValueConverter.ToUnixMilliseconds(plan.TimeGetter(entity)!));
         }
         var tablet = new Tablet(schema.TableName, plan.Columns, plan.Categories, plan.NativeTypes, rowValues, timestamps);
-        await ExecuteStatusAsync(() => _pool.InsertAsync(tablet), "insert table tablet").ConfigureAwait(false);
+        await ExecuteStatusAsync(() => _pool.InsertTableAsync(tablet), "insert table tablet").ConfigureAwait(false);
         return values.Count;
     }
 
@@ -135,6 +125,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
         if (columns.Count == 0 || columns.Count != categories.Count || columns.Count != dataTypes.Count || rows.Count != timestamps.Count)
             throw new ArgumentException("IoTDB dynamic Tablet columns and rows must have matching lengths.");
         IoTdbIdentifier.Validate(tableName, nameof(tableName));
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         var nativeCategories = categories.Select(category => category switch
         {
@@ -150,7 +141,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
                 throw new ArgumentException("IoTDB dynamic Tablet row width must match the column count.", nameof(rows));
         }
         var tablet = new Tablet(tableName, columns as List<string> ?? columns.ToList(), nativeCategories, nativeTypes, rows, timestamps);
-        await ExecuteStatusAsync(() => _pool.InsertAsync(tablet), "insert dynamic table tablet").ConfigureAwait(false);
+        await ExecuteStatusAsync(() => _pool.InsertTableAsync(tablet), "insert dynamic table tablet").ConfigureAwait(false);
         return rows.Count;
     }
 
@@ -160,8 +151,11 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     public async Task<IoTdbQueryResult> ExecuteQueryAsync(string sql, CancellationToken cancellationToken = default, int maxRows = IoTdbQueryResult.DefaultMaxMaterializedRows)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-        using var dataSet = await _pool.ExecuteQueryStatementAsync(sql).ConfigureAwait(false);
+        var query = await _pool.QueryAsync(sql).ConfigureAwait(false);
+        await using var queryLifetime = query.ConfigureAwait(false);
+        var dataSet = query.DataSet;
         return await IoTdbQueryResult.ReadAsync(dataSet, cancellationToken, maxRows).ConfigureAwait(false);
     }
 
@@ -173,8 +167,11 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-        using var dataSet = await _pool.ExecuteQueryStatementAsync(sql).ConfigureAwait(false);
+        var query = await _pool.QueryAsync(sql).ConfigureAwait(false);
+        await using var queryLifetime = query.ConfigureAwait(false);
+        var dataSet = query.DataSet;
         await foreach (var row in IoTdbQueryResult.ReadRowsAsync(dataSet, cancellationToken).ConfigureAwait(false))
             yield return row;
     }
@@ -186,8 +183,11 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(mapperFactory);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-        using var dataSet = await _pool.ExecuteQueryStatementAsync(sql).ConfigureAwait(false);
+        var query = await _pool.QueryAsync(sql).ConfigureAwait(false);
+        await using var queryLifetime = query.ConfigureAwait(false);
+        var dataSet = query.DataSet;
         return await IoTdbQueryResult.ReadMappedAsync(dataSet, mapperFactory, cancellationToken, maxRows).ConfigureAwait(false);
     }
 
@@ -197,6 +197,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     public async Task<int> ExecuteNonQueryAsync(string sql, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        using var operation = _operations.Enter(this);
         await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
         return await ExecuteStatusAsync(() => _pool.ExecuteNonQueryStatementAsync(sql), "execute table statement").ConfigureAwait(false);
     }
@@ -206,9 +207,18 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && Volatile.Read(ref _opened) != 0)
-            _pool.Close().GetAwaiter().GetResult();
-        _openGate.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        _operations.StopAsync().GetAwaiter().GetResult();
+        _openGate.Wait();
+        try
+        {
+            IoTdbSessionPool.CloseAsync(_pool, disposePool: true).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            _openGate.Release();
+        }
     }
 
     /// <summary>
@@ -216,9 +226,18 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && Volatile.Read(ref _opened) != 0)
-            await _pool.Close().ConfigureAwait(false);
-        _openGate.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        await _operations.StopAsync().ConfigureAwait(false);
+        await _openGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await IoTdbSessionPool.CloseAsync(_pool, disposePool: true).ConfigureAwait(false);
+        }
+        finally
+        {
+            _openGate.Release();
+        }
         GC.SuppressFinalize(this);
     }
 
@@ -236,7 +255,9 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     /// </summary>
     private async Task<bool> DatabaseExistsAsync(string database, CancellationToken cancellationToken)
     {
-        using var dataSet = await _pool.ExecuteQueryStatementAsync("SHOW DATABASES").ConfigureAwait(false);
+        var query = await _pool.QueryAsync("SHOW DATABASES").ConfigureAwait(false);
+        await using var queryLifetime = query.ConfigureAwait(false);
+        var dataSet = query.DataSet;
         try
         {
             while (await IoTdbQueryResult.MoveNextAsync(dataSet, cancellationToken).ConfigureAwait(false))

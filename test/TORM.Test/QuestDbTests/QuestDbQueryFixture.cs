@@ -47,7 +47,8 @@ internal sealed class QuestDbQueryFixture : IAsyncDisposable
                 var request = await reader.ReadLineAsync(_shutdown.Token) ?? throw new InvalidDataException("Missing request.");
                 while (!string.IsNullOrEmpty(await reader.ReadLineAsync(_shutdown.Token))) { }
                 var path = request.Split(' ')[1];
-                var query = Uri.UnescapeDataString(path[(path.IndexOf("query=", StringComparison.Ordinal) + 6)..]);
+                var query = System.Web.HttpUtility.ParseQueryString(new Uri("http://localhost" + path).Query)["query"]
+                    ?? throw new InvalidDataException("Missing query.");
                 if (!query.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Only SELECT is allowed.");
                 Queries.Add(query);
                 var body = Encoding.UTF8.GetBytes(_responses.Dequeue());

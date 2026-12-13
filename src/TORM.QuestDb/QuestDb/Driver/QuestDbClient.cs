@@ -187,7 +187,12 @@ public sealed class QuestDbClient : IDisposable
 {
     private readonly HttpClient _httpClient;
     private readonly ConnectionStringBuilder _builder;
-    private bool _disposed;
+    /// <summary>响应头已交还调用方后，客户端退出仍须取消流式正文读取。</summary>
+    private readonly CancellationTokenSource _disposeCancellation = new();
+    /// <summary>保存令牌以避免并发退出释放取消源后再次读取其Token属性。</summary>
+    private readonly CancellationToken _disposeToken;
+    /// <summary>保证并发释放只取消和回收一次客户端资源。</summary>
+    private int _disposed;
 
     /// <summary>
     /// 构造函数
@@ -196,6 +201,7 @@ public sealed class QuestDbClient : IDisposable
     public QuestDbClient(ConnectionStringBuilder builder)
     {
         _builder = builder;
+        _disposeToken = _disposeCancellation.Token;
         _httpClient = CreateHttpClient();
     }
 
@@ -207,16 +213,46 @@ public sealed class QuestDbClient : IDisposable
     public async Task<TORM.DbQueryResult> QueryRowsAsync(string sql, int maxRows, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
-        var response = await QueryAsync(sql, cancellationToken).ConfigureAwait(false);
+        var response = await QueryLimitedAsync(sql, maxRows, maxRows, cancellationToken).ConfigureAwait(false);
         var columns = response.Columns?.Select(column => column.Name).ToArray() ?? [];
         var rows = new List<IReadOnlyList<object?>>(Math.Min(maxRows, response.Dataset?.Count ?? 0));
         if (response.Dataset is not null)
-            foreach (var row in response.Dataset.Take(maxRows))
+            foreach (var row in response.Dataset)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 rows.Add(row.Select(value => value.HasValue ? ConvertQueryValue(value.Value) : null).ToArray());
             }
         return new TORM.DbQueryResult(columns, rows);
+    }
+
+    /// <summary>限制脚本物化行数，向服务端多请求一行用于检测超限，并在额外行开始时停止读取。</summary>
+    public Task<QueryResponse> QueryBoundedAsync(string sql, int maxRows, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        return QueryLimitedAsync(sql, maxRows, (long)maxRows + 1, cancellationToken);
+    }
+
+    /// <summary>只在有界入口启用流式响应，正文读取沿用原HTTP超时与调用方取消边界。</summary>
+    private async Task<QueryResponse> QueryLimitedAsync(string sql, int maxRows, long requestLimit, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        // ResponseHeadersRead之后HttpClient.Dispose不负责正在消费的正文，由客户端生命周期一并取消。
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeToken);
+        timeout.CancelAfter(_httpClient.Timeout);
+        var token = timeout.Token;
+        var url = $"{_builder.GetBaseUrl()}/exec?query={Uri.EscapeDataString(sql)}&limit={requestLimit.ToString(CultureInfo.InvariantCulture)}";
+        using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            var content = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+            throw new QuestDbException($"SQL query failed, status code: {response.StatusCode}, response: {content}");
+        }
+
+        using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        var result = await QuestDbBoundedQueryReader.ReadAsync(stream, maxRows, token).ConfigureAwait(false);
+        if (result.HasError)
+            throw new QuestDbException($"Execution error: {result.Error}");
+        return result;
     }
 
     /// <summary>保持整数与小数精度，复杂值转换为独立 JSON 节点。</summary>
@@ -270,6 +306,9 @@ public sealed class QuestDbClient : IDisposable
 
         using var response = await _httpClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
         var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        // 代理或鉴权错误也可能返回合法JSON，不能把HTTP失败反序列化为查询成功。
+        if (!response.IsSuccessStatusCode)
+            throw new QuestDbException($"SQL query failed, status code: {response.StatusCode}, response: {content}");
 
         var queryResponse = JsonSerializer.Deserialize(content, QuestDbJsonSerializerContext.Default.QueryResponse);
         if (queryResponse == null)
@@ -364,9 +403,10 @@ public sealed class QuestDbClient : IDisposable
     {
         try
         {
-            var task = _httpClient.GetAsync($"{_builder.GetBaseUrl()}/status");
-            task.Wait(TimeSpan.FromSeconds(5));
-            return task.Result.IsSuccessStatusCode;
+            // 五秒截止要取消实际请求，状态响应也必须由本次探测独立释放。
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var response = _httpClient.GetAsync($"{_builder.GetBaseUrl()}/status", cancellation.Token).GetAwaiter().GetResult();
+            return response.IsSuccessStatusCode;
         }
         catch
         {
@@ -379,11 +419,15 @@ public sealed class QuestDbClient : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
-        _httpClient.Dispose();
-        _disposed = true;
+        try { _disposeCancellation.Cancel(); }
+        finally
+        {
+            _httpClient.Dispose();
+            _disposeCancellation.Dispose();
+        }
     }
 }
 
