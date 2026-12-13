@@ -4,7 +4,6 @@ using Microsoft.Data.Sqlite;
 
 using SQLitePCL;
 
-using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Globalization;
 using System.Linq.Expressions;
@@ -12,6 +11,8 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+
+using ColumnPlan = System.Action<TORM.SqliteDbBind, System.Data.Common.DbDataReader, object, int>;
 
 namespace TORM;
 
@@ -84,8 +85,11 @@ public sealed class SqliteDbBind : DbBindBase
     }
 
 
-    /// <summary>按稳定列元数据缓存完整读取与赋值计划，数值直接以值类型流入实体，不经过 object 装箱。</summary>
-    private readonly ConcurrentDictionary<EntityColumnInfo, Action<DbDataReader, object, int>> _columnReaders = new();
+    /// <summary>同一列的并发首次访问只编译一次。计划通过参数接收绑定器，随列元数据释放。</summary>
+    private static readonly ConditionalWeakTable<EntityColumnInfo, Lazy<ColumnPlan>> ColumnPlans = new();
+
+    /// <summary>每个客户端只绑定一次本地转换配置，读取每行时仍使用当前绑定器。</summary>
+    private readonly ConditionalWeakTable<EntityColumnInfo, Action<DbDataReader, object, int>> _columnReaders = new();
 
     /// <summary>已验证的标量使用类型化物化；JSON 和复杂类型仍执行当前通用转换，原生编译环境保留元数据读写。</summary>
     public override Action<DbDataReader, object, int>? CreateColumnReader(EntityColumnInfo column, DbDataReader reader, int ordinal)
@@ -93,62 +97,64 @@ public sealed class SqliteDbBind : DbBindBase
         if (!RuntimeFeature.IsDynamicCodeSupported || column.IsJson)
             return null;
 
+        if (_columnReaders.TryGetValue(column, out var existing))
+            return existing;
+
         var type = Nullable.GetUnderlyingType(column.PropertyType) ?? column.PropertyType;
         if (type != typeof(int) && type != typeof(long) && type != typeof(double) && type != typeof(float) && type != typeof(bool) && type != typeof(string) && type != typeof(DateTime) && !type.IsEnum)
             return null;
 
-        if (_columnReaders.TryGetValue(column, out var existing))
-            return existing;
-        lock (_columnReaders)
-        {
-            if (_columnReaders.TryGetValue(column, out existing))
-                return existing;
-            var read = type == typeof(int) ? CompileColumnReader(column, ReadNumber<int>)
-                : type == typeof(long) ? CompileColumnReader(column, ReadNumber<long>)
-                : type == typeof(double) ? CompileColumnReader(column, ReadNumber<double>)
-                : type == typeof(float) ? CompileColumnReader(column, ReadNumber<float>)
-                : type == typeof(bool) ? CompileColumnReader(column, ReadBoolean)
-                : type == typeof(DateTime) ? CompileColumnReader(column, ReadDateTime)
-                : type.IsEnum ? CompileEnumColumnReader(column, type)
-                : CompileColumnReader(column, ReadString);
-            _columnReaders[column] = read;
-            return read;
-        }
+        var plan = ColumnPlans.GetOrAdd(column, CreateColumnPlan, type).Value;
+        return _columnReaders.GetOrAdd(column, static (_, state) =>
+            (source, entity, index) => state.plan(state.bind, source, entity, index), (plan, bind: this));
     }
 
-    /// <summary>编译列读取与直接赋值；空值与非可空值类型默认值的规则与通用 setter 一致。</summary>
+    /// <summary>仅由弱表中发布的实例执行编译，静态读取委托不保留首次查询的客户端或读取器。</summary>
     [RequiresDynamicCode("类型化物化计划仅在支持动态代码的运行时编译。")]
-    private static Action<DbDataReader, object, int> CompileColumnReader<TValue>(EntityColumnInfo column, Func<DbDataReader, int, int, TValue> read)
-        => CompileColumnReader(column, (reader, ordinal, storageType) => Expression.Invoke(Expression.Constant(read), reader, ordinal, storageType));
+    private static Lazy<ColumnPlan> CreateColumnPlan(EntityColumnInfo column, Type type)
+        => new(() => type == typeof(int) ? CompileColumnReader(column, static (bind, r, i, s) => bind.ReadNumber<int>(r, i, s))
+            : type == typeof(long) ? CompileColumnReader(column, static (bind, r, i, s) => bind.ReadNumber<long>(r, i, s))
+            : type == typeof(double) ? CompileColumnReader(column, static (bind, r, i, s) => bind.ReadNumber<double>(r, i, s))
+            : type == typeof(float) ? CompileColumnReader(column, static (bind, r, i, s) => bind.ReadNumber<float>(r, i, s))
+            : type == typeof(bool) ? CompileColumnReader(column, static (bind, r, i, s) => bind.ReadBoolean(r, i, s))
+            : type == typeof(DateTime) ? CompileColumnReader(column, static (bind, r, i, s) => bind.ReadDateTime(r, i, s))
+            : type.IsEnum ? CompileEnumColumnReader(column, type)
+            : CompileColumnReader(column, static (bind, r, i, s) => bind.ReadString(r, i, s)));
+
+    /// <summary>将当前绑定器传给类型化读取方法，标量直接赋给实体属性。</summary>
+    [RequiresDynamicCode("类型化物化计划仅在支持动态代码的运行时编译。")]
+    private static ColumnPlan CompileColumnReader<TValue>(EntityColumnInfo column, Func<SqliteDbBind, DbDataReader, int, int, TValue> read)
+        => CompileColumnReader(column, (bind, reader, ordinal, storageType) => Expression.Invoke(Expression.Constant(read), bind, reader, ordinal, storageType));
 
     /// <summary>整数枚举直接赋值，文本和其它存储类型仍采用绑定器的解析与异常规则。</summary>
     [RequiresDynamicCode("类型化物化计划仅在支持动态代码的运行时编译。")]
-    private Action<DbDataReader, object, int> CompileEnumColumnReader(EntityColumnInfo column, Type enumType)
+    private static ColumnPlan CompileEnumColumnReader(EntityColumnInfo column, Type enumType)
     {
-        Func<DbDataReader, int, object?> fallback = (reader, ordinal) => ConvertToClrValue(reader.GetValue(ordinal), column.PropertyType);
+        Func<SqliteDbBind, DbDataReader, int, object?> fallback = (bind, reader, ordinal) => bind.ConvertToClrValue(reader.GetValue(ordinal), column.PropertyType);
         Expression<Func<DbDataReader, int, long>> integer = (reader, ordinal) => ReadInteger(reader, ordinal);
-        return CompileColumnReader(column, (reader, ordinal, storageType) => Expression.Condition(
+        return CompileColumnReader(column, (bind, reader, ordinal, storageType) => Expression.Condition(
             Expression.Equal(storageType, Expression.Constant(raw.SQLITE_INTEGER)),
             Expression.Convert(Expression.Call(((MethodCallExpression)integer.Body).Method, reader, ordinal), enumType),
-            Expression.Convert(Expression.Invoke(Expression.Constant(fallback), reader, ordinal), enumType)));
+            Expression.Convert(Expression.Invoke(Expression.Constant(fallback), bind, reader, ordinal), enumType)));
     }
 
     /// <summary>每列只读取一次当前行的存储类型，同时用于空值分支与标量转换，读取表达式不经过 object 中转。</summary>
     [RequiresDynamicCode("类型化物化计划仅在支持动态代码的运行时编译。")]
-    private static Action<DbDataReader, object, int> CompileColumnReader(EntityColumnInfo column, Func<ParameterExpression, ParameterExpression, ParameterExpression, Expression> createValue)
+    private static ColumnPlan CompileColumnReader(EntityColumnInfo column, Func<ParameterExpression, ParameterExpression, ParameterExpression, ParameterExpression, Expression> createValue)
     {
+        var bind = Expression.Parameter(typeof(SqliteDbBind), "bind");
         var reader = Expression.Parameter(typeof(DbDataReader), "reader");
         var entity = Expression.Parameter(typeof(object), "entity");
         var ordinal = Expression.Parameter(typeof(int), "ordinal");
         var storageType = Expression.Variable(typeof(int), "storageType");
-        Expression value = createValue(reader, ordinal, storageType);
+        Expression value = createValue(bind, reader, ordinal, storageType);
         if (column.PropertyType != value.Type) value = Expression.Convert(value, column.PropertyType);
         value = Expression.Condition(Expression.Equal(storageType, Expression.Constant(raw.SQLITE_NULL)), Expression.Default(column.PropertyType), value);
         var instance = column.PropertyInfo.SetMethod!.IsStatic ? null : Expression.Convert(entity, column.PropertyInfo.DeclaringType!);
         var assign = Expression.Assign(Expression.Property(instance, column.PropertyInfo), value);
         Expression<Func<DbDataReader, int, int>> getStorageType = (source, index) => GetStorageType(source, index);
         var body = Expression.Block([storageType], Expression.Assign(storageType, Expression.Call(((MethodCallExpression)getStorageType.Body).Method, reader, ordinal)), assign);
-        return Expression.Lambda<Action<DbDataReader, object, int>>(body, reader, entity, ordinal).Compile();
+        return Expression.Lambda<ColumnPlan>(body, bind, reader, entity, ordinal).Compile();
     }
 
     /// <summary>读取当前行的动态存储类型；通用读取器仍通过其公开空值与字段类型合同判断。</summary>

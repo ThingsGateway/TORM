@@ -12,6 +12,50 @@ namespace TGateway.Test.OrmTest.SqliteNative;
 /// <summary>强类型实体必须经过真实列元数据和 ORM 转换，与驱动对照后再通过实体查询读回。</summary>
 public sealed class SqliteTypedEntityTests
 {
+    /// <summary>预热后每个新绑定器读取三列的分配应低于 4 KiB，日期委托须跟随自己的配置变化。</summary>
+    [Fact]
+    public void NewBindingsReuseCompiledColumnsAndKeepTheirOwnDateSettings()
+    {
+        using var table = new DataTable();
+        table.Columns.Add(nameof(SqliteTypedProbeRow.Id), typeof(long));
+        table.Columns.Add(nameof(SqliteTypedProbeRow.State), typeof(string));
+        table.Columns.Add(nameof(SqliteTypedProbeRow.Timestamp), typeof(DateTime)).DateTimeMode = DataSetDateTime.Unspecified;
+        var time = new DateTime(2026, 11, 23, 6, 30, 0).AddTicks(1234567);
+        table.Rows.Add(42L, nameof(SqliteTypedProbeState.Alarm), time);
+        using var reader = table.CreateDataReader();
+        Assert.True(reader.Read());
+        var columns = EntityInfo.GetEntityInfo<SqliteTypedProbeRow>().ColumnNameKeys;
+        var id = columns[nameof(SqliteTypedProbeRow.Id)];
+        var state = columns[nameof(SqliteTypedProbeRow.State)];
+        var timestamp = columns[nameof(SqliteTypedProbeRow.Timestamp)];
+        var original = new SqliteDbBind { UnspecifiedDateTimeKind = DateTimeKind.Utc };
+        var readTime = original.CreateColumnReader(timestamp, reader, 2)!;
+        var row = new SqliteTypedProbeRow();
+        original.CreateColumnReader(id, reader, 0)!(reader, row, 0);
+        original.CreateColumnReader(state, reader, 1)!(reader, row, 1);
+        readTime(reader, row, 2);
+        Assert.Equal(DateTimeKind.Utc, row.Timestamp.Kind);
+
+        const int count = 32;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < count; i++)
+        {
+            var bind = new SqliteDbBind { UnspecifiedDateTimeKind = DateTimeKind.Local };
+            bind.CreateColumnReader(id, reader, 0)!(reader, row, 0);
+            bind.CreateColumnReader(state, reader, 1)!(reader, row, 1);
+            bind.CreateColumnReader(timestamp, reader, 2)!(reader, row, 2);
+        }
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(42, row.Id);
+        Assert.Equal(SqliteTypedProbeState.Alarm, row.State);
+        Assert.Equal(time.Ticks, row.Timestamp.Ticks);
+        Assert.Equal(DateTimeKind.Local, row.Timestamp.Kind);
+        original.UnspecifiedDateTimeKind = null;
+        readTime(reader, row, 2);
+        Assert.Equal(DateTimeKind.Unspecified, row.Timestamp.Kind);
+        Assert.True(bytes < count * 4096, $"每个绑定器分配 {bytes / count} 字节");
+    }
+
     /// <summary>同一列计划先接收通用读取器，再接收真实 SQLite 当前行时，不能缓存错误的存储类型或原生句柄。</summary>
     [Fact]
     public async Task CachedColumnPlansSupportGenericAndNativeReaders()
