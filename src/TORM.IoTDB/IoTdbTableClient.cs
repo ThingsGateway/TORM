@@ -20,8 +20,10 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     private readonly IoTdbOperationLifetime _operations = new();
     /// <summary>连接池已成功打开的原子状态。</summary>
     private int _opened;
-    /// <summary>客户端已经释放的原子状态。</summary>
-    private int _disposed;
+    /// <summary>释放开始后拒绝新连接操作。</summary>
+    private volatile int _disposed;
+    /// <summary>并发释放者共享原生连接池的退场结果。</summary>
+    private readonly Lazy<Task> _shutdown;
 
     /// <summary>
     /// 使用表模型连接选项创建客户端。
@@ -34,6 +36,7 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
             throw new ArgumentException("Table client requires IoTDB table model options.", nameof(options));
         _options = options;
         _pool = IoTdbSessionPool.Create(options);
+        _shutdown = new(CloseAsync);
     }
 
     /// <summary>
@@ -203,31 +206,19 @@ public sealed class IoTdbTableClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// 关闭表模型连接池。
+    /// 关闭表模型连接池，并在同步入口等待统一收尾完成。
     /// </summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
-        _operations.StopAsync().GetAwaiter().GetResult();
-        _openGate.Wait();
-        try
-        {
-            IoTdbSessionPool.CloseAsync(_pool, disposePool: true).GetAwaiter().GetResult();
-        }
-        finally
-        {
-            _openGate.Release();
-        }
-    }
+    public void Dispose() => _shutdown.Value.GetAwaiter().GetResult();
 
     /// <summary>
     /// 异步关闭表模型连接池。
     /// </summary>
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => new(_shutdown.Value);
+
+    /// <summary>停止连接池准入，等已借出的连接和打开操作退出后关闭池。</summary>
+    private async Task CloseAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
+        _disposed = 1;
         await _operations.StopAsync().ConfigureAwait(false);
         await _openGate.WaitAsync().ConfigureAwait(false);
         try

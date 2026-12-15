@@ -49,6 +49,8 @@ namespace TDengine.Driver.Impl.WebSocketMethods
     {
         private readonly ClientWebSocket _client;
 
+        /// <summary>WebSocket 握手的独立超时预算。</summary>
+        private readonly TimeSpan _connectTimeout;
         private readonly TimeSpan _readTimeout;
         private readonly TimeSpan _writeTimeout;
 
@@ -62,6 +64,8 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         private readonly SemaphoreSlim _sendSemaphore = new SemaphoreSlim(1, 1);
         private readonly CancellationTokenSource _closeCts = new CancellationTokenSource();
 
+        /// <summary>关闭和接收退出并发时共用的套接字退场信号。</summary>
+        private TaskCompletionSource? _closeCompletion;
         private bool _exit = false;
         private readonly ReaderWriterLockSlim _exitLock = new ReaderWriterLockSlim();
 
@@ -91,6 +95,13 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <param name="enableCompression">是否启用压缩</param>
         protected BaseConnection(string addr, TimeSpan connectTimeout = default,
             TimeSpan readTimeout = default, TimeSpan writeTimeout = default, bool enableCompression = false)
+            : this(connectTimeout, readTimeout, writeTimeout, enableCompression)
+        {
+            RunSync(OpenAsync(addr, CancellationToken.None));
+        }
+
+        /// <summary>配置套接字与传输期限，供异步入口在发送登录请求前完成握手。</summary>
+        protected BaseConnection(TimeSpan connectTimeout, TimeSpan readTimeout, TimeSpan writeTimeout, bool enableCompression)
         {
             _client = new ClientWebSocket();
             _client.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
@@ -121,39 +132,48 @@ namespace TDengine.Driver.Impl.WebSocketMethods
                 writeTimeout = _defaultWriteTimeout;
             }
 
-            var connTimeout = connectTimeout;
+            _connectTimeout = connectTimeout;
             _readTimeout = readTimeout;
             _writeTimeout = writeTimeout;
-            using (var cts = new CancellationTokenSource())
-            {
-                cts.CancelAfter(connTimeout);
-                try
-                {
-                    RunSync(_client.ConnectAsync(new Uri(addr), cts.Token));
-                }
-                catch (Exception ex)
-                {
-                    throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
-                        $"connect to {addr} fail: {ex.Message}");
-                }
-            }
+        }
 
-            if (_client.State != WebSocketState.Open)
-            {
-                throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
-                    $"connect to {addr} fail");
-            }
-
-            Task.Run(async () => { await ReceiveLoop().ConfigureAwait(false); });
+        /// <summary>等待 WebSocket 握手和版本检查，失败时回收尚未交付的连接。</summary>
+        protected async Task OpenAsync(string addr, CancellationToken cancellationToken)
+        {
             try
             {
+                using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    cts.CancelAfter(_connectTimeout);
+                    try
+                    {
+                        await _client.ConnectAsync(new Uri(addr), cts.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        var cause = cts.IsCancellationRequested
+                            ? new TimeoutException("The TDengine WebSocket handshake timed out.", ex)
+                            : ex;
+                        throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
+                            $"connect to {addr} fail: {ex.Message}", cause);
+                    }
+                }
+
+                if (_client.State != WebSocketState.Open)
+                {
+                    throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
+                        $"connect to {addr} fail");
+                }
+
+                _ = ReceiveLoop();
                 var versionResp =
-                    SendJsonBackJson<WSVersionReq, WSVersionResp>(WSAction.Version, new WSVersionReq(), 0);
+                    await AsyncSendJsonBackJson<WSVersionReq, WSVersionResp>(WSAction.Version, new WSVersionReq(), 0,
+                        cancellationToken).ConfigureAwait(false);
                 TDengineVersion.CheckVersionCompatibility(versionResp.Version);
             }
             catch
             {
-                Close();
+                await CloseAsync().ConfigureAwait(false);
                 throw;
             }
         }
@@ -224,34 +244,36 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             return RunSync(AsyncSendBinaryBackByte(request, reqId));
         }
 
-        private static T RunSync<T>(Task<T> task)
+        /// <summary>供公开同步 SDK 调用等待对应的网络操作。</summary>
+        internal static T RunSync<T>(Task<T> task)
         {
             return task.ConfigureAwait(false).GetAwaiter().GetResult();
         }
 
-        private static void RunSync(Task task)
+        /// <summary>供公开同步 SDK 调用等待连接或资源释放。</summary>
+        internal static void RunSync(Task task)
         {
             task.ConfigureAwait(false).GetAwaiter().GetResult();
         }
 
-        private async Task<byte[]> AsyncSendBinaryBackByte(byte[] request, ulong reqId)
+        /// <summary>发送二进制请求并等待匹配的二进制数据块。</summary>
+        protected async Task<byte[]> AsyncSendBinaryBackByte(byte[] request, ulong reqId,
+            CancellationToken cancellationToken = default)
         {
             var tcs = AddTask(reqId);
             // send request
             try
             {
-                await AsyncSendBinary(request).ConfigureAwait(false);
+                await AsyncSendBinary(request, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
-                _pendingRequests.TryRemove(reqId, out _);
+                _pendingRequests.TryRemove(new KeyValuePair<ulong, TaskCompletionSource<WsMessage>>(reqId, tcs));
                 throw;
             }
 
-            await WaitForResponseWithTimeout(reqId, tcs).ConfigureAwait(false);
-
             // get response
-            var responseMessage = await tcs.Task.ConfigureAwait(false);
+            var responseMessage = await WaitForResponseWithTimeout(reqId, tcs, cancellationToken).ConfigureAwait(false);
             if (responseMessage.Exception != null) throw responseMessage.Exception;
 
             var respBytes = responseMessage.Message;
@@ -275,22 +297,20 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             throw new TDengineError(resp.Code, resp.Message, request, Encoding.UTF8.GetString(respBytes));
         }
 
-        private async Task WaitForResponseWithTimeout(ulong reqId, TaskCompletionSource<WsMessage> tcs)
+        /// <summary>在读取预算内等待请求完成，取消和超时都移除自己的待完成登记。</summary>
+        private async Task<WsMessage> WaitForResponseWithTimeout(ulong reqId, TaskCompletionSource<WsMessage> tcs,
+            CancellationToken cancellationToken = default)
         {
-            using (var cts = new CancellationTokenSource())
+            try
             {
-                // wait for timeout
-                var timeoutTask = Task.Delay(_readTimeout, cts.Token);
-                // wait for response
-                var completedTask = await Task.WhenAny(tcs.Task, timeoutTask).ConfigureAwait(false);
-                // timeout
-                if (completedTask == timeoutTask)
-                {
-                    if (_pendingRequests.TryRemove(reqId, out var removedTcs)) removedTcs.TrySetCanceled();
-                    throw new TimeoutException($"Request timed out. reqId: 0x{reqId:x}");
-                }
-
-                await cts.CancelAsync().ConfigureAwait(false);
+                return await tcs.Task.WaitAsync(_readTimeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+            {
+                _pendingRequests.TryRemove(new KeyValuePair<ulong, TaskCompletionSource<WsMessage>>(reqId, tcs));
+                if (error is TimeoutException)
+                    throw new TimeoutException($"Request timed out. reqId: 0x{reqId:x}", error);
+                throw;
             }
         }
 
@@ -306,23 +326,24 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             return RunSync(AsyncSendBinaryBackJson<T>(request, reqId));
         }
 
-        private async Task<T> AsyncSendBinaryBackJson<T>(byte[] request, ulong reqId) where T : IWSBaseResp
+        /// <summary>发送二进制请求并解析匹配的 JSON 响应。</summary>
+        protected async Task<T> AsyncSendBinaryBackJson<T>(byte[] request, ulong reqId,
+            CancellationToken cancellationToken = default) where T : IWSBaseResp
         {
             var tcs = AddTask(reqId);
             // send request
             try
             {
-                await AsyncSendBinary(request).ConfigureAwait(false);
+                await AsyncSendBinary(request, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
-                _pendingRequests.TryRemove(reqId, out _);
+                _pendingRequests.TryRemove(new KeyValuePair<ulong, TaskCompletionSource<WsMessage>>(reqId, tcs));
                 throw;
             }
 
-            await WaitForResponseWithTimeout(reqId, tcs).ConfigureAwait(false);
             // get response
-            var responseMessage = await tcs.Task.ConfigureAwait(false);
+            var responseMessage = await WaitForResponseWithTimeout(reqId, tcs, cancellationToken).ConfigureAwait(false);
             if (responseMessage.Exception != null)
             {
                 throw responseMessage.Exception;
@@ -355,25 +376,25 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             return RunSync(AsyncSendJsonBackJson<T1, T2>(action, req, reqId));
         }
 
-        private async Task<T2> AsyncSendJsonBackJson<T1, T2>(string action, T1 req, ulong reqId) where T2 : IWSBaseResp
+        /// <summary>发送 JSON 请求并解析匹配的登录或操作响应。</summary>
+        protected async Task<T2> AsyncSendJsonBackJson<T1, T2>(string action, T1 req, ulong reqId,
+            CancellationToken cancellationToken = default) where T2 : IWSBaseResp
         {
             var tcs = AddTask(reqId);
             // send request
             string reqStr;
             try
             {
-                reqStr = await AsyncSendJson(action, req).ConfigureAwait(false);
+                reqStr = await AsyncSendJson(action, req, cancellationToken).ConfigureAwait(false);
             }
             catch
             {
-                _pendingRequests.TryRemove(reqId, out _);
+                _pendingRequests.TryRemove(new KeyValuePair<ulong, TaskCompletionSource<WsMessage>>(reqId, tcs));
                 throw;
             }
 
-            await WaitForResponseWithTimeout(reqId, tcs).ConfigureAwait(false);
-
             // get response
-            var responseMessage = await tcs.Task.ConfigureAwait(false);
+            var responseMessage = await WaitForResponseWithTimeout(reqId, tcs, cancellationToken).ConfigureAwait(false);
             if (responseMessage.Exception != null)
             {
                 throw responseMessage.Exception;
@@ -435,14 +456,12 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             }
             catch
             {
-                _pendingRequests.TryRemove(reqId, out _);
+                _pendingRequests.TryRemove(new KeyValuePair<ulong, TaskCompletionSource<WsMessage>>(reqId, tcs));
                 throw;
             }
 
-            await WaitForResponseWithTimeout(reqId, tcs).ConfigureAwait(false);
-
             // get response
-            var responseMessage = await tcs.Task.ConfigureAwait(false);
+            var responseMessage = await WaitForResponseWithTimeout(reqId, tcs).ConfigureAwait(false);
             if (responseMessage.Exception != null)
             {
                 throw responseMessage.Exception;
@@ -493,7 +512,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
                         "websocket connection is closed");
                 }
 
-                var tcs = new TaskCompletionSource<WsMessage>();
+                var tcs = new TaskCompletionSource<WsMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
                 if (!_pendingRequests.TryAdd(reqId, tcs))
                 {
                     throw new InvalidOperationException($"Request with reqId '0x{reqId:x}' already exists.");
@@ -507,7 +526,8 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             }
         }
 
-        private async Task SendAsync(ArraySegment<byte> data, WebSocketMessageType messageType)
+        private async Task SendAsync(ArraySegment<byte> data, WebSocketMessageType messageType,
+            CancellationToken cancellationToken)
         {
             if (!IsAvailable())
             {
@@ -515,7 +535,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
                     "websocket connection is closed");
             }
 
-            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(_closeCts.Token))
+            using (var cts = CancellationTokenSource.CreateLinkedTokenSource(_closeCts.Token, cancellationToken))
             {
                 cts.CancelAfter(_writeTimeout);
                 try
@@ -524,6 +544,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
                 }
                 catch (OperationCanceledException)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (_closeCts.IsCancellationRequested)
                     {
                         throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECTION_CLOSED,
@@ -535,24 +556,25 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             }
         }
 
-        private async Task<string> AsyncSendJson<T>(string action, T req)
+        /// <summary>将无需回复的 JSON 操作交给传输层发送。</summary>
+        protected async Task<string> AsyncSendJson<T>(string action, T req, CancellationToken cancellationToken = default)
         {
             var request = SystemTextJsonExtension.ToSystemTextJsonString(new WSActionReq<T>
             {
                 Action = action,
                 Args = req
             });
-            await AsyncSendText(request).ConfigureAwait(false);
+            await AsyncSendText(request, cancellationToken).ConfigureAwait(false);
             return request;
         }
 
-        private async Task AsyncSendText(string request)
+        private async Task AsyncSendText(string request, CancellationToken cancellationToken)
         {
-            await _sendSemaphore.WaitAsync().ConfigureAwait(false);
+            await _sendSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 var data = new ArraySegment<byte>(Encoding.UTF8.GetBytes(request));
-                await SendAsync(data, WebSocketMessageType.Text).ConfigureAwait(false);
+                await SendAsync(data, WebSocketMessageType.Text, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -560,13 +582,13 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             }
         }
 
-        private async Task AsyncSendBinary(byte[] request)
+        private async Task AsyncSendBinary(byte[] request, CancellationToken cancellationToken)
         {
-            await _sendSemaphore.WaitAsync().ConfigureAwait(false);
+            await _sendSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 var data = new ArraySegment<byte>(request);
-                await SendAsync(data, WebSocketMessageType.Binary).ConfigureAwait(false);
+                await SendAsync(data, WebSocketMessageType.Binary, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -658,46 +680,59 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             }
             finally
             {
-                DoClose(exception);
+                await CloseAsync(exception).ConfigureAwait(false);
             }
         }
 
-        private void DoClose(Exception? e = null)
+        /// <summary>终止待完成请求并在传输预算内关闭套接字；并发关闭共享退场结果。</summary>
+        internal async Task CloseAsync(Exception? error = null)
         {
+            TaskCompletionSource completion;
+            bool ownsClose;
             _exitLock.EnterWriteLock();
             try
             {
-                if (_exit) return;
-                _exit = true;
-                _closeCts.Cancel();
-                foreach (var kvp in _pendingRequests)
+                ownsClose = !_exit;
+                completion = _closeCompletion ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (ownsClose)
                 {
-                    if (e != null)
+                    _exit = true;
+                    foreach (var kvp in _pendingRequests)
                     {
-                        kvp.Value.TrySetResult(new WsMessage(null, WebSocketMessageType.Close, e));
+                        if (error != null)
+                            kvp.Value.TrySetResult(new WsMessage(null, WebSocketMessageType.Close, error));
+                        else
+                            kvp.Value.TrySetCanceled();
                     }
-                    else
-                    {
-                        kvp.Value.TrySetCanceled();
-                    }
+                    _pendingRequests.Clear();
                 }
-
-                _pendingRequests.Clear();
             }
             finally
             {
                 _exitLock.ExitWriteLock();
             }
 
+            if (!ownsClose)
+            {
+                await completion.Task.ConfigureAwait(false);
+                return;
+            }
+
             try
             {
+                await _closeCts.CancelAsync().ConfigureAwait(false);
                 using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
                 {
-                    RunSync(_client.CloseAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token));
+                    await _client.CloseAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token).ConfigureAwait(false);
                 }
             }
             catch
             {
+            }
+            finally
+            {
+                _client.Dispose();
+                completion.TrySetResult();
             }
         }
 
@@ -706,7 +741,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// </summary>
         public void Close()
         {
-            DoClose();
+            RunSync(CloseAsync());
         }
 
         /// <summary>

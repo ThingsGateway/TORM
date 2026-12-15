@@ -78,6 +78,8 @@ public sealed class IoTdbNativeOwnershipTests
             disposing = DisposeAsync(fixture.Client, asynchronous);
             Assert.True(SpinWait.SpinUntil(() => IsDisposed(fixture.Client), TimeSpan.FromSeconds(3)));
             Assert.False(disposing.IsCompleted);
+            var concurrentDisposal = ((IAsyncDisposable)fixture.Client).DisposeAsync().AsTask();
+            Assert.False(concurrentDisposal.IsCompleted);
             Assert.False(fixture.AllTransportsClosed);
             await Assert.ThrowsAsync<ObjectDisposedException>(() => Task.Run(() => ExecuteAsync(fixture.Client, mode, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(3)));
             if (cancel) await cancellation.CancelAsync();
@@ -89,7 +91,7 @@ public sealed class IoTdbNativeOwnershipTests
             }
             else
                 Assert.Equal(0, await operation.WaitAsync(TimeSpan.FromSeconds(3)));
-            await disposing.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.WhenAll(disposing, concurrentDisposal).WaitAsync(TimeSpan.FromSeconds(3));
             Assert.True(fixture.AllTransportsClosed);
             Assert.Equal(1, fixture.CloseRequests);
         }

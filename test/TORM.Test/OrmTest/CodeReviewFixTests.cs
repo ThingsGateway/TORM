@@ -957,13 +957,8 @@ public class CodeReviewFixTests : OrmTestBase
         using var db = await CreateClient(dbType, connectionString);
         try
         {
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            {
-                await db.UseTranAsync(async () =>
-                {
-                    throw new InvalidOperationException("test error");
-                });
-            });
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                db.UseTranAsync(() => Task.FromException(new InvalidOperationException("test error"))));
             Assert.Equal("test error", ex.Message);
             Assert.Null(db.Ado.Transaction);
         }

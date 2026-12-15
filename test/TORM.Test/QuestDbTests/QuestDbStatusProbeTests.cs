@@ -1,3 +1,5 @@
+using QuestDbDriver;
+
 using System.Net;
 
 using Xunit;
@@ -15,7 +17,7 @@ public sealed class QuestDbStatusProbeTests
     {
         var content = new QuestDbTrackedContent("status");
         using var response = new HttpResponseMessage(status) { Content = content };
-        using var probe = new QuestDbHttpProbe((_, _) => Task.FromResult(response));
+        using var probe = new QuestDbHttpProbe((_, _) => Task.FromResult(response), (_, _) => response);
 
         Assert.Equal(expected, probe.Client.IsAvailable());
         Assert.Equal(1, content.DisposeCalls);
@@ -26,33 +28,20 @@ public sealed class QuestDbStatusProbeTests
     [Fact]
     public async Task StatusDeadlineCancelsPendingRequestAndKeepsClientReusable()
     {
-        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var content = new QuestDbTrackedContent(QuestDbHttpLoopback.SuccessJson);
-        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
-        using var probe = new QuestDbHttpProbe(async (request, token) =>
-        {
-            if (request.RequestUri!.AbsolutePath == "/status")
-            {
-                entered.TrySetResult(true);
-                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
-                finally { canceled.TrySetResult(token.IsCancellationRequested); }
-            }
-            return response;
-        });
-        var status = Task.Run(probe.Client.IsAvailable);
+        await using var server = new QuestDbHttpLoopback(stallBody: false, firstRequest: "GET /status ");
+        using var client = new QuestDbClient(new ConnectionStringBuilder(server.ConnectionString));
+        var status = Task.Run(client.IsAvailable);
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await server.Entered.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.False(await status.WaitAsync(TimeSpan.FromSeconds(7)));
-            Assert.True(await canceled.Task.WaitAsync(TimeSpan.FromSeconds(3)));
-            Assert.Equal(7L, (await probe.Client.QueryAsync("SELECT after_status_timeout")).Dataset![0][0]!.Value.GetInt64());
-            Assert.Equal(1, content.DisposeCalls);
-            Assert.Equal(2, probe.Requests);
+            await server.PeerClosed.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(7L, (await client.QueryAsync("SELECT after_status_timeout")).Dataset![0][0]!.Value.GetInt64());
+            Assert.Equal(2, server.Requests);
         }
         finally
         {
-            probe.Client.Dispose();
+            client.Dispose();
             await status.WaitAsync(TimeSpan.FromSeconds(3));
         }
     }
@@ -61,7 +50,9 @@ public sealed class QuestDbStatusProbeTests
     [Fact]
     public void StatusTransportFailureReturnsFalse()
     {
-        using var probe = new QuestDbHttpProbe((_, _) => Task.FromException<HttpResponseMessage>(new HttpRequestException("controlled transport failure")));
+        using var probe = new QuestDbHttpProbe(
+            static (_, _) => throw new InvalidOperationException("The status probe must use synchronous HTTP."),
+            static (_, _) => throw new HttpRequestException("controlled transport failure"));
         Assert.False(probe.Client.IsAvailable());
         Assert.Equal(1, probe.Requests);
     }
@@ -70,19 +61,15 @@ public sealed class QuestDbStatusProbeTests
     [Fact]
     public async Task DisposeStopsStatusProbeAndRejectsNewProbe()
     {
-        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var probe = new QuestDbHttpProbe(async (_, token) =>
-        {
-            entered.TrySetResult(true);
-            await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            throw new InvalidOperationException("Unreachable after cancellation.");
-        });
-        var status = Task.Run(probe.Client.IsAvailable);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await using var server = new QuestDbHttpLoopback(stallBody: false, expectRecovery: false, firstRequest: "GET /status ");
+        using var client = new QuestDbClient(new ConnectionStringBuilder(server.ConnectionString));
+        var status = Task.Run(client.IsAvailable);
+        await server.Entered.WaitAsync(TimeSpan.FromSeconds(3));
 
-        probe.Client.Dispose();
+        client.Dispose();
         Assert.False(await status.WaitAsync(TimeSpan.FromSeconds(3)));
-        Assert.False(probe.Client.IsAvailable());
-        Assert.Equal(1, probe.Requests);
+        await server.PeerClosed.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(client.IsAvailable());
+        Assert.Equal(1, server.Requests);
     }
 }

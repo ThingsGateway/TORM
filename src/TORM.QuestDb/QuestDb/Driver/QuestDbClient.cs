@@ -405,7 +405,8 @@ public sealed class QuestDbClient : IDisposable
         {
             // 五秒截止要取消实际请求，状态响应也必须由本次探测独立释放。
             using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            using var response = _httpClient.GetAsync($"{_builder.GetBaseUrl()}/status", cancellation.Token).GetAwaiter().GetResult();
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{_builder.GetBaseUrl()}/status");
+            using var response = _httpClient.Send(request, cancellation.Token);
             return response.IsSuccessStatusCode;
         }
         catch

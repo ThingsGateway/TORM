@@ -31,8 +31,16 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         public Connection(string addr, string user, string password, string db, string bearerToken,
             TimeSpan connectTimeout = default,
             TimeSpan readTimeout = default, TimeSpan writeTimeout = default, bool enableCompression = false,
-            TimeZoneInfo connectionTimezone = null) : base(
-            addr, connectTimeout, readTimeout, writeTimeout, enableCompression)
+            TimeZoneInfo connectionTimezone = null)
+            : this(user, password, db, bearerToken, connectTimeout, readTimeout, writeTimeout, enableCompression, connectionTimezone)
+        {
+            RunSync(OpenAsync(addr, CancellationToken.None));
+        }
+
+        /// <summary>初始化握手与登录将使用的凭据、时区和传输期限。</summary>
+        internal Connection(string user, string password, string db, string bearerToken, TimeSpan connectTimeout,
+            TimeSpan readTimeout, TimeSpan writeTimeout, bool enableCompression, TimeZoneInfo connectionTimezone)
+            : base(connectTimeout, readTimeout, writeTimeout, enableCompression)
         {
             _user = user;
             _password = password;
@@ -58,9 +66,20 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <param name="listInstances">是否请求实例列表</param>
         /// <returns>连接响应</returns>
         public WSConnResp Connect(bool listInstances)
+            => RunSync(LoginAsync(listInstances, CancellationToken.None));
+
+        /// <summary>依次建立传输、验证版本和登录，返回当前连接的实例发现响应。</summary>
+        internal async Task<WSConnResp> ConnectAsync(string address, bool listInstances, CancellationToken cancellationToken)
+        {
+            await OpenAsync(address, cancellationToken).ConfigureAwait(false);
+            return await LoginAsync(listInstances, cancellationToken).ConfigureAwait(false);
+        }
+
+        /// <summary>发送凭据和数据库配置，按需请求 taosAdapter 实例列表。</summary>
+        private Task<WSConnResp> LoginAsync(bool listInstances, CancellationToken cancellationToken)
         {
             var reqId = _GetReqId();
-            return SendJsonBackJson<WSConnReq, WSConnResp>(WSAction.Conn, new WSConnReq
+            return AsyncSendJsonBackJson<WSConnReq, WSConnResp>(WSAction.Conn, new WSConnReq
             {
                 ReqId = reqId,
                 User = _user,
@@ -71,7 +90,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
                 Connector = TDengineConstant.WsConnectorInfo,
                 BearerToken = _bearerToken,
                 ListInstances = listInstances ? true : null
-            }, reqId);
+            }, reqId, cancellationToken);
         }
 
         /// <summary>
@@ -81,6 +100,10 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <param name="reqid">请求ID</param>
         /// <returns>查询响应</returns>
         public WSQueryResp BinaryQuery(string sql, ulong reqid = 0)
+            => RunSync(BinaryQueryAsync(sql, reqid, CancellationToken.None));
+
+        /// <summary>以二进制查询帧提交 SQL，并等待服务器返回更新计数或查询结果标识。</summary>
+        internal Task<WSQueryResp> BinaryQueryAsync(string sql, ulong reqid, CancellationToken cancellationToken)
         {
             if (reqid == 0)
             {
@@ -102,7 +125,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             WriteUInt32ToBytes(req, (uint)src.Length, 26);
             Buffer.BlockCopy(src, 0, req, 30, src.Length);
 
-            return SendBinaryBackJson<WSQueryResp>(req, reqid);
+            return AsyncSendBinaryBackJson<WSQueryResp>(req, reqid, cancellationToken);
         }
 
         /// <summary>
@@ -111,6 +134,10 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// <param name="resultId">结果ID</param>
         /// <returns>数据块</returns>
         public byte[] FetchRawBlockBinary(ulong resultId)
+            => RunSync(FetchRawBlockBinaryAsync(resultId, CancellationToken.None));
+
+        /// <summary>等待指定查询结果的下一块原始数据。</summary>
+        internal Task<byte[]> FetchRawBlockBinaryAsync(ulong resultId, CancellationToken cancellationToken)
         {
             //p0 uin64  req_id
             //p0+8 uint64  message_id
@@ -122,7 +149,7 @@ namespace TDengine.Driver.Impl.WebSocketMethods
             WriteUInt64ToBytes(req, resultId, 8);
             WriteUInt64ToBytes(req, WSActionBinary.FetchRawBlockMessage, 16);
             WriteUInt64ToBytes(req, 1, 24);
-            return SendBinaryBackBytes(req, reqId);
+            return AsyncSendBinaryBackByte(req, reqId, cancellationToken);
         }
 
         /// <summary>
@@ -130,13 +157,17 @@ namespace TDengine.Driver.Impl.WebSocketMethods
         /// </summary>
         /// <param name="resultId">结果ID</param>
         public void FreeResult(ulong resultId)
+            => RunSync(FreeResultAsync(resultId));
+
+        /// <summary>发送结果释放帧，结束服务器端结果的生命周期。</summary>
+        internal async Task FreeResultAsync(ulong resultId)
         {
             var reqId = _GetReqId();
-            SendJson(WSAction.FreeResult, new WSFreeResultReq
+            await AsyncSendJson(WSAction.FreeResult, new WSFreeResultReq
             {
                 ReqId = reqId,
                 ResultId = resultId
-            }, reqId);
+            }).ConfigureAwait(false);
         }
     }
 }

@@ -199,17 +199,23 @@
         /// </summary>
         public bool Read()
         {
-            if (Completed) return false;
-            if (!HasBlockData())
-            {
-                FetchBlock();
-                return !Completed;
-            }
-
-            CurrentRow += 1;
-            if (CurrentRow != BlockSize) return true;
+            if (TryReadBuffered(out var hasRow))
+                return hasRow;
             FetchBlock();
             return !Completed;
+        }
+
+        /// <summary>尝试前移到缓冲区的下一行，返回 <see langword="false"/> 时需要取得下一块。</summary>
+        protected bool TryReadBuffered(out bool hasRow)
+        {
+            hasRow = false;
+            if (Completed)
+                return true;
+            if (!HasBlockData())
+                return false;
+            CurrentRow++;
+            hasRow = CurrentRow != BlockSize;
+            return hasRow;
         }
 
         /// <summary>

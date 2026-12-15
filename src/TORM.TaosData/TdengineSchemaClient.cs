@@ -57,56 +57,107 @@ public sealed partial class TdengineSchemaClient
     public DbQueryResult GetDatabases(int maxRows, CancellationToken cancellationToken = default)
         => _client.QueryRows("SHOW DATABASES", maxRows, cancellationToken);
 
+    /// <summary>按行数上限等待数据库目录并释放查询结果。</summary>
+    public ValueTask<DbQueryResult> GetDatabasesAsync(int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRowsAsync("SHOW DATABASES", maxRows, cancellationToken);
+
     /// <summary>读取当前数据库的超级表目录。</summary>
     public DbQueryResult GetStables(int maxRows, CancellationToken cancellationToken = default)
         => _client.QueryRows("SHOW STABLES", maxRows, cancellationToken);
+
+    /// <summary>按行数上限等待当前数据库的超级表目录。</summary>
+    public ValueTask<DbQueryResult> GetStablesAsync(int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRowsAsync("SHOW STABLES", maxRows, cancellationToken);
 
     /// <summary>读取当前数据库的普通表和子表目录。</summary>
     public DbQueryResult GetTables(int maxRows, CancellationToken cancellationToken = default)
         => _client.QueryRows("SHOW TABLES", maxRows, cancellationToken);
 
+    /// <summary>按行数上限等待当前数据库的普通表和子表目录。</summary>
+    public ValueTask<DbQueryResult> GetTablesAsync(int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRowsAsync("SHOW TABLES", maxRows, cancellationToken);
+
     /// <summary>读取列与 TAG 原始元数据，具体业务角色由调用方投影。</summary>
     public DbQueryResult GetColumns(string tableName, int maxRows, CancellationToken cancellationToken = default)
-        => _client.QueryRows($"DESCRIBE {QuoteIdentifier(tableName)}", maxRows, cancellationToken);
+        => _client.QueryRows(DescribeTableSql(tableName), maxRows, cancellationToken);
+
+    /// <summary>等待已校验的表的列与 TAG 元数据，达到行数上限即释放结果。</summary>
+    public ValueTask<DbQueryResult> GetColumnsAsync(string tableName, int maxRows, CancellationToken cancellationToken = default)
+        => _client.QueryRowsAsync(DescribeTableSql(tableName), maxRows, cancellationToken);
+
+    /// <summary>为同步和异步读取生成带已校验表名的字段查询。</summary>
+    private static string DescribeTableSql(string tableName) => $"DESCRIBE {QuoteIdentifier(tableName)}";
 
     /// <summary>
     /// 确保数据库存在。
     /// </summary>
     public long EnsureDatabase(string database)
     {
-        return _client.Execute($"CREATE DATABASE IF NOT EXISTS {QuoteIdentifier(database)}");
+        return _client.Execute(CreateDatabaseSql(database));
     }
+
+    /// <summary>等待目标数据库存在后再允许打开绑定该库的客户端。</summary>
+    public ValueTask<long> EnsureDatabaseAsync(string database, CancellationToken cancellationToken = default)
+        => _client.ExecuteAsync(CreateDatabaseSql(database), cancellationToken);
+
+    /// <summary>生成建库语句，由同步和异步客户端共同使用。</summary>
+    private static string CreateDatabaseSql(string database) => $"CREATE DATABASE IF NOT EXISTS {QuoteIdentifier(database)}";
 
     /// <summary>
     /// 确保 stable 按指定普通列和 TAG 定义存在。
     /// </summary>
     public long EnsureStable(TdengineStableDefinition definition)
+        => _client.Execute(CreateStableSql(definition));
+
+    /// <summary>提交超级表定义，并等待服务器确认。</summary>
+    public ValueTask<long> EnsureStableAsync(TdengineStableDefinition definition, CancellationToken cancellationToken = default)
+        => _client.ExecuteAsync(CreateStableSql(definition), cancellationToken);
+
+    /// <summary>校验超级表定义并生成对应的建表语句。</summary>
+    private static string CreateStableSql(TdengineStableDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (definition.Columns.Count == 0) throw new ArgumentException("TDengine stable requires at least one timestamp column.", nameof(definition));
         if (definition.Tags.Count == 0) throw new ArgumentException("TDengine stable requires at least one tag.", nameof(definition));
         var columns = definition.Columns.Select(column => $"{QuoteIdentifier(column.Name)} {ValidateDataType(column.DataType)}");
         var tags = definition.Tags.Select(tag => $"{QuoteIdentifier(tag.Name)} {ValidateDataType(tag.DataType)}");
-        return _client.Execute($"CREATE STABLE IF NOT EXISTS {QuoteIdentifier(definition.Name)} ({string.Join(", ", columns)}) TAGS ({string.Join(", ", tags)})");
+        return $"CREATE STABLE IF NOT EXISTS {QuoteIdentifier(definition.Name)} ({string.Join(", ", columns)}) TAGS ({string.Join(", ", tags)})";
     }
 
     /// <summary>
     /// 确保子表使用指定 stable 和 TAG 值存在。
     /// </summary>
     public long EnsureSubtable(string subtable, string stable, IReadOnlyList<object?> tagValues)
+        => _client.Execute(CreateSubtableSql(subtable, stable, tagValues));
+
+    /// <summary>等待子表和 TAG 创建完成，后续写入可以直接引用子表。</summary>
+    public ValueTask<long> EnsureSubtableAsync(string subtable, string stable, IReadOnlyList<object?> tagValues,
+        CancellationToken cancellationToken = default)
+        => _client.ExecuteAsync(CreateSubtableSql(subtable, stable, tagValues), cancellationToken);
+
+    /// <summary>生成带引用校验和 TAG 值编码的子表创建语句。</summary>
+    private static string CreateSubtableSql(string subtable, string stable, IReadOnlyList<object?> tagValues)
     {
         ArgumentNullException.ThrowIfNull(tagValues);
         if (tagValues.Count == 0) throw new ArgumentException("TDengine subtable requires tag values.", nameof(tagValues));
-        return _client.Execute($"CREATE TABLE IF NOT EXISTS {QuoteIdentifier(subtable)} USING {QuoteIdentifier(stable)} TAGS ({string.Join(", ", tagValues.Select(TdengineSqlLiteralEncoder.Encode))})");
+        return $"CREATE TABLE IF NOT EXISTS {QuoteIdentifier(subtable)} USING {QuoteIdentifier(stable)} TAGS ({string.Join(", ", tagValues.Select(TdengineSqlLiteralEncoder.Encode))})";
     }
 
     /// <summary>
     /// 设置 stable 的数据保留天数。
     /// </summary>
     public long SetKeep(string stable, int days)
+        => _client.Execute(CreateKeepSql(stable, days));
+
+    /// <summary>等待服务器保存合法的数据保留期限。</summary>
+    public ValueTask<long> SetKeepAsync(string stable, int days, CancellationToken cancellationToken = default)
+        => _client.ExecuteAsync(CreateKeepSql(stable, days), cancellationToken);
+
+    /// <summary>使用已校验的保留天数生成超级表修改语句。</summary>
+    private static string CreateKeepSql(string stable, int days)
     {
         if (days < 1) throw new ArgumentOutOfRangeException(nameof(days), days, "TDengine KEEP days must be positive.");
-        return _client.Execute($"ALTER STABLE {QuoteIdentifier(stable)} KEEP {days}");
+        return $"ALTER STABLE {QuoteIdentifier(stable)} KEEP {days}";
     }
 
     /// <summary>

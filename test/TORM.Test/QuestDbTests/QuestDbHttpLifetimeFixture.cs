@@ -18,16 +18,13 @@ internal sealed class QuestDbHttpProbe : IDisposable
     private int _requests;
 
     /// <summary>释放构造时的默认传输，再注入受控处理器；不替代任何产品方法。</summary>
-    internal QuestDbHttpProbe(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
+    internal QuestDbHttpProbe(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond,
+        Func<HttpRequestMessage, CancellationToken, HttpResponseMessage>? respondSynchronously = null)
     {
         Client = new QuestDbClient(new ConnectionStringBuilder { Host = "127.0.0.1", Port = 1, ReadTimeout = 30 });
         var field = typeof(QuestDbClient).GetField("_httpClient", BindingFlags.NonPublic | BindingFlags.Instance)!;
         ((HttpClient)field.GetValue(Client)!).Dispose();
-        field.SetValue(Client, new HttpClient(new ProbeHandler((request, token) =>
-        {
-            Interlocked.Increment(ref _requests);
-            return respond(request, token);
-        }))
+        field.SetValue(Client, new HttpClient(new ProbeHandler(() => Interlocked.Increment(ref _requests), respond, respondSynchronously))
         { Timeout = TimeSpan.FromSeconds(30) });
     }
 
@@ -35,11 +32,22 @@ internal sealed class QuestDbHttpProbe : IDisposable
     public void Dispose() => Client.Dispose();
 
     /// <summary>只控制传输边界，不复制客户端的超时、反序列化或清理逻辑。</summary>
-    private sealed class ProbeHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    private sealed class ProbeHandler(Action countRequest, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond,
+        Func<HttpRequestMessage, CancellationToken, HttpResponseMessage>? respondSynchronously) : HttpMessageHandler
     {
-        /// <summary>将真实HttpClient发出的请求与取消令牌交给本例响应器。</summary>
+        /// <summary>将异步请求与真实取消令牌交给查询夹具。</summary>
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => respond(request, cancellationToken);
+        {
+            countRequest();
+            return respond(request, cancellationToken);
+        }
+
+        /// <summary>立即返回或抛出受控结果，便于观察同步 HTTP 探测的响应所有权。</summary>
+        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            countRequest();
+            return respondSynchronously == null ? base.Send(request, cancellationToken) : respondSynchronously(request, cancellationToken);
+        }
     }
 }
 
@@ -77,6 +85,8 @@ internal sealed class QuestDbHttpLoopback : IAsyncDisposable
     private readonly bool _stallBody;
     /// <summary>是否继续处理取消后的同客户端恢复请求。</summary>
     private readonly bool _expectRecovery;
+    /// <summary>第一条请求的目标前缀，区分状态探测与查询。</summary>
+    private readonly string _firstRequest;
     /// <summary>记录真实收到的请求数量。</summary>
     private int _requests;
     /// <summary>产品客户端仅使用本夹具占用的临时端口。</summary>
@@ -89,21 +99,22 @@ internal sealed class QuestDbHttpLoopback : IAsyncDisposable
     internal int Requests => Volatile.Read(ref _requests);
 
     /// <summary>启动有限数量请求的独占处理器，不创建后台常驻模型。</summary>
-    internal QuestDbHttpLoopback(bool stallBody, bool expectRecovery = true)
+    internal QuestDbHttpLoopback(bool stallBody, bool expectRecovery = true, string firstRequest = "GET /exec?query=")
     {
         _stallBody = stallBody;
         _expectRecovery = expectRecovery;
+        _firstRequest = firstRequest;
         _listener.Start();
         _completion = RunAsync();
     }
 
-    /// <summary>读取完整GET请求头，拒绝把意外写请求当作查询测试。</summary>
-    private async Task ReadRequestAsync(NetworkStream stream)
+    /// <summary>读取完整 GET 请求头，分别校验首次请求和恢复查询的目标。</summary>
+    private async Task ReadRequestAsync(NetworkStream stream, string requestPrefix)
     {
         using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
         var request = await reader.ReadLineAsync(_shutdown.Token);
-        if (request is null || !request.StartsWith("GET /exec?query=", StringComparison.Ordinal))
-            throw new InvalidDataException("Expected a QuestDB SQL GET request.");
+        if (request is null || !request.StartsWith(requestPrefix, StringComparison.Ordinal))
+            throw new InvalidDataException($"Expected a QuestDB request beginning with '{requestPrefix}'.");
         while (!string.IsNullOrEmpty(await reader.ReadLineAsync(_shutdown.Token))) { }
         Interlocked.Increment(ref _requests);
     }
@@ -127,7 +138,7 @@ internal sealed class QuestDbHttpLoopback : IAsyncDisposable
             using (var connection = await _listener.AcceptTcpClientAsync(_shutdown.Token))
             {
                 await using var stream = connection.GetStream();
-                await ReadRequestAsync(stream);
+                await ReadRequestAsync(stream, _firstRequest);
                 if (_stallBody) await RespondAsync(stream, true);
                 _entered.TrySetResult(true);
                 try
@@ -142,7 +153,7 @@ internal sealed class QuestDbHttpLoopback : IAsyncDisposable
             {
                 using var connection = await _listener.AcceptTcpClientAsync(_shutdown.Token);
                 await using var stream = connection.GetStream();
-                await ReadRequestAsync(stream);
+                await ReadRequestAsync(stream, "GET /exec?query=");
                 await RespondAsync(stream, false);
             }
         }

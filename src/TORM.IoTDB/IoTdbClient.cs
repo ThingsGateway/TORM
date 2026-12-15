@@ -13,10 +13,6 @@ public sealed class IoTdbClient : IAsyncDisposable, IDisposable
     /// 表模型客户端；树模型实例中为空。
     /// </summary>
     private readonly IoTdbTableClient? _table;
-    /// <summary>
-    /// 防止连接池重复释放的原子状态。
-    /// </summary>
-    private int _disposed;
 
     /// <summary>
     /// 使用连接选项创建 IoTDB 客户端，不会自动切换模型。
@@ -122,8 +118,6 @@ public sealed class IoTdbClient : IAsyncDisposable, IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
         if (Model == IoTdbModel.Tree)
             Tree.Dispose();
         else
@@ -136,8 +130,6 @@ public sealed class IoTdbClient : IAsyncDisposable, IDisposable
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
         if (Model == IoTdbModel.Tree)
             await Tree.DisposeAsync().ConfigureAwait(false);
         else

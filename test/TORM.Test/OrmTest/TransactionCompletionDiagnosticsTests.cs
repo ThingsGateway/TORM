@@ -36,6 +36,49 @@ public class TransactionCompletionDiagnosticsTests : OrmTestBase
         Assert.Equal(2, failures.Count);
     }
 
+    /// <summary>同步释放在默认及独占调度器上都从当前线程启动清理，并在异步参与者完成前保留连接。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SynchronousDispose_WaitsForCompletionWithoutSchedulingItsStartup(bool useExclusiveScheduler)
+    {
+        await using var db = CreateSqliteClient();
+        var token = TestContext.Current.CancellationToken;
+        await db.Ado.BeginTransactionAsync(token);
+        var entered = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scheduler = new ConcurrentExclusiveSchedulerPair();
+        var disposeThread = 0;
+        TransactionOutcome? outcome = null;
+        db.Ado.EnlistTransactionCompletionAsync(async result =>
+        {
+            entered.TrySetResult(Environment.CurrentManagedThreadId);
+            await release.Task;
+            outcome = result;
+        });
+
+        var disposing = Task.Factory.StartNew(() =>
+        {
+            disposeThread = Environment.CurrentManagedThreadId;
+            db.Dispose();
+        }, CancellationToken.None, TaskCreationOptions.DenyChildAttach,
+            useExclusiveScheduler ? scheduler.ExclusiveScheduler : TaskScheduler.Default);
+        try
+        {
+            var completionThread = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Assert.Equal(disposeThread, completionThread);
+            Assert.False(disposing.IsCompleted);
+            Assert.NotNull(db.Ado.DbConnection);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await disposing.WaitAsync(TimeSpan.FromSeconds(5), token);
+            scheduler.Complete();
+        }
+        Assert.Equal(new TransactionOutcome(false, true), outcome);
+    }
+
     /// <summary>报告器抛错时仍执行其余清理，不能将已提交事务改报成数据库失败。</summary>
     [Fact]
     public async Task FailingReporter_ShouldNotBlockCompletion()

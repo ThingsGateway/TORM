@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 
 using TDengine.Driver.Impl.WebSocketMethods;
+using TDengine.Driver.Impl.WebSocketMethods.Protocol;
 
 namespace TDengine.Driver.Client.Websocket
 {
@@ -9,8 +10,8 @@ namespace TDengine.Driver.Client.Websocket
     /// </summary>
     public class WSClient : ITDengineClient
     {
-        private volatile Connection _connection;
-        private volatile FailoverAddressLease _addressLease;
+        private volatile Connection? _connection;
+        private FailoverAddressLease? _addressLease;
         private int _disposed;
         private readonly TimeZoneInfo _tz;
         private readonly ConnectionStringBuilder _builder;
@@ -40,11 +41,17 @@ namespace TDengine.Driver.Client.Websocket
         /// </summary>
         /// <param name="builder">连接字符串构建器</param>
         public WSClient(ConnectionStringBuilder builder)
+            : this(builder, builder.GetFailoverAddresses())
+        {
+            BaseConnection.RunSync(OpenInitialConnectionAsync(CancellationToken.None));
+        }
+
+        /// <summary>保存首次建连和后续重连共同使用的配置及初始地址。</summary>
+        private WSClient(ConnectionStringBuilder builder, IReadOnlyList<FailoverAddress> seedAddresses)
         {
             Debug.Assert(builder.Protocol == TDengineConstant.ProtocolWebSocket);
             _builder = builder;
             _tz = builder.GetTimeZone();
-            var seedAddresses = builder.GetFailoverAddresses();
             IReadOnlyList<FailoverAddress> initialAddresses = seedAddresses;
             if (AdapterHA)
             {
@@ -52,16 +59,25 @@ namespace TDengine.Driver.Client.Websocket
             }
 
             _failoverAddresses = new List<FailoverAddress>(initialAddresses);
+        }
 
-            if (!FailoverConnector.TryOpen(GetFailoverAddresses(), 1, 0, false, null,
-                    OpenWsConnectionWithDiscovery,
-                    out var connection, out var lease, out var lastException))
+        /// <summary>完成首次握手和登录后交付可用的 WebSocket 客户端。</summary>
+        internal static async Task<WSClient> OpenAsync(ConnectionStringBuilder builder, CancellationToken cancellationToken)
+        {
+            var client = new WSClient(builder, builder.GetFailoverAddresses());
+            await client.OpenInitialConnectionAsync(cancellationToken).ConfigureAwait(false);
+            return client;
+        }
+
+        /// <summary>取得首次连接及其地址租约，并保留最终失败原因。</summary>
+        private async Task OpenInitialConnectionAsync(CancellationToken cancellationToken)
+        {
+            var (connection, lease, error) = await FailoverConnector.TryOpenAsync(GetFailoverAddresses(), 1, 0, false, null,
+                OpenWsConnectionWithDiscoveryAsync, cancellationToken).ConfigureAwait(false);
+            if (connection == null)
             {
-                if (lastException != null)
-                {
-                    throw lastException;
-                }
-
+                if (error != null)
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
                 throw new TDengineError((int)TDengineError.InternalErrorCode.WS_CONNECT_FAILED,
                     "websocket connection failed");
             }
@@ -122,23 +138,19 @@ namespace TDengine.Driver.Client.Websocket
             return uriBuilder.ToString();
         }
 
-        private Connection CreateConnection(FailoverAddress address)
-        {
-            return new Connection(GetUrl(_builder, address.Host, address.Port), _builder.Username, _builder.Password,
-                _builder.Database, _builder.BearerToken, _builder.ConnTimeout, _builder.ReadTimeout,
-                _builder.WriteTimeout, _builder.EnableCompression, _builder.ConnectionTimezone);
-        }
-
         /// <inheritdoc/>
-        public void Dispose()
+        public void Dispose() => BaseConnection.RunSync(CloseAsync());
+
+        /// <summary>停止连接发布，关闭当前套接字并归还其地址租约。</summary>
+        internal async Task CloseAsync()
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 1)
             {
                 return;
             }
 
-            Connection oldConnection;
-            FailoverAddressLease oldLease;
+            Connection? oldConnection;
+            FailoverAddressLease? oldLease;
 
             lock (_reconnectLock)
             {
@@ -148,9 +160,7 @@ namespace TDengine.Driver.Client.Websocket
                 _addressLease = null;
             }
 
-            oldConnection?.Close();
-
-            oldLease?.Dispose();
+            await ReleaseConnectionAsync(oldConnection, oldLease).ConfigureAwait(false);
         }
 
         private bool IsDisposed()
@@ -163,13 +173,17 @@ namespace TDengine.Driver.Client.Websocket
             ObjectDisposedException.ThrowIf(IsDisposed(), this);
         }
 
-        private Connection OpenWsConnectionWithDiscovery(FailoverAddress address)
+        /// <summary>登录一个候选地址，失败时由当前尝试关闭尚未交付的套接字。</summary>
+        private async Task<Connection> OpenWsConnectionWithDiscoveryAsync(FailoverAddress address, CancellationToken cancellationToken)
         {
-            Connection currentConnection = null;
+            var currentConnection = new Connection(_builder.Username, _builder.Password, _builder.Database,
+                _builder.BearerToken, _builder.ConnTimeout, _builder.ReadTimeout, _builder.WriteTimeout,
+                _builder.EnableCompression, _builder.ConnectionTimezone);
             try
             {
-                currentConnection = CreateConnection(address);
-                var response = currentConnection.Connect(AdapterHA);
+                var url = GetUrl(_builder, address.Host, address.Port);
+                var response = await currentConnection.ConnectAsync(url, AdapterHA, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (AdapterHA && response?.ListInstances is { Length: > 0 })
                 {
                     SyncDiscoveredAddresses(response.ListInstances);
@@ -179,11 +193,7 @@ namespace TDengine.Driver.Client.Websocket
             }
             catch
             {
-                if (currentConnection != null)
-                {
-                    currentConnection.Close();
-                }
-
+                await currentConnection.CloseAsync().ConfigureAwait(false);
                 throw;
             }
         }
@@ -241,117 +251,70 @@ namespace TDengine.Driver.Client.Websocket
         }
 
         private void Reconnect(bool force = false, Connection old = null)
+            => BaseConnection.RunSync(ReconnectAsync(CancellationToken.None, force, old));
+
+        /// <summary>尝试按原地址和重试预算重连，只有胜出的连接能替换当前地址租约。</summary>
+        private async Task ReconnectAsync(CancellationToken cancellationToken, bool force = false, Connection? old = null)
         {
             if (!AutoReconnect)
-            {
                 return;
+
+            FailoverAddress? preferredAddress;
+            lock (_reconnectLock)
+            {
+                ThrowIfDisposed();
+                if (HasReplacementConnection(force, old))
+                    return;
+                preferredAddress = _addressLease?.Address;
             }
 
-            ThrowIfDisposed();
-
-            while (true)
+            var (connection, lease, error) = await FailoverConnector.TryOpenAsync(GetFailoverAddresses(), _builder.ReconnectRetryCount,
+                _builder.ReconnectIntervalMs, true, preferredAddress, OpenWsConnectionWithDiscoveryAsync, cancellationToken).ConfigureAwait(false);
+            if (connection == null)
             {
-                FailoverAddress preferredAddress;
                 lock (_reconnectLock)
                 {
-                    if (_connection != null && _connection.IsAvailable()) // connection is available, no need to reconnect
-                    {
-                        if (!force)
-                        {
-                            return;
-                        }
-
-                        if (old != null && _connection != old)
-                        {
-                            return; // another thread has reconnected
-                        }
-                    }
-
-                    ObjectDisposedException.ThrowIf(IsDisposed(), this);
-
-                    preferredAddress = _addressLease == null ? null : _addressLease.Address;
+                    ThrowIfDisposed();
+                    if (HasReplacementConnection(force, old))
+                        return;
                 }
+                var reason = error == null
+                    ? "websocket connection reconnect failed"
+                    : $"websocket connection reconnect failed: {error.Message}";
+                throw new TDengineError((int)TDengineError.InternalErrorCode.WS_RECONNECT_FAILED, reason);
+            }
 
-#pragma warning disable CA2000 // 丢失范围之前释放对象
-                if (!FailoverConnector.TryOpen(GetFailoverAddresses(), _builder.ReconnectRetryCount,
-                        _builder.ReconnectIntervalMs, true, preferredAddress!, OpenWsConnectionWithDiscovery,
-                        out var connection, out var lease, out var lastException))
+            lock (_reconnectLock)
+            {
+                if (!cancellationToken.IsCancellationRequested && !IsDisposed() && !HasReplacementConnection(force, old))
                 {
-                    lock (_reconnectLock)
-                    {
-                        if (_connection != null && _connection.IsAvailable())
-                        {
-                            if (!force || (old != null && _connection != old))
-                            {
-                                return;
-                            }
-                        }
-
-                        ObjectDisposedException.ThrowIf(IsDisposed(), this);
-                    }
-
-                    var reason = lastException == null
-                        ? "websocket connection reconnect failed"
-                        : $"websocket connection reconnect failed: {lastException.Message}";
-                    throw new TDengineError((int)TDengineError.InternalErrorCode.WS_RECONNECT_FAILED, reason);
+                    (connection, _connection) = (_connection, connection);
+                    (lease, _addressLease) = (_addressLease, lease);
                 }
-#pragma warning restore CA2000 // 丢失范围之前释放对象
+            }
 
-                Connection oldConnection = null;
-                FailoverAddressLease oldLease = null;
-                var needDiscard = false;
-                var leaseAssigned = false;
-                try
-                {
-                    lock (_reconnectLock)
-                    {
-                        if (IsDisposed())
-                        {
-                            needDiscard = true;
-                        }
-                        else if (_connection != null && _connection.IsAvailable())
-                        {
-                            if (!force || (old != null && _connection != old))
-                            {
-                                needDiscard = true;
-                            }
-                        }
+            await ReleaseConnectionAsync(connection, lease).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
 
-                        if (!needDiscard)
-                        {
-                            oldConnection = _connection;
-                            oldLease = _addressLease;
-                            _connection = connection;
-                            _addressLease = lease;
-                            leaseAssigned = true;
-                        }
-                    }
-                }
-                finally
-                {
-                    if (needDiscard || !leaseAssigned)
-                    {
-                        connection?.Close();
-                        lease?.Dispose();
-                    }
-                }
+        /// <summary>在重连锁内判断当前连接是否已经满足本次重连条件。</summary>
+        private bool HasReplacementConnection(bool force, Connection? old)
+        {
+            var connection = _connection;
+            return connection?.IsAvailable() == true && (!force || (old != null && connection != old));
+        }
 
-                if (needDiscard)
-                {
-                    return;
-                }
-
-                if (oldConnection != null)
-                {
-                    oldConnection.Close();
-                }
-
-                if (oldLease != null)
-                {
-                    oldLease.Dispose();
-                }
-
-                return;
+        /// <summary>释放套接字及其地址租约，确保地址计数在关闭失败时也归还。</summary>
+        private static async Task ReleaseConnectionAsync(Connection? connection, FailoverAddressLease? lease)
+        {
+            try
+            {
+                if (connection != null)
+                    await connection.CloseAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                lease?.Dispose();
             }
         }
 
@@ -364,31 +327,12 @@ namespace TDengine.Driver.Client.Websocket
 
         /// <inheritdoc/>
         public IRows Query(string query, long reqId)
+            => BaseConnection.RunSync(QueryAsync(query, reqId, CancellationToken.None));
+
+        /// <summary>以发出查询的连接拥有结果，后续取块和释放始终使用同一连接。</summary>
+        internal async Task<IRows> QueryAsync(string query, long reqId, CancellationToken cancellationToken)
         {
-            try
-            {
-                return DoQuery(query, reqId);
-            }
-            catch (Exception e)
-            {
-                var currentConnection = _connection;
-                if (currentConnection != null && currentConnection.IsAvailable(e))
-                {
-                    throw;
-                }
-
-                ThrowIfDisposed();
-                Reconnect();
-                return DoQuery(query, reqId);
-            }
-        }
-
-        private IRows DoQuery(string query, long reqId)
-        {
-            var connection = _connection;
-            ObjectDisposedException.ThrowIf(connection == null, this);
-
-            var resp = connection.BinaryQuery(query, (ulong)reqId);
+            var (connection, resp) = await ExecuteQueryAsync(query, reqId, cancellationToken).ConfigureAwait(false);
             if (resp.IsUpdate)
             {
                 return new WSRows(resp.AffectedRows);
@@ -405,37 +349,47 @@ namespace TDengine.Driver.Client.Websocket
 
         /// <inheritdoc/>
         public long Exec(string query, long reqId)
-        {
-            try
-            {
-                return DoExec(query, reqId);
-            }
-            catch (Exception e)
-            {
-                var currentConnection = _connection;
-                if (currentConnection != null && currentConnection.IsAvailable(e))
-                {
-                    throw;
-                }
+            => BaseConnection.RunSync(ExecAsync(query, reqId, CancellationToken.None));
 
-                ThrowIfDisposed();
-                Reconnect();
-                return DoExec(query, reqId);
-            }
+        /// <summary>提交 SQL 并等待影响行数；如服务器返回结果集则先完成释放。</summary>
+        internal async Task<long> ExecAsync(string query, long reqId, CancellationToken cancellationToken)
+        {
+            var (connection, resp) = await ExecuteQueryAsync(query, reqId, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsUpdate)
+                await connection.FreeResultAsync(resp.ResultId).ConfigureAwait(false);
+            return resp.AffectedRows;
         }
 
-        private long DoExec(string query, long reqId)
+        /// <summary>连接失效时按既有规则重试一次；调用取消后丢弃可能仍持有查询结果的会话。</summary>
+        private async Task<(Connection Connection, WSQueryResp Response)> ExecuteQueryAsync(
+            string query, long reqId, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var connection = _connection;
             ObjectDisposedException.ThrowIf(connection == null, this);
 
-            var resp = connection.BinaryQuery(query, (ulong)reqId);
-            if (!resp.IsUpdate)
+            try
             {
-                connection.FreeResult(resp.ResultId);
+                try
+                {
+                    var response = await connection.BinaryQueryAsync(query, (ulong)reqId, cancellationToken).ConfigureAwait(false);
+                    return (connection, response);
+                }
+                catch (Exception error) when (!cancellationToken.IsCancellationRequested && !connection.IsAvailable(error))
+                {
+                    await ReconnectAsync(cancellationToken).ConfigureAwait(false);
+                    connection = _connection;
+                    ObjectDisposedException.ThrowIf(connection == null, this);
+                    var response = await connection.BinaryQueryAsync(query, (ulong)reqId, cancellationToken).ConfigureAwait(false);
+                    return (connection, response);
+                }
             }
-
-            return resp.AffectedRows;
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                if (connection != null)
+                    await connection.CloseAsync().ConfigureAwait(false);
+                throw;
+            }
         }
 
         /// <inheritdoc/>

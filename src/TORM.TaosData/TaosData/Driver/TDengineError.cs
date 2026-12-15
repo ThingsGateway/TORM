@@ -68,7 +68,13 @@ namespace TDengine.Driver
         /// </summary>
         /// <param name="code">错误码</param>
         /// <param name="error">错误信息</param>
-        public TDengineError(int code, string error) : base($"code:[0x{(code & 0xffff):x}],error:{error}")
+        public TDengineError(int code, string error) : this(code, error, innerException: null)
+        {
+        }
+
+        /// <summary>保留驱动错误码，同时记录可供调用方判定的传输失败原因。</summary>
+        internal TDengineError(int code, string error, Exception? innerException)
+            : base($"code:[0x{(code & 0xffff):x}],error:{error}", innerException)
         {
             Code = code & 0xffff;
             Error = error;

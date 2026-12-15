@@ -179,6 +179,28 @@ public sealed class TdenginePoolLifetimeTests
         Assert.All(fixture.Natives, native => Assert.Equal(1, native.DisposeCalls));
     }
 
+    /// <summary>异步租约等待真实额度归还，接手空闲连接后仍能正常归还同一额度。</summary>
+    [Fact]
+    public async Task RentAsyncWaitsForReturningLease()
+    {
+        using var fixture = new TdenginePoolLifetimeFixture();
+        using var first = fixture.Pool.Rent();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        budget.CancelAfter(TimeSpan.FromSeconds(3));
+        var pending = fixture.Pool.RentAsync(budget.Token);
+        Assert.False(pending.IsCompleted);
+        first.Dispose();
+        using (await pending)
+        {
+            Assert.Equal(0, fixture.IdleClients);
+            Assert.Equal(0, fixture.FreeSlots);
+            Assert.Equal(0, fixture.Natives[0].DisposeCalls);
+        }
+
+        Assert.Equal(1, fixture.IdleClients);
+        Assert.Equal(1, fixture.FreeSlots);
+    }
+
     /// <summary>池满时调用者取消不会消耗额度，原租约归还后仍可继续复用。</summary>
     [Fact]
     public async Task WaitingCancellationDoesNotConsumeSlot()

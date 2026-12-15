@@ -1,5 +1,5 @@
 ﻿<p align="center">
-<img src="logo.svg" width = "400" height = "200" alt="TORM Logo"/>
+  <img src="logo.svg" width="112" height="112" alt="TORM" />
 </p>
 
 <h1 align="center">TORM - 高性能 .NET ORM 框架</h1>
@@ -14,68 +14,47 @@
 
 **TGateway** 生态系统中的 **ORM** 组件，专为高性能场景设计。
 
-</div>
+[中文手册](https://common.thingsgateway.cn/docs/orm/) · [English](https://common.thingsgateway.cn/en/docs/orm/) · [快速开始](https://common.thingsgateway.cn/docs/orm/quickstart/) · [性能与基准](https://common.thingsgateway.cn/docs/orm/performance/) · [API 参考](https://common.thingsgateway.cn/docs/orm/reference/) · [更新日志](https://common.thingsgateway.cn/docs/orm/changelog/) · [Changelog](https://common.thingsgateway.cn/en/docs/orm/changelog/)
 
-开发手册：[中文](https://common.thingsgateway.cn/docs/orm/) · [English](https://common.thingsgateway.cn/en/docs/orm/) · [快速开始](https://common.thingsgateway.cn/docs/orm/quickstart/) · [性能与基准](https://common.thingsgateway.cn/docs/orm/performance/) · [API 参考](https://common.thingsgateway.cn/docs/orm/reference/) · [更新日志](https://common.thingsgateway.cn/docs/orm/changelog/) · [Changelog](https://common.thingsgateway.cn/en/docs/orm/changelog/)。
+</div>
 
 ## 项目简介
 
-TORM 是一个为 .NET 平台设计的轻量级、高性能数据访问组件。`TORM` 核心和四个关系型 provider 提供完整 ORM 能力；QuestDB、TDengine 与 Apache IoTDB 扩展包使用各数据库的原生协议，提供 schema、批量写入和查询能力，不伪装成关系型 ORM，也不暴露虚假的事务、Queryable 或 Upsert 语义。
+TORM 是一个为 .NET 平台设计的轻量级、高性能数据访问组件。关系型 ORM 支持 Code First、表达式查询、事务、批量写入和分表。QuestDB、TDengine 与 Apache IoTDB 扩展包使用各数据库的原生协议，提供建模、批量写入和查询能力。
 
-## 核心特性
+## 选择数据库
 
-### 高性能设计
+- **关系型数据**。安装目标数据库的驱动包，使用 `OrmClient` 建表、查询、更新和管理事务。初次使用可直接运行下方的 [SQLite 示例](#快速开始)，无需启动数据库服务。
+- **时序数据**。按目标数据库选择[原生客户端](#时序数据库原生客户端)。QuestDB、TDengine 和 Apache IoTDB 分别提供建模、写入和查询接口，使用各自的连接选项，无需注册 `IDbProvider`。
 
-- **AOT**：支持AOT编译
-- **按需查询**：表达式转 SQL，支持列投影、数据库聚合、游标分页和异步逐行读取
-- **原生批量传输**：SQL Server `SqlBulkCopy`、PostgreSQL binary `COPY`、MySQL `MySqlBulkCopy`；SQLite 复用事务、语句和参数
-- **减少重复工作**：缓存实体元数据、复用读取列映射，按实际变化限定更新列
-
-### 多数据库支持
-
-| 数据库 | NuGet/项目 | 访问模型 | 当前能力 |
+| 数据库 | NuGet 包 | 访问模型 | 当前能力 |
 | --- | --- | --- | --- |
 | MySQL / MariaDB | `TORM.MySql` | 关系型 ORM | CRUD、CodeFirst、事务、分表、BulkCopy、原子 Upsert |
 | SQL Server | `TORM.SqlServer` | 关系型 ORM | CRUD、CodeFirst、事务、分表、BulkCopy、原子 Upsert |
 | PostgreSQL | `TORM.PostgreSql` | 关系型 ORM | CRUD、CodeFirst、事务、分表、BulkCopy、原子 Upsert |
 | SQLite | `TORM.Sqlite` | 关系型 ORM | CRUD、CodeFirst、事务、分表和批量操作 |
-| QuestDB | `TORM.QuestDb` | 原生 REST SQL + CSV `/imp` | 独立 schema、表维护、TTL、临时 CSV 分批导入、拒绝行与提交状态、原生查询 |
-| TDengine | `TORM.TaosData` | 显式 Native / WebSocket | database、stable、subtable、KEEP、非 ADO row reader、Schemaless 写入结果 |
-| Apache IoTDB 2.0.8 | `TORM.IoTDB` | Native API Tree / Table | 双模型 schema、CodeFirst、Record/Tablet 分批写入、连接池和原生查询 |
-
-关系型 ORM 与时序原生客户端是明确分层的两组能力。QuestDB、TDengine 和 IoTDB 不注册 `IDbProvider`，也不支持 `OrmClient.Queryable<T>()`；需要完整 ORM 语义时应使用前四种关系型 provider。
-
-### 丰富的功能
-
-- 🔹 **Code First**：自动创建/更新数据库表结构
-- 🔹 **分表分库**：支持时间分表、数量分表策略
-- 🔹 **批量操作**：BulkCopy 高性能批量导入
-- 🔹 **事务管理**：支持同步/异步事务
-- 🔹 **AOP 拦截**：SQL 执行前后拦截，日志记录
-- 🔹 **JSON 支持**：原生 JSON 类型支持
-- 🔹 **全局分表语义**：实体更新/删除按分表列路由，Distinct、Count、排序和分页在跨表结果上统一执行
-- 🔹 **一致写入列策略**：Insertable、Savable 和各关系型 BulkCopy 统一处理 identity 与 `IsOnlyIgnoreInsert`
-- 🔹 **安全 SQL 方言**：标识符转义、LIKE 字面量转义和比较方式由 provider 方言配置，不在表达式访问器中硬编码数据库类型
-- 🔹 **并发保存**：数据库原生 Upsert 保持原子语义，fallback 的存在性查询和写入复用同一连接与事务
+| QuestDB | `TORM.QuestDb` | 原生 REST SQL + CSV `/imp` | 表结构与 TTL 管理、分批导入、拒绝行与提交状态 |
+| TDengine | `TORM.TaosData` | 显式 Native / WebSocket | 数据库、超级表、子表、KEEP、逐行读取和 Schemaless 写入 |
+| Apache IoTDB 2.0.8 | `TORM.IoTDB` | Native API Tree / Table | 双模型建表、Record/Tablet 分批写入、连接池和查询 |
 
 ## 快速开始
 
-当前源码目标为 .NET 10 / 11。完整多目标构建使用 .NET 11 SDK；下方源码命令限定 `OtherTargetFrameworks=net10.0`，可使用 .NET 10 SDK。
+TORM 支持 .NET 10 / 11。以下示例在 .NET 10 控制台项目中使用 SQLite。安装 `TORM.Sqlite` 时会同时引入 `TORM` 核心包。
 
-在 .NET 控制台项目中安装 SQLite provider，它会同时引入 ORM 核心：
-
-```bash
+```sh
+dotnet new console -n OrmDemo -f net10.0
+cd OrmDemo
 dotnet add package TORM.Sqlite
 ```
 
-下面的 `Program.cs` 会创建本地数据库、建表、插入并查询一条记录：
+将以下代码保存为 `Program.cs`。示例注册 SQLite 驱动，在本地创建用户表，插入一位用户并查询所有成年用户。
 
 ```csharp
 using TORM;
 
 // 显式注册本例使用的关系型数据库 provider。
 DbProviderFactory.Register(DatabaseType.Sqlite, static () => new SqliteProvider());
-using var ormClient = new OrmClient(new ConnectionConfig
+await using var ormClient = new OrmClient(new ConnectionConfig
 {
     DatabaseType = DatabaseType.Sqlite,
     ConnectionString = "Data Source=torm-demo.db"
@@ -93,20 +72,32 @@ Console.WriteLine($"查询到 {users.Count} 条记录");
 [OrmTable(TableName = "users")]
 public class User
 {
+    /// <summary>数据库生成的用户编号。</summary>
     [OrmColumn(IsPrimaryKey = true, IsIdentity = true)]
     public long Id { get; set; }
 
+    /// <summary>映射到 user_name 列的姓名。</summary>
     [OrmColumn(ColumnName = "user_name", Length = 50)]
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>用于筛选成年用户的年龄。</summary>
     public int Age { get; set; }
+
+    /// <summary>账号是否启用。</summary>
     public bool IsActive { get; set; }
+
+    /// <summary>按 UTC 记录的创建时间。</summary>
     public DateTime CreateTime { get; set; }
 }
 ```
 
-切换数据库时安装对应 provider，并修改注册工厂、`DatabaseType` 与连接串；各 provider 见上方表格。使用 `TORM.Generators` 可生成 provider 注册代码，完整示例见 [AOT Demo](samples/TORM.AotDemo/Program.cs)。以下关系型用法沿用本节的 `ormClient` 和实体。
+执行 `dotnet run`，首次运行会在当前目录创建 `torm-demo.db`，控制台显示 `查询到 1 条记录`。每次运行都会新增一条记录。
+
+切换数据库时，安装对应的驱动包，再修改注册工厂、`DatabaseType` 和连接串。需要 Native AOT 时，可用 `TORM.Generators` 生成驱动注册代码，参见 [AOT 示例](samples/TORM.AotDemo/Program.cs)。
 
 ## 功能详解
+
+以下关系型示例沿用上文的 `ormClient` 和 `User`。在同一个 `Program.cs` 中试用时，把执行语句放在类型声明前，新增的分表实体放在文件末尾。按任务查阅[实体映射](https://common.thingsgateway.cn/docs/orm/mapping/)、[分页与投影](https://common.thingsgateway.cn/docs/orm/queries/)、[批量写入](https://common.thingsgateway.cn/docs/orm/writes/)、[事务](https://common.thingsgateway.cn/docs/orm/transactions/)与[分表](https://common.thingsgateway.cn/docs/orm/advanced/)。
 
 ### 查询操作
 
@@ -129,37 +120,48 @@ var page = await ormClient.Queryable<User>()
 var count = await ormClient.Queryable<User>().CountAsync();
 var exists = await ormClient.Queryable<User>().AnyAsync();
 
-// 投影查询
+// 只查询用户编号和姓名，结果写入有公开无参构造函数的类型。
 var names = await ormClient.Queryable<User>()
-    .Select(u => new { u.Id, u.Name })
+    .Select(u => new UserNameRow { Id = u.Id, Name = u.Name })
     .ToListAsync();
 
 // 流式查询（大数据量场景）
 await foreach (var user in ormClient.Queryable<User>().ToAsyncEnumerable())
 {
-    // 逐行处理
+    Console.WriteLine(user.Name);
+}
+
+/// <summary>承接用户列表投影，只保留查询需要的两列。</summary>
+public sealed class UserNameRow
+{
+    /// <summary>用户主键。</summary>
+    public long Id { get; set; }
+
+    /// <summary>列表显示的姓名。</summary>
+    public string Name { get; set; } = string.Empty;
 }
 ```
 
 ### 批量操作
 
+SQL Server 使用 `SqlBulkCopy`，PostgreSQL 使用二进制 `COPY`，MySQL 使用 `MySqlBulkCopy`，SQLite 复用事务、语句和参数。
+
+下面用 `InsertableRange` 插入新用户。若改用驱动的批量导入方式，将最后一行换成 `await ormClient.BulkCopy<User>().BulkInsertAsync(newUsers);`，两种插入方式任选其一。
+
 ```csharp
-// 批量插入（高性能）
-await ormClient.InsertableRange(users).ExecuteAsync();
-
-// BulkCopy 批量导入（最高性能）
-await ormClient.BulkCopy<User>().BulkInsertAsync(users);
-
-// 批量更新
-await ormClient.BulkCopy<User>().BulkUpdateAsync(users);
-
-// 批量保存（自动判断插入/更新）
-await ormClient.BulkCopy<User>().BulkMergeAsync(users);
+var newUsers = new[]
+{
+    new User { Name = "李四", Age = 30, IsActive = true, CreateTime = DateTime.UtcNow },
+    new User { Name = "王五", Age = 28, IsActive = true, CreateTime = DateTime.UtcNow }
+};
+await ormClient.InsertableRange(newUsers).ExecuteAsync();
 ```
+
+更新已有记录时使用 `BulkUpdateAsync(users)`。按键匹配后需要同时处理新增和更新时使用 `BulkMergeAsync(users)`。这两个方法都通过 `ormClient.BulkCopy<User>()` 调用，待更新的实体需要带有匹配键。
 
 ### 分表操作
 
-**定义分表实体：**
+时间分表适合按日、月或年查找日志，行数分表适合限制单表记录数。两种策略可以组合使用。
 
 ```csharp
 /// <summary>按月保存日志，物理表名后缀为 _yyyyMM。</summary>
@@ -193,8 +195,8 @@ public class SensorData
 }
 
 /// <summary>按月和记录数保存事件，物理表形如 events_202401_1。</summary>
-[OrmTable(TableName = "events", 
-    SplitType = SplitTableType.Month, 
+[OrmTable(TableName = "events",
+    SplitType = SplitTableType.Month,
     SplitColumn = nameof(EventTime),
     MaxRowCount = 50000)]
 public class Event
@@ -209,31 +211,36 @@ public class Event
 }
 ```
 
-**分表操作示例：**
+#### 按时间查询和写入分表
 
-通过 `.Split(startTime, endTime)` 查询已有物理表，省略范围则查询全部分表；范围用于筛选分表，精确到行的时间条件仍需用 `Where` 指定。
+使用 `SplitTable()` 把日志写入所属月份，再用 `Split(startTime, endTime)` 选择要查的物理表。省略范围会查询全部分表。精确到行的时间条件由 `Where` 指定。
 
 ```csharp
-var startTime = DateTime.Now.AddDays(-30);
-var endTime = DateTime.Now;
-var list = await ormClient.Queryable<Log>()
+var entry = new Log { Message = "采集启动", CreateTime = DateTime.UtcNow };
+entry.Id = await ormClient.Insertable(entry).SplitTable().ExecuteReturnIdentityAsync();
+
+var endTime = DateTime.UtcNow;
+var startTime = endTime.AddDays(-30);
+var logs = await ormClient.Queryable<Log>()
     .Split(startTime, endTime)
     .Where(log => log.CreateTime >= startTime && log.CreateTime <= endTime)
     .ToListAsync();
+
+Console.WriteLine($"最近 30 天共有 {logs.Count} 条日志");
 ```
 
-实体增删改使用 `.SplitTable()`，更新时间分表时实体应携带原来的分表时间。行数分表按主键定位首张匹配物理表。返回单个自增标识的分表插入只接受一条实体。
+返回单个自增标识的分表插入只接受一条实体。批量操作按下表选择，`logs` 表示这次要处理的实体集合。更新和删除时，应携带原主键与原分表时间。
 
-```csharp
-await ormClient.InsertableRange(logs).SplitTable().ExecuteAsync();
-await ormClient.UpdatableRange(logs).SplitTable().ExecuteAsync();
-await ormClient.DeletableRange(logs).SplitTable().ExecuteAsync();
+| 任务 | 调用方式 |
+| --- | --- |
+| 批量插入 | `await ormClient.InsertableRange(logs).SplitTable().ExecuteAsync()` |
+| 更新已有记录 | `await ormClient.UpdatableRange(logs).SplitTable().ExecuteAsync()` |
+| 删除选定记录 | `await ormClient.DeletableRange(logs).SplitTable().ExecuteAsync()` |
+| 按条件键新增或更新 | `await ormClient.Savable(logs).SplitTable().ExecuteAsync()` |
+| 使用驱动的批量接口 | 在 `ormClient.BulkCopy<Log>().SplitTable()` 上调用 `BulkInsertAsync(logs)`、`BulkUpdateAsync(logs)` 或 `BulkMergeAsync(logs)` |
 
-await ormClient.BulkCopy<Log>().SplitTable().BulkInsertAsync(logs);
-await ormClient.BulkCopy<Log>().SplitTable().BulkUpdateAsync(logs);
-await ormClient.BulkCopy<Log>().SplitTable().BulkMergeAsync(logs);
-await ormClient.Savable(logs).SplitTable().ExecuteAsync();
-```
+<details>
+<summary>跨表更新、SQL 预览与游标分页</summary>
 
 `Savable(...).SplitTable()` 按实际条件键定位已有记录，更新首张匹配表，并将新增记录交给相同的容量租约。行数实体路由按物理表名的 Ordinal 升序选择首个匹配桶，查询和分页目录按表名倒序读取。修改分表时间应显式调用 `MoveSplitTableAsync(original, replacement)`，传入原、新快照；完整主键必须相同且不能是自增键，删除与插入在同一事务内完成。条件更新通过 `SetColumns` 改分表时间会提前拒绝。
 
@@ -253,6 +260,11 @@ var secondPage = firstPage.HasMore
 
 游标分页不查询总数，按物理表名倒序、表内完整主键升序返回，每页仅多读取一行判断 `HasMore`。只支持完整实体、完整非空主键及参数化查询，不能混用自定义排序、投影、Distinct 或 Skip/Take。令牌属于相同逻辑表、连接配置和筛选参数；并发修改时不提供跨页快照。需要总数、页码或自定义排序时使用 `ToPageListAsync()`。
 
+</details>
+
+<details>
+<summary>表结构同步、目录缓存、并发写入与事务边界</summary>
+
 自动写入首次同步当前实体的物理表结构，后续热写入复用成功状态。需要主动同步列和索引时，显式调用 `CodeFirst.InitTableAsync(physicalTableName, EntityInfo.GetEntityInfo<Log>())`；同步只撤销该表的结构缓存，保留已发放的容量租约。物理表索引名由逻辑索引名和物理表名生成，各表独立维护唯一约束。实体查询的无排序 `FirstAsync()` 和从起点开始的有界 `Take()` 直接读取所需物理表，不预先统计全部历史表；需要总数的页码查询仍执行真实计数。
 
 空分表目录的实体、投影及聚合查询均使用空集语义，`SumAsync()` 等可空标量返回 `null`；异步 SQL 预览也能直接执行。`BulkUpdateAsync()` 没有匹配记录时返回 0，不开启空数据事务；新增记录分类只用于合并。维护索引时，`DropIndexAsync(tableName, indexName)` 核对索引的物理表归属，避免误删邻表索引；SQLite 也隔离主库与同名临时索引。
@@ -271,7 +283,9 @@ PostgreSQL 目录及维护操作使用连接的 `current_schema()`，SQL Server 
 
 一次分表增删改或 Bulk 调用的各物理表数据写入共用事务。已有外部事务时由调用方提交或回滚，调用失败后应回滚该事务；提交结果未知时保守保留容量。MySQL 外部事务开始前应预建所需表、列及索引，自动准备发现结构缺失会明确报错，避免 DDL 隐式提交。自动建表在自有数据事务之前执行，失败时已建的空表可能保留。MySQL 原生 Bulk 的重复键、截断等警告通过 `MySqlBulkLoadException` 抛出。
 
-**分表类型说明：**
+</details>
+
+#### 分表类型
 
 | SplitTableType | 说明 | 表名后缀格式 |
 |----------------|------|-------------|
@@ -284,44 +298,49 @@ PostgreSQL 目录及维护操作使用连接的 `current_schema()`，SQL Server 
 
 ### 事务管理
 
+把需要一起成功或一起回滚的操作放入 `UseTranAsync`。下面在同一事务内新增两位用户。
+
 ```csharp
 await ormClient.UseTranAsync(async () =>
 {
-    await ormClient.InsertableRange(addModels).ExecuteAsync().ConfigureAwait(false);
-}).ConfigureAwait(false);
+    await ormClient.Insertable(new User
+    {
+        Name = "陈杰", Age = 24, IsActive = true, CreateTime = DateTime.UtcNow
+    }).ExecuteAsync();
+    await ormClient.Insertable(new User
+    {
+        Name = "林婷", Age = 26, IsActive = true, CreateTime = DateTime.UtcNow
+    }).ExecuteAsync();
+});
 ```
 
 ### AOP 日志拦截
 
+在执行目标操作前挂载回调。`OnDataExecuting` 按列触发，设置 `args.Value` 可以修改当前列实际写入的值。
+
 ```csharp
-// SQL执行前日志
-ormClient.Aop.OnLogExecuting = (sql, parameters) =>
-{
-    Console.WriteLine($"执行SQL: {sql}");
-};
-
-// SQL执行后日志
+// 记录执行语句和耗时，不输出参数值。
+ormClient.Aop.OnLogExecuting = (sql, parameters) => Console.WriteLine(sql);
 ormClient.Aop.OnLogExecuted = (sql, parameters, elapsed) =>
-{
-    Console.WriteLine($"SQL执行耗时: {elapsed.TotalMilliseconds}ms");
-};
+    Console.WriteLine($"SQL 耗时 {elapsed.TotalMilliseconds} ms");
 
-// 插入/更新前修改值
-ormClient.Aop.OnDataExecuting = (args) =>
+// 只为尚未提供创建时间的新用户补入 UTC 时间。
+ormClient.Aop.OnDataExecuting = args =>
 {
-    if (args.DataExecutingType == DataExecutingType.Insert)
+    if (args.DataExecutingType == DataExecutingType.Insert &&
+        args.Entity is User && args.Column?.PropertyName == nameof(User.CreateTime) &&
+        args.Value is DateTime created && created == default)
     {
-        // 自动填充创建时间
-        if (args.Entity is BaseEntity entity)
-        {
-            entity.CreateTime = DateTime.Now;
-        }
+        args.Value = DateTime.UtcNow;
     }
 };
+
+await ormClient.Insertable(new User { Name = "赵明", Age = 31, IsActive = true }).ExecuteAsync();
 ```
-Release 构建会生成 NuGet 包并输出到上级 `nupkgs` 目录。
 
 ## 时序数据库原生客户端
+
+下列片段分别展示三种原生客户端的调用方式。连接前先安装对应包，按本地配置修改地址和凭据。`SensorRow`、`SensorPoint` 和待写入的数据由业务定义，完整模型与写入示例见[时序数据库指南](https://common.thingsgateway.cn/docs/orm/timeseries/)。
 
 ### QuestDB
 
@@ -386,9 +405,10 @@ Native/WebSocket 的真实异步和取消能力由 `client.Capabilities` 明确�
 
 以下为 **2026-11-22 固定 CRUD 负载的短测结果**。使用本机 SQLite 和 Docker 中的 SQL Server 2022、PostgreSQL 17、MySQL 8.4，环境为 Windows 10、Ryzen 9 5900X、Release / .NET 10.0.15，固定 `DOTNET_TieredCompilation=0`。SQLite 统一使用 WAL + FULL。
 
-四库直接对照的 20 个组合中，TORM 有 **16 个耗时中位数更低、19 个客户端 CPU 周期更少、19 个累计托管分配更少**，尚未达到全部 CRUD 同时领先的目标。以下保留全部组合。
+四库直接对照的 20 个组合中，TORM 有 **16 个耗时中位数更低、19 个客户端 CPU 周期更少、19 个累计托管分配更少**。具体差异取决于数据库和操作类型。
 
-### 四库 CRUD：TORM 与 EF Core + BulkExtensions
+<details>
+<summary>四库 CRUD 对照数据与测量条件（TORM 和 EF Core + BulkExtensions）</summary>
 
 每格顺序为 **TORM / EF Core + BulkExtensions**，GC 使用分号分隔两者。EF Core 为 10.0.15，BulkExtensions 使用对应 10.0.2 源码构建；批量写入使用 BulkExtensions，查询使用无跟踪编译查询，删除使用原生 `ExecuteDeleteAsync`。选列更新只修改 Age，并传输必要的 Id 匹配键。
 
@@ -419,7 +439,9 @@ Native/WebSocket 的真实异步和取消能力由 `client.Capabilities` 明确�
 
 耗时仍落后的项目为 **SQL Server 条件删除，以及 MySQL 批量插入、查询和条件删除**；MySQL 查询的 CPU 周期与分配也略高。普通 MySQL 实体更新的 CPU 表现仍待确认。短测样本范围存在重叠，以上不代表所有负载下的稳定排名。
 
-### SQLite 四 ORM：最终实现
+</details>
+
+### SQLite 四种 ORM 对比
 
 每格为 **耗时中位数 ms / 累计托管分配 KiB**。该组使用独立的 QuickCrud 宿主，EF Core + BulkExtensions 为发布包 10.0.1，和上面的四库组分别统计。
 
@@ -452,6 +474,8 @@ TORM/
 
 ## 构建与测试
 
+完整多目标构建需要 .NET 11 SDK。以下命令在仓库根目录执行，将目标限定为 .NET 10。Release 构建会把 NuGet 包输出到上级 `nupkgs` 目录。
+
 ```bash
 dotnet build TORM.slnx -c Release -p:OtherTargetFrameworks=net10.0
 dotnet test test/TORM.Test/TORM.Test.csproj -c Release -p:OtherTargetFrameworks=net10.0 -p:GeneratePackageOnBuild=false
@@ -476,13 +500,8 @@ dotnet run -c Release -f net10.0 -p:OtherTargetFrameworks=net10.0 --project benc
 
 ## 相关资源
 
-- Docker 集成测试：[test/TORM.Test/README.docker-tests.md](test/TORM.Test/README.docker-tests.md)
-- 当前变更测试矩阵：[test/TORM.Test/TEST_COVERAGE_MATRIX.md](test/TORM.Test/TEST_COVERAGE_MATRIX.md)
-- 官方文档：https://common.thingsgateway.cn/docs/orm/
-- Gitee：https://gitee.com/ThingsGateway/TORM
-- GitHub：https://github.com/kimdiego2098/ThingsGateway
-- QQ 群：605534569
+[Gitee 源码](https://gitee.com/ThingsGateway/TORM) · [TGateway](https://github.com/kimdiego2098/ThingsGateway) · QQ 群 605534569
 
 ## 许可证
 
-本项目使用 [Apache-2.0](LICENSE) 协议。
+TORM 采用 [Apache License 2.0](LICENSE)。

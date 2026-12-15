@@ -63,26 +63,57 @@ public class AdoProvider : IAsyncDisposable, IDisposable
         (_asyncTransactionCompletions ??= new()).Add(completion);
     }
 
-    /// <summary>先分离登记列表，再通知所有参与者，避免用户回调异常阻止其它状态释放。</summary>
-    private async Task CompleteTransactionAsync(bool committed, bool outcomeKnown = true)
+    /// <summary>先分离登记列表并执行同步回调，再把异步参与者交给事务的异步完成阶段。</summary>
+    private List<Func<TransactionOutcome, ValueTask>>? CompleteTransactionCallbacks(TransactionOutcome outcome)
     {
         var callbacks = _transactionCompletions;
         var asyncCallbacks = _asyncTransactionCompletions;
         _transactionCompletions = null;
         _asyncTransactionCompletions = null;
-        var outcome = new TransactionOutcome(committed, outcomeKnown);
         if (callbacks != null)
             foreach (var callback in callbacks)
             {
                 try { callback(outcome); }
                 catch (Exception exception) { ReportTransactionCompletionFailure(callback, outcome, false, exception); }
             }
+        return asyncCallbacks;
+    }
+
+    /// <summary>按登记顺序等待异步参与者，完成前保留参与者可能使用的数据库连接。</summary>
+    private async Task CompleteTransactionAsync(bool committed, bool outcomeKnown = true)
+    {
+        var outcome = new TransactionOutcome(committed, outcomeKnown);
+        var asyncCallbacks = CompleteTransactionCallbacks(outcome);
         if (asyncCallbacks != null)
             foreach (var callback in asyncCallbacks)
             {
                 try { await callback(outcome).ConfigureAwait(false); }
                 catch (Exception exception) { ReportTransactionCompletionFailure(callback, outcome, true, exception); }
             }
+    }
+
+    /// <summary>同步 Dispose 必须完成已登记的异步清理，先让其在当前线程脱离调用方上下文启动。</summary>
+    /// <remarks>自定义任务调度器上的调用在默认调度器下内联启动，避免清理续体排回调用者占用的调度器。</remarks>
+    private void CompleteTransactionOnDispose(bool outcomeKnown)
+    {
+        if (_asyncTransactionCompletions is not { Count: > 0 })
+        {
+            CompleteTransactionCallbacks(new TransactionOutcome(false, outcomeKnown));
+            return;
+        }
+
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            using var start = TaskScheduler.Current == TaskScheduler.Default
+                ? null
+                : new Task<Task>(() => CompleteTransactionAsync(false, outcomeKnown));
+            start?.RunSynchronously(TaskScheduler.Default);
+            var completion = start?.Unwrap() ?? CompleteTransactionAsync(false, outcomeKnown);
+            completion.GetAwaiter().GetResult();
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
     }
 
     /// <summary>逐个报告失败且不保留历史列表，诊断回调异常不能阻断其余参与者退场。</summary>
@@ -429,13 +460,7 @@ public class AdoProvider : IAsyncDisposable, IDisposable
                 transaction?.Dispose();
                 released = true;
             }
-            finally
-            {
-                if (_asyncTransactionCompletions is { Count: > 0 })
-                    Task.Run(() => CompleteTransactionAsync(false, released)).GetAwaiter().GetResult();
-                else
-                    CompleteTransactionAsync(false, released).GetAwaiter().GetResult();
-            }
+            finally { CompleteTransactionOnDispose(released); }
         }
         finally
         {

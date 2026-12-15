@@ -1,13 +1,14 @@
 using System.Text;
 
 using TDengine.Driver;
+using TDengine.Driver.Client.Websocket;
 
 namespace TORM.TaosData;
 
 /// <summary>
 /// 直接拥有 TDengine Native/WebSocket result 的非 ADO 行 reader。
 /// </summary>
-public sealed class TdengineRowReader : IDisposable
+public sealed class TdengineRowReader : IDisposable, IAsyncDisposable
 {
     private readonly IReadOnlyDictionary<string, int> _ordinals;
     private IRows? _rows;
@@ -31,6 +32,16 @@ public sealed class TdengineRowReader : IDisposable
     /// 读取下一行。
     /// </summary>
     public bool Read() => (_rows ?? throw new ObjectDisposedException(nameof(TdengineRowReader))).Read();
+
+    /// <summary>读取下一行，只在 WebSocket 缓冲块耗尽时等待网络响应。</summary>
+    public ValueTask<bool> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var rows = _rows ?? throw new ObjectDisposedException(nameof(TdengineRowReader));
+        return rows is WSRows webSocket
+            ? webSocket.ReadAsync(cancellationToken)
+            : ValueTask.FromResult(rows.Read());
+    }
 
     /// <summary>
     /// 读取当前行指定列值。
@@ -71,6 +82,23 @@ public sealed class TdengineRowReader : IDisposable
     {
         Interlocked.Exchange(ref _rows, null)?.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>转移并释放结果所有权，等待 WebSocket 释放帧发送完毕。</summary>
+    public ValueTask DisposeAsync()
+    {
+        var rows = Interlocked.Exchange(ref _rows, null);
+        GC.SuppressFinalize(this);
+        return rows == null ? ValueTask.CompletedTask : ReleaseRowsAsync(rows);
+    }
+
+    /// <summary>供 reader 及未成功构造 reader 的调用释放所拥有的驱动结果。</summary>
+    internal static ValueTask ReleaseRowsAsync(IRows rows)
+    {
+        if (rows is WSRows webSocket)
+            return new ValueTask(webSocket.DisposeAsync());
+        rows.Dispose();
+        return ValueTask.CompletedTask;
     }
 }
 
