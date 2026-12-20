@@ -10,9 +10,6 @@ namespace TORM;
 /// </summary>
 public sealed class SqliteDbMaintenance : DbMaintenanceBase
 {
-    private readonly string? _journalMode;
-    private readonly string? _synchronous;
-
     /// <summary>
     /// 构造函数
     /// </summary>
@@ -20,20 +17,29 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     /// <param name="dbProvider">数据库提供程序</param>
     public SqliteDbMaintenance(AdoProvider ado, IDbProvider dbProvider) : base(ado, dbProvider)
     {
-        var options = NormalizeConnectionString(ado.ConnectionConfig.ConnectionString);
-        _journalMode = options.JournalMode;
-        _synchronous = options.Synchronous;
+    }
+
+    /// <summary>按当前配置取得驱动已解析的数据源和 PRAGMA 选项，避免配置切换后仍读取旧值。</summary>
+    private SqliteConnectionOptions Options
+    {
+        get
+        {
+            var connectionString = Ado.ConnectionConfig.ConnectionString;
+            return DbProvider is SqliteProvider sqlite
+                ? sqlite.GetConnectionOptions(connectionString)
+                : NormalizeConnectionString(connectionString);
+        }
     }
 
     /// <summary>
     /// 日志模式（如 WAL、DELETE、MEMORY、OFF 等），null 表示未指定
     /// </summary>
-    public string? JournalMode => _journalMode;
+    public string? JournalMode => Options.JournalMode;
 
     /// <summary>
     /// SQLite 同步模式（如 OFF、NORMAL、FULL、EXTRA 等），null 表示未指定
     /// </summary>
-    public string? Synchronous => _synchronous;
+    public string? Synchronous => Options.Synchronous;
 
     /// <summary>SQLite 默认主数据库名称固定为 main。</summary>
     public override Task<string> GetDatabaseNameAsync(CancellationToken cancellationToken = default) => Task.FromResult("main");
@@ -47,8 +53,11 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
 
     /// <summary>从包含 WAL 配置的原始连接串读取数据源，未指定时返回空值。</summary>
     public static string? GetDataSource(string connectionString)
+        => GetDataSource(new DbConnectionStringBuilder { ConnectionString = connectionString });
+
+    /// <summary>沿用原串中数据源别名的出现顺序，保留引号内的路径内容。</summary>
+    private static string? GetDataSource(DbConnectionStringBuilder builder)
     {
-        var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
         var key = FindOptionKey(builder, "DataSource", "Filename");
         return key is null ? null : Convert.ToString(builder[key], System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -88,23 +97,21 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     /// <inheritdoc/>
     public override async Task CreateDatabaseAsync(CancellationToken cancellationToken = default)
     {
-        // SQLite数据库文件在连接时自动创建，无需额外操作
-        var dir = GetDatabaseFilePath(Ado.ConnectionConfig.ConnectionString);
-        // 解析目录
-        var directory = Path.GetDirectoryName(dir);
+        var options = Options;
+        var directory = Path.GetDirectoryName(options.DataSource?.Trim());
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
         {
             Directory.CreateDirectory(directory);
         }
 
-        if (!string.IsNullOrEmpty(_journalMode))
+        if (!string.IsNullOrEmpty(options.JournalMode))
         {
-            await SetJournalModeAsync(_journalMode, cancellationToken).ConfigureAwait(false);
+            await SetJournalModeAsync(options.JournalMode, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!string.IsNullOrEmpty(_synchronous))
+        if (!string.IsNullOrEmpty(options.Synchronous))
         {
-            await SetSynchronousAsync(_synchronous, cancellationToken).ConfigureAwait(false);
+            await SetSynchronousAsync(options.Synchronous, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -147,48 +154,30 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
         }
     }
 
-    private static string? GetDatabaseFilePath(string connectionString)
-    {
-        if (string.IsNullOrWhiteSpace(connectionString))
-            return null;
-
-        var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
-        var key = FindOptionKey(builder, "DataSource", "Filename");
-        if (key == null)
-            return null;
-
-        var path = Convert.ToString(builder[key], System.Globalization.CultureInfo.InvariantCulture)?.Trim();
-        if (string.IsNullOrWhiteSpace(path))
-            return null;
-
-        if (path.Equals(":memory:", StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        return path;
-    }
-
     internal static string CleanConnectionString(string connectionString)
     {
         return NormalizeConnectionString(connectionString).CleanedConnectionString;
     }
 
-    internal static (string CleanedConnectionString, string? JournalMode, string? Synchronous) NormalizeConnectionString(string connectionString)
+    /// <summary>一次解析同时取得文件路径、驱动连接串和需要单独设置的 SQLite 选项。</summary>
+    internal static SqliteConnectionOptions NormalizeConnectionString(string connectionString)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
-            return (connectionString, null, null);
+            return new(connectionString, connectionString, null, null, null);
 
         var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+        var source = GetDataSource(builder);
         var journalMode = RemoveOption(builder, "JournalMode");
         var synchronous = RemoveOption(builder, "Synchronous");
-        return (builder.ConnectionString, journalMode, synchronous);
+        return new(connectionString, builder.ConnectionString, source, journalMode, synchronous);
     }
 
     /// <summary>
     /// 从结构化连接串中读取并移除指定选项，返回值供数据库创建后应用 PRAGMA。
     /// </summary>
-    private static string? RemoveOption(DbConnectionStringBuilder builder, params string[] normalizedNames)
+    private static string? RemoveOption(DbConnectionStringBuilder builder, string name)
     {
-        var key = FindOptionKey(builder, normalizedNames);
+        var key = FindOptionKey(builder, name);
         if (key == null)
             return null;
 
@@ -200,12 +189,16 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
     /// <summary>
     /// 按忽略空格和大小写的规则查找连接串选项原始键名。
     /// </summary>
-    private static string? FindOptionKey(DbConnectionStringBuilder builder, params string[] normalizedNames)
+    private static string? FindOptionKey(DbConnectionStringBuilder builder, string name, string? alias = null)
     {
-        var names = normalizedNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return builder.Keys
-            .Cast<string>()
-            .FirstOrDefault(key => names.Contains(key.Replace(" ", string.Empty, StringComparison.Ordinal)));
+        foreach (string key in builder.Keys)
+        {
+            var normalized = key.Replace(" ", string.Empty, StringComparison.Ordinal);
+            if (normalized.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                normalized.Equals(alias, StringComparison.OrdinalIgnoreCase))
+                return key;
+        }
+        return null;
     }
 
     /// <summary>SQLite 表标识符不区分大小写，存在性检查必须接受同一物理表的大小写别名。</summary>
@@ -466,4 +459,20 @@ public sealed class SqliteDbMaintenance : DbMaintenanceBase
         return indexes;
     }
 
+}
+
+/// <summary>同一条原始连接串的不可变解析结果，区分驱动支持的选项与打开连接后应用的设置。</summary>
+internal sealed class SqliteConnectionOptions(string connectionString, string cleanedConnectionString,
+    string? dataSource, string? journalMode, string? synchronous)
+{
+    /// <summary>用于检查客户端是否切换了配置，包含尚未移除的 SQLite 扩展选项。</summary>
+    internal string ConnectionString { get; } = connectionString;
+    /// <summary>驱动和连接池共用的规范化连接串。</summary>
+    internal string CleanedConnectionString { get; } = cleanedConnectionString;
+    /// <summary>创建目录时使用的数据源，未指定时为空。</summary>
+    internal string? DataSource { get; } = dataSource;
+    /// <summary>由数据库维护阶段应用的日志模式。</summary>
+    internal string? JournalMode { get; } = journalMode;
+    /// <summary>由数据库维护阶段应用的同步模式。</summary>
+    internal string? Synchronous { get; } = synchronous;
 }

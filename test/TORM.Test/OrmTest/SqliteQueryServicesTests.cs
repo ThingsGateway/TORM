@@ -85,6 +85,38 @@ public sealed class SqliteQueryServicesTests
         Assert.Equal(1L, await db.Ado.ExecuteScalarAsync("SELECT 1"));
     }
 
+    /// <summary>同一提供程序交替识别分表与打开数据库时，路径、日志模式和同步设置均取自各自的原串。</summary>
+    [Fact]
+    public async Task ConnectionOptionsStayWithTheirOriginalDatabase()
+    {
+        var root = Directory.CreateTempSubdirectory("torm-options-");
+        var path = Path.Combine(root.FullName, "nested", "logs;one.db");
+        var connection = $"Filename=\"{path}\";Pooling=False;JoUrNaL MoDe=WAL;Synchro nous=NORMAL";
+        const string memory = "Data Source=:memory:;Pooling=False;Journal Mode=MEMORY;Synchronous=FULL";
+        try
+        {
+            using var db = CreateClient(connection);
+            var maintenance = Assert.IsType<SqliteDbMaintenance>(db.DbMaintenance);
+            var identity = db.DbProvider.GetSplitTableStorageIdentity(connection);
+            Assert.NotNull(identity);
+            Assert.Null(db.DbProvider.GetSplitTableStorageIdentity(memory));
+            Assert.Equal("WAL", maintenance.JournalMode);
+            Assert.Equal("NORMAL", maintenance.Synchronous);
+            using (var other = db.DbProvider.CreateConnection(memory))
+                Assert.Equal(":memory:", other.DataSource);
+
+            await maintenance.CreateDatabaseAsync();
+            Assert.True(File.Exists(path));
+            Assert.Equal("wal", await db.Ado.ExecuteScalarAsync("PRAGMA journal_mode"));
+            Assert.Equal(1L, await db.Ado.ExecuteScalarAsync("PRAGMA synchronous"));
+            Assert.Equal(identity, db.DbProvider.GetSplitTableStorageIdentity(connection));
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     /// <summary>校验不占用池；改写别名连接串保留 WAL，快照包含实际写入且不覆盖已存在文件。</summary>
     [Fact]
     public async Task ConnectionRewriteAndBackupPreserveWalAndReleasePool()

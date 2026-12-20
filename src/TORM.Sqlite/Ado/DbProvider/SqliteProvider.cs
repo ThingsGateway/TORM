@@ -38,6 +38,21 @@ public sealed class SqliteProvider : IDbProvider
     private SqlBuilderBase? _sqlBuilder;
     private DbBindBase? _dbBind;
 
+    /// <summary>仅随当前提供程序保留一份连接配置，避免按数据库路径建立进程级缓存。</summary>
+    private volatile SqliteConnectionOptions? _connectionOptions;
+
+    /// <summary>复用建库、分表识别和实际连接共用的解析结果，原串变化后按新配置解析。</summary>
+    internal SqliteConnectionOptions GetConnectionOptions(string connectionString)
+    {
+        var options = _connectionOptions;
+        if (options != null && options.ConnectionString == connectionString)
+            return options;
+
+        options = SqliteDbMaintenance.NormalizeConnectionString(connectionString);
+        _connectionOptions = options;
+        return options;
+    }
+
     /// <summary>
     /// 串行化当前提供程序实例的连接池登记与释放，避免重复计数。
     /// </summary>
@@ -93,7 +108,7 @@ public sealed class SqliteProvider : IDbProvider
     /// <summary>由驱动规范化连接串别名并保留 TORM 日志选项，同一文件共享容量，内存库仍按连接隔离。</summary>
     public string? GetSplitTableStorageIdentity(string connectionString)
     {
-        var options = SqliteDbMaintenance.NormalizeConnectionString(connectionString);
+        var options = GetConnectionOptions(connectionString);
         var builder = new SqliteConnectionStringBuilder(options.CleanedConnectionString);
         var source = builder.DataSource;
         if (source.Length == 0 || source.Contains(":memory:", StringComparison.OrdinalIgnoreCase) || builder.Mode == SqliteOpenMode.Memory)
@@ -106,7 +121,7 @@ public sealed class SqliteProvider : IDbProvider
     /// <inheritdoc/>
     public DbConnection CreateConnection(string connectionString)
     {
-        var cleanedConnectionString = SqliteDbMaintenance.CleanConnectionString(connectionString);
+        var cleanedConnectionString = GetConnectionOptions(connectionString).CleanedConnectionString;
         RegisterPoolUsage(cleanedConnectionString);
         return new SqliteConnection(cleanedConnectionString);
     }
@@ -117,7 +132,7 @@ public sealed class SqliteProvider : IDbProvider
     /// </remarks>
     public AdoProvider CreateAdo(ConnectionConfig config)
     {
-        RegisterPoolUsage(SqliteDbMaintenance.CleanConnectionString(config.ConnectionString));
+        RegisterPoolUsage(GetConnectionOptions(config.ConnectionString).CleanedConnectionString);
         return new AdoProvider(config, this);
     }
 
@@ -191,6 +206,7 @@ public sealed class SqliteProvider : IDbProvider
             usageKey = _poolUsageKey;
             _poolUsage = null;
             _poolUsageKey = null;
+            _connectionOptions = null;
         }
 
         if (usage == null || usageKey == null)

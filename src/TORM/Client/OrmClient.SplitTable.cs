@@ -45,8 +45,10 @@ public partial class OrmClient
         return 1;
     }
 
-    private readonly ConcurrentDictionary<Type, object> _rowCountSplitServices = new();
-    private readonly ConcurrentDictionary<Type, object> _splitTableServices = new();
+    /// <summary>首次使用内置记录数分表策略时才分配服务缓存。</summary>
+    private ConcurrentDictionary<Type, object>? _rowCountSplitServices;
+    /// <summary>普通实体和外部提供的时间分表服务不需要此缓存。</summary>
+    private ConcurrentDictionary<Type, object>? _splitTableServices;
 
     /// <summary>外部修改表结构或分表策略后，使当前数据库协调域的目录、容量和自动初始化状态重新读取。</summary>
     public void RefreshSplitTableMetadata() => SplitTableRuntime.Get(Ado).Invalidate();
@@ -63,9 +65,10 @@ public partial class OrmClient
         if (entityInfo.SplitType == SplitTableType.None)
             return null;
 
-        return (ISplitTableService)_splitTableServices.GetOrAdd(
+        var services = LazyInitializer.EnsureInitialized(ref _splitTableServices, static () => new());
+        return (ISplitTableService)services.GetOrAdd(
             typeof(T),
-            _ => new DefaultSplitTableService(entityInfo.SplitType));
+            static (_, splitType) => new DefaultSplitTableService(splitType), entityInfo.SplitType);
     }
 
     /// <summary>
@@ -80,9 +83,10 @@ public partial class OrmClient
         if (RowCountSplitTableService != null)
             return RowCountSplitTableService;
 
-        return (IRowCountSplitTableService)_rowCountSplitServices.GetOrAdd(
+        var services = LazyInitializer.EnsureInitialized(ref _rowCountSplitServices, static () => new());
+        return (IRowCountSplitTableService)services.GetOrAdd(
             typeof(T),
-            _ => new RowCountSplitTableService(entityInfo.MaxRowCount));
+            static (_, maxRowCount) => new RowCountSplitTableService(maxRowCount), entityInfo.MaxRowCount);
     }
 
     /// <summary>

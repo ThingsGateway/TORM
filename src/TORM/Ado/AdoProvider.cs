@@ -16,7 +16,7 @@ public class AdoProvider : IAsyncDisposable, IDisposable
     /// <summary>
     /// 数据库提供程序
     /// </summary>
-    protected IDbProvider DbProvider { get; }
+    protected internal IDbProvider DbProvider { get; }
     private DbTransaction? _transaction;
     private int _disposed;
     /// <summary>事务结束前保留相关分表状态的确认动作，完成后一次性释放引用。</summary>

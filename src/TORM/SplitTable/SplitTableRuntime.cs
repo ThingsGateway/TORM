@@ -10,16 +10,25 @@ internal sealed class SplitTableRuntime
 {
     /// <summary>连接持有协调域，内存数据库按连接独立隔离。</summary>
     private static readonly ConditionalWeakTable<AdoProvider, RuntimeHolder> Owners = new();
-    /// <summary>相同数据库配置的活动客户端共享容量状态，失去所有连接后允许回收。</summary>
-    private static readonly ConcurrentDictionary<string, WeakReference<SplitTableRuntime>> Domains = new();
+    /// <summary>相同数据库配置的活动客户端共享容量状态，目录的读写均由登记锁保护。</summary>
+    private static readonly Dictionary<string, WeakReference<SplitTableRuntime>> Domains = new();
+    /// <summary>弱引用目标只会在回收后失效，同一轮 GC 之间新增数据库无需反复遍历整个目录。</summary>
+    private static int _lastSweepCollection;
     /// <summary>只保护协调域登记，不阻塞数据库查询和写入。</summary>
     private static readonly object DomainLock = new();
-    /// <summary>每张逻辑表及容量策略有独立锁，避免不相关的表互相阻塞。</summary>
-    internal readonly ConcurrentDictionary<(string Table, int Limit), RowCountTableState> RowCounts;
+    /// <summary>仅记录数分表需要容量状态，失效操作直接检查已发布的缓存。</summary>
+    private ConcurrentDictionary<(string Table, int Limit), RowCountTableState>? _rowCounts;
+    /// <summary>同一协调域按数据库名称比较规则共享每张逻辑表及容量策略的锁。</summary>
+    internal ConcurrentDictionary<(string Table, int Limit), RowCountTableState> RowCounts
+        => Volatile.Read(ref _rowCounts) ?? LazyInitializer.EnsureInitialized(ref _rowCounts,
+            () => new(new RowCountTableKeyComparer(_tableNameComparison)));
     /// <summary>目录、容量和定点失效共用实现库的名称身份语义，不能把区分大小写的邻表混为一张表。</summary>
     private readonly StringComparison _tableNameComparison;
-    /// <summary>自动初始化只记成功结果，显式结构同步和维护操作会使其失效。</summary>
-    internal readonly ConcurrentDictionary<(Type Entity, string Table), byte> InitializedTables = new();
+    /// <summary>显式建表和清理不会创建自动初始化记录。</summary>
+    private ConcurrentDictionary<(Type Entity, string Table), byte>? _initializedTables;
+    /// <summary>自动初始化首次检查时创建，同一数据库只发布一份成功记录。</summary>
+    internal ConcurrentDictionary<(Type Entity, string Table), byte> InitializedTables
+        => LazyInitializer.EnsureInitialized(ref _initializedTables, static () => new());
     /// <summary>同步同一数据库的首次自动初始化，热路径直接使用成功记录。</summary>
     internal readonly SemaphoreSlim InitializationLock = new(1, 1);
     /// <summary>仅在调用方明确启用托管目录缓存时保存完整目录。</summary>
@@ -33,7 +42,6 @@ internal sealed class SplitTableRuntime
     private SplitTableRuntime(StringComparison tableNameComparison)
     {
         _tableNameComparison = tableNameComparison;
-        RowCounts = new(new RowCountTableKeyComparer(tableNameComparison));
     }
 
     /// <summary>获取当前连接所拥有的协调域，配置切换后不复用旧数据库状态。</summary>
@@ -44,7 +52,9 @@ internal sealed class SplitTableRuntime
         if (holder.Runtime != null && holder.ConnectionString == config.ConnectionString &&
             holder.DatabaseType == config.DatabaseType && holder.EnumAsString == config.EnumAsString)
             return holder.Runtime;
-        using var provider = DbProviderFactory.Create(config.DatabaseType);
+        using var alternateProvider = ado.DbProvider.DatabaseType == config.DatabaseType
+            ? null : DbProviderFactory.Create(config.DatabaseType);
+        var provider = alternateProvider ?? ado.DbProvider;
         var storageIdentity = provider.GetSplitTableStorageIdentity(config.ConnectionString);
         var isolated = storageIdentity == null;
         var identity = $"{config.DatabaseType}|{config.EnumAsString}|{storageIdentity ?? config.ConnectionString}";
@@ -59,9 +69,14 @@ internal sealed class SplitTableRuntime
                 var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
                 if (!Domains.TryGetValue(key, out var reference) || !reference.TryGetTarget(out var runtime))
                 {
-                    foreach (var entry in Domains)
-                        if (!entry.Value.TryGetTarget(out _))
-                            Domains.TryRemove(entry.Key, out _);
+                    var collection = GC.CollectionCount(0);
+                    if (_lastSweepCollection != collection)
+                    {
+                        _lastSweepCollection = collection;
+                        foreach (var entry in Domains)
+                            if (!entry.Value.TryGetTarget(out _))
+                                Domains.Remove(entry.Key);
+                    }
                     runtime = new SplitTableRuntime(provider.SplitTableNameComparison);
                     Domains[key] = new WeakReference<SplitTableRuntime>(runtime);
                 }
@@ -81,8 +96,8 @@ internal sealed class SplitTableRuntime
     /// <summary>外部 DDL、维护或结构同步后显式刷新；不通过过期时间隐藏外部新表。</summary>
     internal void Invalidate()
     {
-        InitializedTables.Clear();
-        RowCounts.Clear();
+        Volatile.Read(ref _initializedTables)?.Clear();
+        Volatile.Read(ref _rowCounts)?.Clear();
         InvalidateCatalog();
     }
 
@@ -100,23 +115,26 @@ internal sealed class SplitTableRuntime
     internal void ResetRowCounts(string table)
     {
         InvalidateCatalog();
-        foreach (var key in RowCounts.Keys)
+        var counts = Volatile.Read(ref _rowCounts);
+        if (counts == null) return;
+        foreach (var key in counts.Keys)
             if (string.Equals(key.Table, table, _tableNameComparison) || key.Table.StartsWith(table + "_", _tableNameComparison))
-                RowCounts.TryRemove(key, out _);
+                counts.TryRemove(key, out _);
     }
 
     /// <summary>定点清理物理表的结构状态；删除与清空只撤销其所属逻辑桶的容量。</summary>
     internal void InvalidateTable(string tableName, bool resetCounts)
     {
         InvalidateCatalog();
-        foreach (var key in InitializedTables.Keys)
-            if (string.Equals(key.Table, tableName, _tableNameComparison))
-                InitializedTables.TryRemove(key, out _);
-        if (resetCounts)
-            foreach (var key in RowCounts.Keys)
+        if (Volatile.Read(ref _initializedTables) is { } initialized)
+            foreach (var key in initialized.Keys)
+                if (string.Equals(key.Table, tableName, _tableNameComparison))
+                    initialized.TryRemove(key, out _);
+        if (resetCounts && Volatile.Read(ref _rowCounts) is { } counts)
+            foreach (var key in counts.Keys)
                 if (tableName.StartsWith(key.Table + "_", _tableNameComparison) &&
                     int.TryParse(tableName.AsSpan(key.Table.Length + 1), out _))
-                    RowCounts.TryRemove(key, out _);
+                    counts.TryRemove(key, out _);
     }
 
     /// <summary>实时读取下推候选名称条件；托管缓存读取完整目录，事务内不发布未提交表。</summary>
